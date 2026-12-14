@@ -30,7 +30,7 @@ class PageFloat extends LayoutHandler {
 			const result = layoutChild(child, floatSpace);
 			const placement = child.getCustomProperty("float") === "bottom" ? "bottom" : "top";
 
-			placed.push({ node: child, fragment: result.fragment, placement });
+			placed.push({ node: child, placement });
 
 			if (placement === "top") {
 				reservedBlockStart += result.fragment.blockSize;
@@ -45,13 +45,15 @@ class PageFloat extends LayoutHandler {
 			afterRender(fragment) {
 				if (placed.length === 0) return;
 				fragment.style.setProperty("position", "relative");
-				for (const pf of placed) {
-					const floatContent = pf.fragment.build(null);
+				for (const { node, placement } of placed) {
+					// Page floats are unfragmented. Fragment.build() would omit the float's own box.
+					const floatContent = node.element.cloneNode(true);
+					node.context.cloneMap.trackDeep(floatContent, node.element);
 					const floatWrapper = document.createElement("div");
 					floatWrapper.style.setProperty("position", "absolute");
 					floatWrapper.style.setProperty("left", "0");
 					floatWrapper.style.setProperty("right", "0");
-					if (pf.placement === "top") {
+					if (placement === "top") {
 						floatWrapper.style.setProperty("top", "0");
 					} else {
 						floatWrapper.style.setProperty("bottom", "0");

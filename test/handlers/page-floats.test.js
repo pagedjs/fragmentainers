@@ -43,6 +43,46 @@ test.describe("PageFloat.matches", () => {
 });
 
 test.describe("PageFloat.layout", () => {
+	test("preserves floated elements and maps their descendants back to the source", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const { PageFloat } = await import("/src/handlers.js");
+			const template = document.createElement("template");
+			template.innerHTML = `
+				<h1 class="title" style="--float-reference:page; --float:top">A <em>title</em></h1>
+				<p>Body</p>
+				<footer style="--float-reference:page; --float:bottom">Footer</footer>
+			`;
+			const [heading, , footer] = template.content.children;
+			Fragmenter.handlers.push(PageFloat);
+			const flow = new Fragmenter(template.content);
+			Fragmenter.handlers.pop();
+
+			const [container] = flow;
+			const { cloneMap } = flow.fragments[0].node.context;
+			const top = container.querySelector("h1.title");
+			const bottom = container.querySelector("footer");
+			const result = {
+				top: top?.parentElement.style.top,
+				bottom: bottom?.parentElement.style.bottom,
+				title: top?.textContent,
+				headingMapped: cloneMap.get(top) === heading,
+				emphasisMapped: cloneMap.get(top?.querySelector("em")) === heading.querySelector("em"),
+				footerMapped: cloneMap.get(bottom) === footer,
+			};
+			flow.destroy();
+			return result;
+		});
+		expect(result).toEqual({
+			top: "0px",
+			bottom: "0px",
+			title: "A title",
+			headingMapped: true,
+			emphasisMapped: true,
+			footerMapped: true,
+		});
+	});
+
 	test("reserves block-start space for a top float", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
