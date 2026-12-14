@@ -5,6 +5,8 @@ import { ConstraintSpace, FRAGMENTATION_PAGE } from "./constraint-space.js";
 import { Fragment } from "./fragment.js";
 import { BlockBreakToken, isAvoidBreakValue } from "./tokens.js";
 
+/** @import { FlowContext } from "./flow-context.js" */
+
 /**
  * Synthetic root whose children are the flow's append-only queue. Layout
  * algorithms dispatch on this node's classification getters; all defaults
@@ -40,16 +42,17 @@ class FlowRootNode extends LayoutNode {
  * (e.g. footnote area positioning, ::marker suppression on continuations)
  * lives in the handler's `composeFlowFragment`, not here.
  *
- * @param {import('./flow-context.js').FlowContext|null} [context] - Owning flow context
  * @returns {FragmentFlow} Parallel fragmentation flow
  */
 export class FragmentFlow {
+	/** @type {LayoutNode[]} */
 	#queue = [];
 	#root = new FlowRootNode(this.#queue);
+	/** @type {BlockBreakToken|null} */
 	#breakToken = null;
 
 	/**
-	 * @param {import('./flow-context.js').FlowContext} [context] - the owning
+	 * @param {FlowContext} [context] - the owning
 	 *   flow's context. Required before layoutFragmentainer(); handlers
 	 *   receive it in init(options, context).
 	 */
@@ -57,10 +60,15 @@ export class FragmentFlow {
 		if (context) this.#root.context = context;
 	}
 
+	/** @param {FlowContext} context */
 	set context(context) {
 		this.#root.context = context;
 	}
 
+	/**
+	 * Append nodes in flow order, skipping nodes already in the queue.
+	 * @param {Iterable<LayoutNode>} nodes
+	 */
 	enqueue(nodes) {
 		if (!nodes) return;
 		const size = this.#queue.length;
@@ -81,7 +89,7 @@ export class FragmentFlow {
 	 * @param {Object} opts
 	 * @param {number} opts.availableInlineSize
 	 * @param {number} opts.availableBlockSize - cap for the flow's fragment
-	 * @returns {{ fragment: Fragment, breakToken: import('./tokens.js').BlockBreakToken|null, rejectedNode: LayoutNode|null }}
+	 * @returns {{ fragment: Fragment, breakToken: BlockBreakToken|null, rejectedNode: LayoutNode|null, inputBreakToken: BlockBreakToken|null }}
 	 */
 	layoutFragmentainer({ availableInlineSize, availableBlockSize }) {
 		const inputBreakToken = this.#breakToken;
@@ -137,6 +145,7 @@ export class FragmentFlow {
 		return { queue: [...this.#queue], breakToken: this.#breakToken };
 	}
 
+	/** @param {ReturnType<FragmentFlow["snapshot"]>} s - Queue and continuation before a speculative pass. */
 	restore(s) {
 		if (!s) return;
 		this.#queue.splice(0, this.#queue.length, ...s.queue);

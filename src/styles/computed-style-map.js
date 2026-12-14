@@ -14,7 +14,9 @@ export const HAS_TYPED_OM =
 	typeof HTMLElement.prototype.computedStyleMap === "function";
 
 /**
- * Get a typed computed style map for an element.
+ * Use the element's native `computedStyleMap()` when available.
+ * The fallback's `get()` returns a `UnitValue` for numeric values,
+ * `{ value }` for other CSS strings and null for missing properties.
  *
  * @param {Element} element - Element whose computed styles are read
  * @returns {StylePropertyMapReadOnly|{get: Function}} Native or fallback style map

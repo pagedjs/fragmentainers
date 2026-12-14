@@ -23,6 +23,11 @@ import { defaultHandlers } from "../handlers/catalog.js";
 import { UA_DEFAULTS } from "../styles/ua-defaults.js";
 import { buildCompositeText } from "../styles/composite-sheet.js";
 
+/** @import { LayoutHandler } from "../handlers/handler.js" */
+/** @import { HandlerRegistry } from "../handlers/registry.js" */
+/** @import { LayoutNode } from "../layout/layout-node-base.js" */
+/** @import { RegionResolver } from "../resolvers/region-resolver.js" */
+
 const MAX_ZERO_PROGRESS = 5;
 
 function breakTokensEqual(left, right) {
@@ -55,12 +60,14 @@ function elementLabel(element) {
 /**
  * Error raised when deferred handlers cannot settle within their pass budget.
  *
- * @param {number} maxPasses - Exhausted pass budget
- * @param {import("../handlers/handler.js").LayoutHandler[]} handlers - Handlers requesting another pass
- * @param {Element[]} elements - Elements that remained unsettled
  * @returns {LayoutPassLimitError} Layout pass limit error
  */
 export class LayoutPassLimitError extends Error {
+	/**
+	 * @param {number} maxPasses - Exhausted pass budget
+	 * @param {LayoutHandler[]} handlers - Handlers requesting another pass
+	 * @param {Element[]} elements - Elements that remained unsettled
+	 */
 	constructor(maxPasses, handlers, elements) {
 		const handlerNames = [...new Set(handlers.map((handler) => handler.constructor.name))];
 		const elementNames = [...new Set(elements.map(elementLabel))];
@@ -185,37 +192,30 @@ function findBlockAncestor(node, targetEl) {
 
 /**
  * Fragments content across bounded containers — iterates over content,
- * producing one <fragment-container> element per fragmentainer.
+ * producing one `<fragment-container>` element per fragmentainer.
  *
- * The result it produces is the spec's "fragmented flow"; this is the
- * machinery that produces it.
- *
- * Extends Iterator so instances are directly usable in for-of:
- *
- *   const flow = new Fragmenter(content, { width: 400, height: 600 });
- *   for (const el of flow) {
+ * ```js
+ * const flow = new Fragmenter(content, { width: 400, height: 600 });
+ * for (const el of flow) {
  *     document.body.appendChild(el);
- *   }
+ * }
+ * ```
  *
  * Accepts options in priority order:
- * - `constraintSpace` — full control, bypasses @page rules entirely
+ * - `constraintSpace` — bypasses `@page` rules
  * - `resolver` — pre-configured PageResolver or RegionResolver
- * - `width` / `height` — sugar for column fragmentation at a fixed size
- * - (none) — auto-collects @page rules from document.styleSheets,
- *   defaults to US Letter
+ * - `width` / `height` — fixed dimensions in CSS pixels
+ * - Otherwise, resolves `@page` rules from the content stylesheets,
+ *   defaulting to US Letter.
  *
- * @param {DocumentFragment|Element|object} content - Content to fragment
- * @param {object} [options] - Fragmentation and measurement options
  * @returns {Fragmenter} Fragmented-flow iterator
  */
 export class Fragmenter extends Iterator {
 	/**
-	 * The ordered catalog of handler classes every flow instantiates.
-	 * Append to it once at package load to add a handler; append a
-	 * subclass of a listed handler to override it in place. Changes
-	 * apply to flows constructed afterwards.
+	 * Each flow takes a copy of the resolved handler catalog at construction.
+	 * Appending a subclass overrides its base class in place.
 	 *
-	 * @type {Array<typeof import('../handlers/handler.js').LayoutHandler>}
+	 * @type {Array<typeof LayoutHandler>}
 	 */
 	static handlers = defaultHandlers;
 
@@ -259,19 +259,21 @@ export class Fragmenter extends Iterator {
 	#composition = new AbortController();
 
 	/**
-	 * @param {DocumentFragment|Element|object} content - Content to fragment
+	 * @param {DocumentFragment|Element|LayoutNode} content - Elements are cloned. Layout moves the nodes out of a document fragment.
 	 * @param {object} [options]
 	 * @param {CSSStyleSheet[]} [options.styles] - Stylesheets. If omitted,
 	 *   uses document.adoptedStyleSheets when non-empty, else document.styleSheets.
-	 * @param {ConstraintSpace} [options.constraintSpace] - Direct constraint space (bypasses @page rules)
+	 * @param {ConstraintSpace} [options.constraintSpace] - Direct constraint space (bypasses `@page` rules)
 	 * @param {PageResolver|RegionResolver} [options.resolver] - Pre-configured resolver
-	 * @param {number} [options.width] - Container width in CSS px (column fragmentation)
-	 * @param {number} [options.height] - Container height in CSS px (column fragmentation)
+	 * @param {number} [options.width] - Container width in CSS px
+	 * @param {number} [options.height] - Container height in CSS px
+	 * @param {string} [options.type="column"] - Fixed-size fragmentation defaults to `"column"`.
 	 * @param {number} [options.devicePixelRatio] - Target device pixel ratio for line-height rounding.
 	 *   At 1, line-height: normal is floored to integers (matching print/PDF).
 	 *   Defaults to window.devicePixelRatio.
-	 * @param {boolean} [options.emulatePrintPixelRatio=true] - Whether to normalize
-	 *   line-height for screen rendering to match DPR 1 layout.
+	 * @param {boolean} [options.emulatePrintPixelRatio=true] - For page-based flows
+	 *   in Blink, use DPR 1 for `line-height: normal` and apply the resulting
+	 *   rules on screen. Enabled by default.
 	 * @param {{ fragmentainerIndex: number, blockOffset: number }} [options.continuation] -
 	 *   Resume point handed over by a previous flow: the fragmentainer index to
 	 *   number from, and the block offset already consumed within it. Read back
@@ -345,7 +347,7 @@ export class Fragmenter extends Iterator {
 	 * This flow's handler instances. `flow.handlers.get(Cls)` returns the
 	 * instance of a catalog class (or of the subclass overriding it).
 	 *
-	 * @returns {import('../handlers/registry.js').HandlerRegistry}
+	 * @returns {HandlerRegistry}
 	 */
 	get handlers() {
 		return this.#flowContext.handlers;
@@ -451,7 +453,7 @@ export class Fragmenter extends Iterator {
 	 * use `for (const el of flow)` instead.
 	 *
 	 * @param {{ start?: number, stop?: number }} [range] - Controls which
-	 *   <fragment-container> elements are created. Layout always runs to
+	 *   `<fragment-container>` elements are created. Layout always runs to
 	 *   completion; start/stop only limits element creation.
 	 * @returns {FragmentationContext}
 	 */
@@ -476,11 +478,8 @@ export class Fragmenter extends Iterator {
 	}
 
 	/**
-	 * Re-layout from a specific fragmentainer and return a new FragmentationContext.
-	 *
-	 * Resets the layout stepper to the break token before `fromIndex`,
-	 * re-runs layout to completion with live measurements, and returns
-	 * a new FragmentationContext containing the new fragments and elements.
+	 * Resume layout at the break token preceding `fromIndex` and return a
+	 * new `FragmentationContext`.
 	 *
 	 * @param {number} [fromIndex=0] - Fragmentainer index to restart from. Absolute,
 	 *   so on a flow started from a continuation it is offset by the start index.
@@ -615,7 +614,7 @@ export class Fragmenter extends Iterator {
 	 * `#done` is left at the shared term — main flow finished with nothing
 	 * pending in a parallel flow — for the caller to widen.
 	 *
-	 * @param {import('./fragment.js').Fragment|null} prev — the last retained
+	 * @param {Fragment|null} prev — the last retained
 	 *   fragment, or null when resuming from the start of the flow
 	 */
 	#resumeFrom(prev) {
@@ -746,7 +745,7 @@ export class Fragmenter extends Iterator {
 	 * context, so indexing this array with one is valid only for a context
 	 * covering the whole flow — not for the slice a `reflow` returns.
 	 *
-	 * @returns {import('./fragment.js').Fragment[]}
+	 * @returns {Fragment[]}
 	 */
 	get fragments() {
 		return [...this.#fragments];
@@ -761,7 +760,7 @@ export class Fragmenter extends Iterator {
 	 * completion (#done) because parallel flows may emit additional pages
 	 * to drain their carryover.
 	 *
-	 * @returns {import('./fragment.js').Fragment}
+	 * @returns {Fragment}
 	 */
 	#step() {
 		// Capture the handler-prepared baseline before either a normal or blank
@@ -1067,7 +1066,7 @@ export class Fragmenter extends Iterator {
 	 * Lay out the next fragmentainer and return its Fragment.
 	 * Handles blank page insertion, constraint resolution, and counter state.
 	 *
-	 * @returns {import('./fragment.js').Fragment}
+	 * @returns {Fragment}
 	 */
 	#nextFragment() {
 		// Arrange measurement for the fragment this token resumes into; a null
@@ -1324,7 +1323,7 @@ export class Fragmenter extends Iterator {
 	 * Optional — call before iterating if you need fonts and images
 	 * to be fully loaded for accurate measurement.
 	 *
-	 * @param {{ signal?: AbortSignal, timeout?: number }} [options]
+	 * @param {{ signal?: AbortSignal, timeout?: number }} [options] - The timeout defaults to 10,000 ms. Pass `0` to disable it.
 	 * @returns {Promise<void>}
 	 */
 	async preload(options = {}) {
@@ -1333,11 +1332,11 @@ export class Fragmenter extends Iterator {
 
 	/**
 	 * Preload fonts declared in the content stylesheets.
-	 * Registers @font-face rules from this.#styles into document.fonts
+	 * Registers `@font-face` rules from the content stylesheets in `document.fonts`
 	 * so they load without needing the measurer in the DOM.
 	 *
-	 * @param {{ signal?: AbortSignal, timeout?: number }} [options]
-	 * @returns {Promise<string[]>}
+	 * @param {{ signal?: AbortSignal, timeout?: number }} [options] - See `preload()`.
+	 * @returns {Promise<string[]>} Font family names.
 	 */
 	preloadFonts(options = {}) {
 		const styles = this.#styles;
@@ -1400,11 +1399,10 @@ export class Fragmenter extends Iterator {
 	}
 
 	/**
-	 * Preload images in the content that don't have explicit dimensions.
-	 * Works on a detached DocumentFragment — uses Image() objects to
-	 * trigger loading. Removes images that fail to load.
+	 * For images missing a `width` or `height` attribute, a load error removes
+	 * the image from the flow, while a timeout or abort leaves it in place.
 	 *
-	 * @param {{ signal?: AbortSignal, timeout?: number }} [options]
+	 * @param {{ signal?: AbortSignal, timeout?: number }} [options] - See `preload()`.
 	 * @returns {Promise<void[]>}
 	 */
 	preloadImages(options = {}) {
@@ -1423,8 +1421,8 @@ export class Fragmenter extends Iterator {
 	 * detached DocumentFragment. The measurer is removed from the DOM
 	 * but the source elements remain accessible (for MutationSync).
 	 *
-	 * Call after composition is complete. If reflow() is called later,
-	 * layout() recreates the measurer from the saved fragment.
+	 * If `reflow()` is called later, `layout()` recreates the measurer
+	 * from the saved fragment.
 	 */
 	releaseMeasurer() {
 		if (!this.#measurer) return;
@@ -1435,8 +1433,8 @@ export class Fragmenter extends Iterator {
 
 	/**
 	 * The content root for source DOM access.
-	 * Returns the measurer's contentRoot if alive, or the detached
-	 * DocumentFragment if the measurer has been released.
+	 *
+	 * @returns {Element|DocumentFragment|LayoutNode}
 	 */
 	get contentRoot() {
 		if (this.#measurer?.contentRoot) {
@@ -1446,8 +1444,7 @@ export class Fragmenter extends Iterator {
 	}
 
 	/**
-	 * Clean up the internal measurement container.
-	 * Call when the layout is no longer needed.
+	 * Invalidate unfinished contexts and release the resources owned by this flow.
 	 */
 	destroy() {
 		this.#invalidateComposition();

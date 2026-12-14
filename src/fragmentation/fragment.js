@@ -16,40 +16,66 @@ import { ensureFlowContext } from "./flow-context.js";
 import { isMonolithic } from "../layout/layout-helpers.js";
 import { CloneMap } from "./clone-map.js";
 
+/** @import { LayoutNode } from "../layout/layout-node-base.js" */
+/** @import { PageConstraints } from "../resolvers/page-resolver.js" */
+/** @import { RegionConstraints } from "../resolvers/region-resolver.js" */
+/** @import { CounterSnapshot } from "./counter-state.js" */
+/** @import { BreakToken } from "./tokens.js" */
+
 /**
  * The output of a layout algorithm — a positioned fragment.
  * Represents the portion of a CSS box that belongs to exactly one fragmentainer.
  *
- * @param {import("../layout/layout-node-base.js").LayoutNode|null} node - Source layout node
- * @param {number} blockSize - Fragment block size in CSS pixels
- * @param {Fragment[]} [childFragments] - Child fragments
  * @returns {Fragment} Positioned fragment
  */
 export class Fragment {
+	/**
+	 * @param {LayoutNode|null} node - Source layout node, or null for a line fragment
+	 * @param {number} blockSize - Fragment block size in CSS pixels
+	 * @param {Fragment[]} [childFragments] - Child fragments
+	 */
 	constructor(node, blockSize, childFragments = []) {
 		this.node = node;
 		this.blockSize = blockSize;
 		this.inlineSize = 0;
 		this.childFragments = childFragments;
+		/** @type {BreakToken|null} */
 		this.breakToken = null;
+		/** @type {PageConstraints|RegionConstraints|{contentArea: {inlineSize: number, blockSize: number}}|null} */
 		this.constraints = null;
+		/** @type {{columnWidth: number, columnGap: number, columnCount: number, columnHeight: number}|null} */
 		this.multicolData = null;
 		this.isRepeated = false;
 		this.truncateMarginBlockStart = false;
 		this.truncateMarginBlockEnd = false;
 		this.isBlank = false;
+		/**
+		 * Counter state at the end of this fragmentainer.
+		 * @type {CounterSnapshot|null}
+		 */
 		this.counterState = null;
+		/**
+		 * Value of the CSS `page` counter.
+		 * @type {number|null}
+		 */
 		this.page = null;
+		/**
+		 * Total page count once page layout completes.
+		 * @type {number|null}
+		 */
 		this.pages = null;
 		this.flowSnapshots = [];
 		this.pushedBreakMark = 0;
+		/**
+		 * Callbacks run after composing the content and before `afterCompose()`.
+		 * @type {Function[]|null}
+		 */
 		this.afterRender = null;
 		this.isFirst = false;
 		this.blockOffset = 0;
 		this.isLast = false;
 		this.needsBlockClip = false;
-		// The box's block-size is specified: its fragments are slices of that
-		// block-size (CSS Fragmentation §5.3) rather than sized by content.
+		/** CSS Fragmentation §5.3: each fragment occupies a slice of the specified block size. */
 		this.hasFixedBlockSize = false;
 	}
 
@@ -65,7 +91,7 @@ export class Fragment {
 	 * Build this fragment's cloned DOM into a new DocumentFragment.
 	 * Top-level entry point for composition.
 	 *
-	 * @param {import("./tokens.js").BreakToken|null} inputBreakToken - break token from the previous fragmentainer
+	 * @param {BreakToken|null} inputBreakToken - break token from the previous fragmentainer
 	 * @returns {DocumentFragment}
 	 */
 	build(inputBreakToken) {
@@ -89,9 +115,9 @@ export class Fragment {
 	 * Build this fragment's cloned DOM into a parent element.
 	 * Recursive workhorse — dispatches to type-specific builders.
 	 *
-	 * @param {import("./tokens.js").BreakToken|null} inputBreakToken
+	 * @param {BreakToken|null} inputBreakToken
 	 * @param {Element} parentEl
-	 * @param {import("./clone-map.js").CloneMap} cloneMap
+	 * @param {CloneMap} cloneMap
 	 */
 	#buildInto(inputBreakToken, parentEl, cloneMap) {
 		if (rendersNothing(this, inputBreakToken)) return;
@@ -364,7 +390,7 @@ export class Fragment {
 	 * so the override stylesheet can suppress first/last-fragment-only CSS.
 	 *
 	 * @param {Element} el - The cloned element
-	 * @param {import("./tokens.js").BreakToken|null} inputBreakToken - non-null if continuation
+	 * @param {BreakToken|null} inputBreakToken - non-null if continuation
 	 */
 	#applySplitAttributes(el, inputBreakToken) {
 		// A shell continuation is never marked split: BlockContainerAlgorithm
@@ -457,23 +483,24 @@ export class Fragment {
 
 	/**
 	 * Build DOM content from inline items within the given text offset range.
-	 * Reconstructs text nodes, inline elements, <br>s, and atomic inlines
+	 * Reconstructs text nodes, inline elements, `<br>` elements, and atomic inlines
 	 * for only the visible portion of the content.
 	 *
 	 * @param {Object[]} items - InlineItemsData.items array
 	 * @param {string} textContent - concatenated text string
 	 * @param {number} startOffset - visible range start (from input break token)
 	 * @param {number} endOffset - visible range end (from output break token)
-	 * @param {Element} container - DOM element to append content into
+	 * @param {Element|DocumentFragment} container - Target for the reconstructed nodes
 	 * @param {Object} [options]
 	 * @param {boolean} [options.collapseWS=false] - collapse whitespace runs
-	 * @param {Object|null} [options.pseudoContext=null] - pseudo element suppression context
+	 * @param {{isContinuation: boolean, willContinue: boolean}|null} [options.pseudoContext=null] -
+	 *   Suppress `::before` on continuations and `::after` when another fragment follows.
 	 * @param {boolean} [options.hasTrailingCollapsibleSpace=false] - trim one
 	 *   trailing space from the last rendered text node
 	 * @param {boolean} [options.isHyphenated=false] - append a hyphen glyph
 	 *   after the last rendered text node (stripping a trailing soft hyphen first)
-	 * @param {string} [options.hyphenateCharacter=DEFAULT_HYPHEN] - glyph to
-	 *   append when `isHyphenated` is true
+	 * @param {string} [options.hyphenateCharacter=DEFAULT_HYPHEN] - Glyph appended
+	 *   when `isHyphenated` is true. Defaults to U+2010 HYPHEN.
 	 */
 	static buildInlineContent(
 		items,
@@ -603,9 +630,9 @@ function consumedBlockSize(inputBreakToken) {
  * fragments whose box continues.
  *
  * @param {Element} element - the <frag-pseudo> element
- * @param {import("./tokens.js").BreakToken|null} inputBreakToken - the containing
+ * @param {BreakToken|null} inputBreakToken - the containing
  *   fragment's input break token
- * @param {import("./tokens.js").BreakToken|null} outputBreakToken - the containing
+ * @param {BreakToken|null} outputBreakToken - the containing
  *   fragment's own break token
  * @returns {boolean} true if the pseudo should be included
  */
@@ -629,7 +656,7 @@ function shouldBuildPseudo(element, inputBreakToken, outputBreakToken) {
  * of `Fragment#buildInto`.
  *
  * @param {Fragment} fragment
- * @param {import("./tokens.js").BreakToken|null} inputBreakToken - the token this
+ * @param {BreakToken|null} inputBreakToken - the token this
  *   fragment resumes from, i.e. the previous fragmentainer's token for this box
  * @returns {boolean}
  */

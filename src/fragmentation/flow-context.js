@@ -2,13 +2,16 @@ import { HandlerRegistry } from "../handlers/registry.js";
 import { defaultHandlers } from "../handlers/catalog.js";
 import { CloneMap } from "./clone-map.js";
 
+/** @import { LayoutHandler } from "../handlers/handler.js" */
+/** @import { LayoutNode } from "../layout/layout-node-base.js" */
+/** @import { Fragmenter } from "./fragmenter.js" */
+
 /**
  * Everything a layout tree needs to reach back to the flow that owns it:
  * the flow's handler instances and its clone→source map. Carried on
  * every LayoutNode (see LayoutNode.context) so algorithms and Fragment
  * composition find it without threading it through signatures.
  *
- * @param {object} [options] - Handler classes and owning flow
  * @returns {FlowContext} Flow context
  */
 export class FlowContext {
@@ -18,16 +21,16 @@ export class FlowContext {
 	handlers;
 	/** @type {CloneMap} */
 	cloneMap = new CloneMap();
-	/** @type {import('./fragmenter.js').Fragmenter|null} */
+	/** @type {Fragmenter|null} */
 	flow;
 	/** The pass currently being measured and laid out. */
 	layoutPass = 0;
 
 	/**
-	 * @param {Object} [options]
-	 * @param {Array<typeof import('../handlers/handler.js').LayoutHandler>} [options.handlerClasses]
+	 * @param {object} [options] - Handler classes and owning flow
+	 * @param {Array<typeof LayoutHandler>} [options.handlerClasses]
 	 *   defaults to the shared catalog (`Fragmenter.handlers`)
-	 * @param {import('./fragmenter.js').Fragmenter|null} [options.flow]
+	 * @param {Fragmenter|null} [options.flow]
 	 */
 	constructor({ handlerClasses = defaultHandlers, flow = null } = {}) {
 		this.flow = flow;
@@ -69,7 +72,7 @@ export class FlowContext {
  * lands on them as an own property — recognize that rather than
  * replacing it with a second one.
  *
- * @param {import('../layout/layout-node-base.js').LayoutNode} node
+ * @param {LayoutNode} node
  * @returns {FlowContext}
  */
 export function ensureFlowContext(node) {

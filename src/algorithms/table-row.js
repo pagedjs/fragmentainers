@@ -5,6 +5,9 @@ import { LayoutRequest } from "../layout/layout-request.js";
 import { findChildBreakToken } from "../fragmentation/tokens.js";
 import { BreakScore, applyBreakInsideAvoid } from "../fragmentation/break-scoring.js";
 
+/** @import { EarlyBreak } from "../fragmentation/break-scoring.js" */
+/** @import { LayoutNode } from "../layout/layout-node-base.js" */
+
 export const ALGORITHM_TABLE_ROW = "TableRowData";
 
 /**
@@ -19,10 +22,6 @@ export const ALGORITHM_TABLE_ROW = "TableRowData";
  * fragment carries only the latter: the block container sizes a cell by
  * its content, never by its `height`, because the row owns that size.
  *
- * @param {import("../layout/layout-node-base.js").LayoutNode} node - Table row to lay out
- * @param {ConstraintSpace} constraintSpace - Available fragmentainer space
- * @param {BlockBreakToken|null} breakToken - Previous row continuation
- * @param {import("../fragmentation/break-scoring.js").EarlyBreak|null} earlyBreakTarget - Descendant retry target
  * @returns {TableRowAlgorithm} Table row layout algorithm
  */
 export class TableRowAlgorithm {
@@ -41,6 +40,12 @@ export class TableRowAlgorithm {
 	// Class A break scoring (earlyBreakTarget) is only implemented by
 	// BlockContainerAlgorithm — table rows have no Class A breakpoints.
 	// The target is forwarded to descendants so a nested block can honor it.
+	/**
+	 * @param {LayoutNode} node - Table row to lay out
+	 * @param {ConstraintSpace} constraintSpace - Available fragmentainer space
+	 * @param {BlockBreakToken|null} breakToken - Previous row continuation
+	 * @param {EarlyBreak|null} [earlyBreakTarget] - Descendant retry target
+	 */
 	constructor(node, constraintSpace, breakToken, earlyBreakTarget = null) {
 		this.#node = node;
 		this.#constraintSpace = constraintSpace;

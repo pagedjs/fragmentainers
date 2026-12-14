@@ -1,3 +1,5 @@
+/** @import { LayoutNode } from "../layout/layout-node-base.js" */
+
 export const BREAK_TOKEN_BLOCK = "block";
 export const BREAK_TOKEN_INLINE = "inline";
 
@@ -12,27 +14,35 @@ export const DEFAULT_HYPHEN = "\u2010";
  * the layout algorithm produces a fragment and attaches a break token
  * to resume layout in the next fragmentainer.
  *
- * @param {"block"|"inline"} type - Token kind
- * @param {import("../layout/layout-node-base.js").LayoutNode} node - Continuation node
  * @returns {BreakToken} Layout continuation token
  */
 export class BreakToken {
+	/**
+	 * @param {"block"|"inline"} type - Token kind
+	 * @param {LayoutNode} node - Continuation node
+	 */
 	constructor(type, node) {
 		this.type = type;
 		this.node = node;
+		/** The next fragmentainer starts this node from the beginning. */
 		this.isBreakBefore = false;
 		this.isForcedBreak = false;
+		/**
+		 * CSS break value retained for page-side selection.
+		 * @type {string|null}
+		 */
 		this.forcedBreakValue = null;
 		this.isRepeated = false;
-		// The box's own extent is complete; it continues only because a
-		// descendant in a parallel flow does (CSS Fragmentation §2.1). With
-		// child break tokens, those descendants are content overflowing the
-		// box's block-end: they resume as overflow of a box that has no extent
-		// and no decorations in the fragmentainers that follow.
+		/**
+		 * CSS Fragmentation §2.1: the box has consumed its full extent.
+		 * Remaining descendants resume as overflow without repeating the
+		 * box's extent or decorations.
+		 */
 		this.isAtBlockEnd = false;
-		// Every in-flow child has been laid out. Without child break tokens
-		// and without isAtBlockEnd, the box's block-size is what continues:
-		// consumedBlockSize counts the extent placed so far against it (§5.3).
+		/**
+		 * Every in-flow child has been laid out. Without child tokens or
+		 * `isAtBlockEnd`, the box's own block size still continues (§5.3).
+		 */
 		this.hasSeenAllChildren = false;
 	}
 
@@ -92,15 +102,22 @@ function algorithmDataEqual(left, right) {
  * - childBreakTokens form a sparse tree mirroring the CSS box tree
  * - sequenceNumber increments per fragment (0, 1, 2, ...)
  *
- * @param {import("../layout/layout-node-base.js").LayoutNode} node - Block continuation node
  * @returns {BlockBreakToken} Block continuation token
  */
 export class BlockBreakToken extends BreakToken {
+	/**
+	 * @param {LayoutNode} node - Block continuation node
+	 */
 	constructor(node) {
 		super(BREAK_TOKEN_BLOCK, node);
 		this.consumedBlockSize = 0;
 		this.sequenceNumber = 0;
+		/** @type {BreakToken[]} */
 		this.childBreakTokens = [];
+		/**
+		 * Continuation state specific to the layout algorithm.
+		 * @type {object|null}
+		 */
 		this.algorithmData = null;
 	}
 
@@ -150,6 +167,11 @@ export class BlockBreakToken extends BreakToken {
 	 * Break before a node — no fragment produced for this node.
 	 * Used when a node doesn't fit and is pushed to the next fragmentainer,
 	 * or when a forced break (break-before: page) is requested.
+	 *
+	 * @param {LayoutNode} node
+	 * @param {boolean} [isForcedBreak=false]
+	 * @param {string|null} [forcedBreakValue=null] - CSS break value, such as `left` or `right`.
+	 * @returns {BlockBreakToken}
 	 */
 	static createBreakBefore(node, isForcedBreak = false, forcedBreakValue = null) {
 		const token = new BlockBreakToken(node);
@@ -162,6 +184,10 @@ export class BlockBreakToken extends BreakToken {
 	/**
 	 * For repeated content (table thead/tfoot in each fragmentainer).
 	 * Paint-only — carries sequence number but no child tokens.
+	 *
+	 * @param {LayoutNode} node
+	 * @param {number} sequenceNumber - Zero-based fragment index for this box.
+	 * @returns {BlockBreakToken}
 	 */
 	static createRepeated(node, sequenceNumber) {
 		const token = new BlockBreakToken(node);
@@ -172,6 +198,11 @@ export class BlockBreakToken extends BreakToken {
 
 	/**
 	 * Break inside repeated content.
+	 *
+	 * @param {LayoutNode} node
+	 * @param {number} sequenceNumber
+	 * @param {number} consumedBlockSize - Cumulative extent in CSS pixels.
+	 * @returns {BlockBreakToken}
 	 */
 	static createForBreakInRepeatedFragment(node, sequenceNumber, consumedBlockSize) {
 		const token = new BlockBreakToken(node);
@@ -189,17 +220,19 @@ export class BlockBreakToken extends BreakToken {
  * Does NOT store pixel positions, line numbers, or geometry.
  * This makes it survive inline-size changes between fragmentainers.
  *
- * @param {import("../layout/layout-node-base.js").LayoutNode} node - Inline continuation node
  * @returns {InlineBreakToken} Inline continuation token
  */
 export class InlineBreakToken extends BreakToken {
+	/**
+	 * @param {LayoutNode} node - Inline continuation node
+	 */
 	constructor(node) {
 		super(BREAK_TOKEN_INLINE, node);
 		this.itemIndex = 0;
+		/** UTF-16 offset into `inlineItemsData.textContent`. */
 		this.textOffset = 0;
 		this.flags = 0;
-		// Hyphenated break: the render layer appends hyphenateCharacter to the
-		// preceding fragment.
+		/** Composition appends `hyphenateCharacter` to the preceding fragment. */
 		this.isHyphenated = false;
 		this.hyphenateCharacter = DEFAULT_HYPHEN;
 		/**
@@ -239,7 +272,7 @@ export class InlineBreakToken extends BreakToken {
  * sibling does not resume from the first one's token.
  *
  * @param {BlockBreakToken|null} parentBreakToken - Parent continuation token
- * @param {import("../layout/layout-node-base.js").LayoutNode} childNode - Child to resume
+ * @param {LayoutNode} childNode - Child to resume
  * @param {Set<BreakToken>|null} [taken] - Tokens already matched in this pass
  * @returns {BreakToken|null} Matching child token
  */

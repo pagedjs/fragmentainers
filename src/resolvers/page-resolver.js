@@ -4,6 +4,9 @@ import { toPx } from "../styles/css-values.js";
 import { walkRules } from "../styles/walk-rules.js";
 import { parseAnPlusB, matchesAnPlusB } from "../styles/an-plus-b.js";
 
+/** @import { BlockBreakToken, BreakToken } from "../fragmentation/tokens.js" */
+/** @import { LayoutNode } from "../layout/layout-node-base.js" */
+
 // CSS Paged Media Level 3 §7.1: named page sizes in CSS pixels at 96 DPI,
 // rounded to match resolveSize.
 export const NAMED_SIZES = {
@@ -29,20 +32,25 @@ const BORDER_WIDTH_KEYWORDS = {
 /**
  * Structured form of a single `@page` at-rule.
  *
- * @property {string|null} name - Named page type ('chapter', 'cover'), or null for universal
- * @property {string[]} pseudo - Page pseudo-classes: 'first', 'left', 'right', 'blank'
- * @property {{a: number, b: number}|null} nth - `:nth(An+B)` coefficients, or null
- * @property {string|null} size - CSS size value ("A4", "210mm 297mm", ...), or null
- * @property {{ top: string|null, right: string|null, bottom: string|null, left: string|null }|null} margin - CSS lengths, or null
- * @property {{ top: string|null, right: string|null, bottom: string|null, left: string|null }|null} padding - CSS lengths, or null
- * @property {Object<string, { width: string|null, style: string|null, color: string|null }>|null} border - Per-side border declarations, or null
- * @property {string|null} pageOrientation - 'rotate-left', 'rotate-right', or null
- * @property {string|null} counterReset - CSS counter-reset value, or null when absent
- * @property {string|null} counterIncrement - CSS counter-increment value, or null when absent
- * @param {object} [options] - Parsed page rule fields
  * @returns {PageRule} Structured page rule
  */
 export class PageRule {
+	/**
+	 * @param {object} [options]
+	 * @param {string|null} [options.name] - Named page type ('chapter', 'cover'), or null for universal
+	 * @param {string[]} [options.pseudo] - Page pseudo-classes: 'first', 'left', 'right', 'blank'
+	 * @param {{a: number, b: number}|null} [options.nth] - `:nth(An+B)` coefficients, or null
+	 * @param {string|null} [options.size] - CSS size value ("A4", "210mm 297mm", ...), or null
+	 * @param {{top: string|null, right: string|null, bottom: string|null, left: string|null}|null} [options.margin] - CSS lengths, or null
+	 * @param {{top: string|null, right: string|null, bottom: string|null, left: string|null}|null} [options.padding] - CSS lengths, or null
+	 * @param {Record<string, {width: string|null, style: string|null, color: string|null}>|null} [options.border] - Per-side border declarations, or null
+	 * @param {string|null} [options.pageOrientation] - 'rotate-left', 'rotate-right', or null
+	 * @param {string|null} [options.counterReset] - CSS counter-reset value, or null when absent
+	 * @param {string|null} [options.counterIncrement] - CSS counter-increment value, or null when absent
+	 * @param {Record<string, boolean>} [options.important]
+	 * @param {string|null} [options.layer]
+	 * @param {number|number[]|null} [options.layerOrder]
+	 */
 	constructor({
 		name,
 		pseudo,
@@ -106,24 +114,23 @@ export class PageRule {
 /**
  * Resolved page dimensions for one page — the fragmentainer definition.
  *
- * @param {object} options - Resolved page dimensions and context flags
  * @returns {PageConstraints} Resolved page constraint record
  */
 export class PageConstraints {
 	/**
 	 * @param {object} opts
-	 * @param {number} opts.pageIndex
-	 * @param {string|null} opts.namedPage
+	 * @param {number} opts.pageIndex - Zero-based page index.
+	 * @param {string|null} opts.namedPage - CSS `page` name, or null for an unnamed page.
 	 * @param {{ inlineSize: number, blockSize: number }} opts.pageBoxSize - Full page dimensions
 	 * @param {{ top: number, right: number, bottom: number, left: number }} opts.margins
 	 * @param {{ top: number, right: number, bottom: number, left: number }} opts.padding
 	 * @param {{ top: number, right: number, bottom: number, left: number }} opts.borderWidths
-	 * @param {{ inlineSize: number, blockSize: number }} opts.contentArea - The fragmentainer
+	 * @param {{ inlineSize: number, blockSize: number }} opts.contentArea - Page box less margins, borders and padding, in CSS pixels.
 	 * @param {boolean} opts.isFirst
 	 * @param {boolean} opts.isVerso
 	 * @param {boolean} opts.isRecto
-	 * @param {boolean} [opts.isBlank]
-	 * @param {PageRule[]} [opts.matchedRules] - The @page rules that matched this page
+	 * @param {boolean} [opts.isBlank=false] - Blank page inserted for a side-specific break.
+	 * @param {PageRule[]} [opts.matchedRules] - The `@page` rules that matched this page
 	 * @param {string|null} [opts.counterReset] - Resolved page-context counter reset
 	 * @param {string|null} [opts.counterIncrement] - Resolved page-context counter increment
 	 */
@@ -172,15 +179,14 @@ export class PageConstraints {
 }
 
 /**
- * Resolves page dimensions per-page by implementing `@page` rule matching and cascade.
+ * Resolves page dimensions from matching `@page` rules. Sizes, margins,
+ * padding and border widths are in CSS pixels.
  *
- * @param {(PageRule | object)[]} rules - Page rules in document order
- * @param {{ inlineSize: number, blockSize: number }} [size] - Fallback page size
  * @returns {PageResolver} Page constraint resolver
  */
 export class PageResolver {
 	/**
-	 * @param {(PageRule | object)[]} rules - @page rules in document order.
+	 * @param {(PageRule | object)[]} rules - `@page` rules in document order.
 	 *   Plain objects are passed to the `PageRule` constructor.
 	 * @param {{ inlineSize: number, blockSize: number }} [size] - Fallback size (default: US Letter)
 	 */
@@ -190,7 +196,7 @@ export class PageResolver {
 	}
 
 	/**
-	 * Create a resolver by collecting @page rules from document.styleSheets.
+	 * Create a resolver by collecting `@page` rules from document.styleSheets.
 	 *
 	 * @param {{ inlineSize: number, blockSize: number }} [size] - Fallback size (default: US Letter)
 	 * @returns {PageResolver}
@@ -202,10 +208,10 @@ export class PageResolver {
 	}
 
 	/**
-	 * Create a resolver by collecting @page rules from an array of CSSStyleSheets.
+	 * Create a resolver by collecting `@page` rules from an array of CSSStyleSheets.
 	 * Cross-origin sheets whose `cssRules` throw are silently skipped.
 	 *
-	 * @param {CSSStyleSheet[]} sheets - Stylesheets to scan for @page rules
+	 * @param {CSSStyleSheet[]} sheets - Stylesheets to scan for `@page` rules
 	 * @param {{ inlineSize: number, blockSize: number }} [size] - Fallback size (default: US Letter)
 	 * @returns {PageResolver}
 	 */
@@ -228,8 +234,8 @@ export class PageResolver {
 	 * Resolve the constraint space for a specific page.
 	 *
 	 * @param {number} pageIndex - Zero-based page number
-	 * @param {import('../layout/layout-node-base.js').LayoutNode|null} rootNode - Root layout node (for named page resolution)
-	 * @param {import('../fragmentation/tokens.js').BreakToken|null} breakToken - Current break token
+	 * @param {LayoutNode|null} rootNode - Root layout node (for named page resolution)
+	 * @param {BreakToken|null} breakToken - Current break token
 	 * @param {boolean} [isBlank] - Whether this is an inserted blank page
 	 * @returns {PageConstraints}
 	 */
@@ -285,9 +291,13 @@ export class PageResolver {
 	}
 
 	/**
-	 * Match @page rules applicable to this page context.
-	 * A rule matches if its name matches (or is universal) AND every
-	 * pseudo-class in its selector matches the page context.
+	 * Match `@page` rules applicable to this page context.
+	 * A rule must match the page name and every pseudo-class in its selector.
+	 *
+	 * @param {number} pageIndex - Zero-based. `:nth()` counts from one.
+	 * @param {string|null} namedPage - CSS `page` name, or null for an unnamed page.
+	 * @param {boolean} [isBlank=false] - Enables matching `:blank`.
+	 * @returns {PageRule[]} Matching rules in document order.
 	 */
 	matchRules(pageIndex, namedPage, isBlank = false) {
 		return this.pageRules.filter((rule) => {
@@ -307,9 +317,10 @@ export class PageResolver {
 	}
 
 	/**
-	 * Cascade matched rules per CSS Paged Media §4.4.
-	 * Sorts by lexicographic [f, g, h] specificity; Array.sort's stability
-	 * preserves document order as the tiebreaker.
+	 * Cascade each property by importance, layer, page specificity
+	 * (CSS Paged Media §4.4) and source order.
+	 *
+	 * @param {PageRule[]} matchingRules - Rules in document order.
 	 */
 	cascadeRules(matchingRules) {
 		const result = {
@@ -373,7 +384,10 @@ export class PageResolver {
 		return result;
 	}
 
-	/** Resolve a CSS `size` string to physical dimensions in CSS pixels. */
+	/**
+	 * Resolve a CSS `size` string to physical dimensions in CSS pixels.
+	 * @param {string|null} sizeValue
+	 */
 	resolveSize(sizeValue) {
 		if (!sizeValue || sizeValue === "auto") return { ...this.size };
 
@@ -400,7 +414,11 @@ export class PageResolver {
 		return { inlineSize: Math.round(inlineSize), blockSize: Math.round(blockSize) };
 	}
 
-	/** Apply page-orientation by swapping dimensions. */
+	/**
+	 * Apply page-orientation by swapping dimensions.
+	 * @param {{ inlineSize: number, blockSize: number }} size
+	 * @param {string|null} orientation
+	 */
 	applyOrientation(size, orientation) {
 		if (orientation === "rotate-left" || orientation === "rotate-right") {
 			return { inlineSize: size.blockSize, blockSize: size.inlineSize };
@@ -412,6 +430,10 @@ export class PageResolver {
 	 * Resolve CSS margin strings to pixel values.
 	 * CSS Paged Media §6: horizontal percentages use the page width; vertical
 	 * percentages use the page height.
+	 *
+	 * @param {PageRule["margin"]} marginDecl
+	 * @param {{inlineSize: number, blockSize: number}} pageSize
+	 * @returns {{top: number, right: number, bottom: number, left: number}}
 	 */
 	resolveMargins(marginDecl, pageSize) {
 		const margins = {};
@@ -433,6 +455,10 @@ export class PageResolver {
 	 * Resolve page padding.
 	 * CSS Paged Media §6: horizontal percentages use the page width; vertical
 	 * percentages use the page height.
+	 *
+	 * @param {PageRule["padding"]} paddingDecl
+	 * @param {{inlineSize: number, blockSize: number}} pageSize
+	 * @returns {{top: number, right: number, bottom: number, left: number}}
 	 */
 	resolvePadding(paddingDecl, pageSize) {
 		const padding = {};
@@ -448,7 +474,10 @@ export class PageResolver {
 		return padding;
 	}
 
-	/** Resolve the used border widths after border-style suppression. */
+	/**
+	 * Resolve the used border widths after border-style suppression.
+	 * @param {PageRule["border"]} borderDecl
+	 */
 	resolveBorderWidths(borderDecl) {
 		const widths = {};
 		for (const side of MARGIN_SIDES) {
@@ -469,12 +498,18 @@ export class PageResolver {
 		return widths;
 	}
 
-	/** In LTR page progression, page 0 is recto (right), page 1 is verso (left). */
+	/**
+	 * In LTR page progression, page 0 is recto (right), page 1 is verso (left).
+	 * @param {number} pageIndex
+	 */
 	isVerso(pageIndex) {
 		return pageIndex % 2 === 1;
 	}
 
-	/** Inverse of isVerso — true when the page is recto (right). */
+	/**
+	 * Inverse of isVerso — true when the page is recto (right).
+	 * @param {number} pageIndex
+	 */
 	isRecto(pageIndex) {
 		return !this.isVerso(pageIndex);
 	}
@@ -704,7 +739,7 @@ export function requiredPageSide(value) {
 /**
  * Walk the break token tree to find the forcedBreakValue that triggered the break.
  * Follows the last child at each level (the active break path).
- * @param {import("../fragmentation/tokens.js").BlockBreakToken|null} breakToken
+ * @param {BlockBreakToken|null} breakToken
  * @returns {string|null}
  */
 export function resolveForcedBreakValue(breakToken) {
@@ -726,8 +761,8 @@ export function resolveForcedBreakValue(breakToken) {
  * on the next page. Used to detect side-specific breaks when blockOffset === 0
  * prevented the forced break from firing in BlockContainerAlgorithm.
  *
- * @param {import("../layout/layout-node.js").LayoutNode} rootNode
- * @param {import("../fragmentation/tokens.js").BlockBreakToken|null} breakToken
+ * @param {LayoutNode} rootNode
+ * @param {BlockBreakToken|null} breakToken
  * @returns {string|null}
  */
 export function resolveNextPageBreakBefore(rootNode, breakToken) {
@@ -750,7 +785,7 @@ export function resolveNextPageBreakBefore(rootNode, breakToken) {
 
 /**
  * Read the CSS `page` property from a node.
- * @param {import("../layout/layout-node.js").LayoutNode} node
+ * @param {LayoutNode} node
  * @returns {string|null}
  */
 export function getNamedPage(node) {
@@ -763,8 +798,8 @@ export function getNamedPage(node) {
  * CSS Paged Media §8.1: `page: auto` uses the nearest ancestor's non-auto
  * value, so a named section keeps its name on continuation pages.
  *
- * @param {import("../layout/layout-node.js").LayoutNode|null} node
- * @param {import("../layout/layout-node.js").LayoutNode[]} ancestors - Root first.
+ * @param {LayoutNode|null} node
+ * @param {LayoutNode[]} ancestors - Root first.
  * @returns {string|null}
  */
 function usedNamedPage(node, ancestors) {
@@ -783,8 +818,8 @@ function usedNamedPage(node, ancestors) {
  * Determines which element will be first on the next page and reads the
  * used value of its CSS `page` property to drive @page rule resolution.
  *
- * @param {import("../layout/layout-node.js").LayoutNode} rootNode
- * @param {import("../fragmentation/tokens.js").BlockBreakToken|null} breakToken
+ * @param {LayoutNode} rootNode
+ * @param {BlockBreakToken|null} breakToken
  * @returns {string|null}
  */
 export function resolveNamedPageForBreakToken(rootNode, breakToken) {
@@ -825,9 +860,9 @@ export function resolveNamedPageForBreakToken(rootNode, breakToken) {
  * token child up to find a next sibling; how far it climbed is what decides
  * which enclosing boxes the next page is still inside.
  *
- * @param {import("../layout/layout-node.js").LayoutNode} rootNode
- * @param {import("../fragmentation/tokens.js").BlockBreakToken} breakToken
- * @returns {{ node: import("../layout/layout-node.js").LayoutNode|null, ancestors: import("../layout/layout-node.js").LayoutNode[] }}
+ * @param {LayoutNode} rootNode
+ * @param {BlockBreakToken} breakToken
+ * @returns {{ node: LayoutNode|null, ancestors: LayoutNode[] }}
  */
 function findNextUnvisited(rootNode, breakToken) {
 	const path = [];

@@ -1,20 +1,16 @@
 import { locate } from "./locate.js";
 import { restoreComposedCounters } from "./counter-state.js";
 
+/** @import { HandlerRegistry } from "../handlers/registry.js" */
+/** @import { Fragment } from "./fragment.js" */
+
 // Default overflow threshold: browser default line height (16px * 1.2).
 // Used when the fragment's root node has no computed lineHeight.
 export const DEFAULT_OVERFLOW_THRESHOLD = 16 * 1.2;
 
 /**
- * The result of running fragmentation — a "fragmented flow" in CSS spec terms.
+ * Single-use iterator over the selected fragmentainers.
  *
- * Lazily iterates in document order over
- * <fragment-container> elements. Also exposes the underlying
- * Fragment data via .fragments.
- *
- * @param {import("./fragment.js").Fragment[]} fragments - Laid-out fragments
- * @param {{ sheets: CSSStyleSheet[] }|null} contentStyles - Styles used for composition
- * @param {object} [range] - Selected range and continuation context
  * @returns {FragmentationContext} Fragmented-flow iterator
  */
 export class FragmentationContext extends Iterator {
@@ -33,12 +29,18 @@ export class FragmentationContext extends Iterator {
 	#layoutIndexOffset;
 
 	/**
-	 * @param {import("./fragment.js").Fragment[]} fragments
+	 * @param {Fragment[]} fragments
 	 * @param {{ sheets: CSSStyleSheet[] }|null} contentStyles
-	 * @param {{ start?: number, stop?: number, previous?: import("./fragment.js").Fragment|null, handlers?: import("../handlers/registry.js").HandlerRegistry|null, indexOffset?: number, signal?: AbortSignal, layoutFragments?: import("./fragment.js").Fragment[], layoutIndexOffset?: number }} [range]
-	 *   `previous` is the fragment preceding index 0 of `fragments` — set when
-	 *   this context holds a slice of a longer flow (reflow), so the first
-	 *   fragmentainer still resumes its counters and split decorations.
+	 * @param {object} [range]
+	 * @param {number} [range.start=0] - First fragment to compose.
+	 * @param {number} [range.stop] - Exclusive end index. Defaults to the fragment count.
+	 * @param {Fragment|null} [range.previous] - Fragment preceding
+	 *   `fragments[0]`. Preserves counters and split decorations across a reflow.
+	 * @param {HandlerRegistry|null} [range.handlers]
+	 * @param {number} [range.indexOffset=0] - Absolute index of `fragments[0]`.
+	 * @param {AbortSignal} [range.signal] - Invalidates unfinished iteration.
+	 * @param {Fragment[]} [range.layoutFragments] - Full layout including the retained prefix.
+	 * @param {number} [range.layoutIndexOffset] - Absolute index of the first fragment in the full layout.
 	 */
 	constructor(
 		fragments,
@@ -61,6 +63,9 @@ export class FragmentationContext extends Iterator {
 
 	/**
 	 * Compose the next selected fragmentainer, after its layout has settled.
+	 *
+	 * @throws {DOMException} `AbortError` if the owning Fragmenter called
+	 *   `flow()`, `reflow()`, `layout(true)` or `destroy()` before exhaustion.
 	 * @returns {IteratorResult<Element>} The next element or exhaustion.
 	 */
 	next() {
@@ -81,7 +86,7 @@ export class FragmentationContext extends Iterator {
 		return { value: this.#createFragmentainer(this.#position++), done: false };
 	}
 
-	/** @returns {import("./fragment.js").Fragment[]} */
+	/** @returns {Fragment[]} */
 	get fragments() {
 		return this.#fragments;
 	}
@@ -91,7 +96,10 @@ export class FragmentationContext extends Iterator {
 		return this.#fragments.length;
 	}
 
-	/** Locate every fragmentainer occupied by a source element. */
+	/**
+	 * Locate every fragmentainer occupied by a source element.
+	 * @param {Element} element
+	 */
 	locate(element) {
 		return locate(this.#fragments, element, {
 			previous: this.#previous,

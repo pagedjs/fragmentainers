@@ -6,6 +6,9 @@ import { DEFAULT_OVERFLOW_THRESHOLD } from "../fragmentation/fragmentation-conte
 import { FRAGMENTATION_NONE } from "../fragmentation/constraint-space.js";
 import { computeLineExtents } from "../measurement/line-box.js";
 
+/** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
+/** @import { LayoutNode } from "../layout/layout-node-base.js" */
+
 /**
  * Given a flat textContent offset, find the kText item that contains it
  * and return the item index plus the local offset within that item's domNode.
@@ -152,9 +155,6 @@ function lineIndexAtTop(tops, y) {
 /**
  * Lays out an inline formatting context into line fragments.
  *
- * @param {import("../layout/layout-node-base.js").LayoutNode} node - Inline container to lay out
- * @param {import("../fragmentation/constraint-space.js").ConstraintSpace} constraintSpace - Available fragmentainer space
- * @param {InlineBreakToken|null} breakToken - Previous inline continuation
  * @returns {InlineContentAlgorithm} Inline content layout algorithm
  */
 export class InlineContentAlgorithm {
@@ -173,6 +173,11 @@ export class InlineContentAlgorithm {
 
 	// Class A break scoring (earlyBreakTarget) is only implemented by
 	// BlockContainerAlgorithm — inline content emits its own breakScore.
+	/**
+	 * @param {LayoutNode} node - Inline container to lay out
+	 * @param {ConstraintSpace} constraintSpace - Available fragmentainer space
+	 * @param {InlineBreakToken|null} breakToken - Previous inline continuation
+	 */
 	constructor(node, constraintSpace, breakToken) {
 		this.#node = node;
 		this.#constraintSpace = constraintSpace;

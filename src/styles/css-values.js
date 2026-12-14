@@ -19,16 +19,22 @@ const HAS_NUMERIC_PARSE =
  * operations this codebase uses. Returned when the native Typed OM
  * class isn't available (Firefox/Safari).
  *
- * @param {number} value - Numeric value
- * @param {string} [unit] - CSS unit
  * @returns {UnitValue} CSS unit value
  */
 export class UnitValue {
+	/**
+	 * @param {number} value - Numeric value
+	 * @param {string} [unit] - CSS unit
+	 */
 	constructor(value, unit = "px") {
 		this.value = value;
 		this.unit = unit;
 	}
 
+	/**
+	 * @param {string} target
+	 * @returns {UnitValue}
+	 */
 	to(target) {
 		if (this.unit === target) return new UnitValue(this.value, target);
 		const fromFactor = UNIT_TO_PX[this.unit];
@@ -39,6 +45,10 @@ export class UnitValue {
 		return new UnitValue((this.value * fromFactor) / toFactor, target);
 	}
 
+	/**
+	 * @param {UnitValue|CSSUnitValue} other
+	 * @returns {UnitValue}
+	 */
 	sub(other) {
 		if (this.unit === other.unit) {
 			return new UnitValue(this.value - other.value, this.unit);
@@ -48,6 +58,10 @@ export class UnitValue {
 		return new UnitValue(a - b, "px");
 	}
 
+	/**
+	 * @param {UnitValue|CSSUnitValue} other
+	 * @returns {UnitValue}
+	 */
 	add(other) {
 		if (this.unit === other.unit) {
 			return new UnitValue(this.value + other.value, this.unit);
@@ -72,12 +86,12 @@ export function cssValue(value, unit = "px") {
 }
 
 /**
- * Parse a CSS numeric value string into a typed value with .to() and
- * .sub(). Uses native CSSNumericValue.parse when available so calc()
- * expressions and any supported unit work. Bare numbers are treated as px.
+ * Parse a CSS number or length. Bare numbers are treated as px.
+ * `calc()` requires native `CSSNumericValue.parse()`. The fallback accepts
+ * nonnegative lengths in px, in, cm, mm or pt.
  *
  * @param {string} str - CSS numeric value
- * @returns {CSSNumericValue|UnitValue|null} Parsed value
+ * @returns {CSSNumericValue|UnitValue|null} Parsed value or null on failure.
  */
 export function parseNumeric(str) {
 	str = str.trim();
@@ -116,15 +130,13 @@ export function typedLengthToPx(value) {
 }
 
 /**
- * Resolve a CSS length to pixels without throwing on relative units.
- * em/rem resolve against rootFontSize; percentages against percentBase
- * (returns null when no base is supplied). Absolute units and calc()
- * go through the typed .to("px") conversion. Returns null when the value
- * is empty or cannot be resolved.
+ * Resolve a CSS length to pixels.
  *
- * @param {string|CSSNumericValue} value
- * @param {{ rootFontSize?: number, percentBase?: number|null }} [options]
- * @returns {number|null}
+ * @param {string|CSSNumericValue|UnitValue} value
+ * @param {object} [options]
+ * @param {number} [options.rootFontSize=16] - Base for em and rem, in CSS pixels. Defaults to 16.
+ * @param {number|null} [options.percentBase=null] - Reference size for percentages, in CSS pixels.
+ * @returns {number|null} Null for unresolved lengths, including percentages without a base.
  */
 export function toPx(value, { rootFontSize = 16, percentBase = null } = {}) {
 	const v = typeof value === "string" ? parseNumeric(value) : value;

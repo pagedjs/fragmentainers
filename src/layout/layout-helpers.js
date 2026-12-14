@@ -17,10 +17,14 @@
 
 import { collapseMargins } from "./margin-collapsing.js";
 
+/** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
+/** @import { LayoutNode } from "./layout-node-base.js" */
+/** @import { DOMLayoutNode } from "./layout-node.js" */
+
 /**
- * Check if a node is monolithic (cannot be fragmented).
- * Monolithic content contains no possible break points.
- * @param {import("./layout-node.js").LayoutNode} node
+ * Replaced elements, math roots, scroll containers and boxes with
+ * `overflow: hidden` and an explicit block size have no internal break points.
+ * @param {LayoutNode} node
  * @returns {boolean}
  */
 export function isMonolithic(node) {
@@ -34,8 +38,8 @@ export function isMonolithic(node) {
 
 /**
  * Get the block size of a monolithic element without full layout.
- * @param {import("./layout-node.js").LayoutNode} node
- * @param {import("../fragmentation/constraint-space.js").ConstraintSpace} constraintSpace
+ * @param {LayoutNode} node
+ * @param {ConstraintSpace} constraintSpace
  * @returns {number}
  */
 export function getMonolithicBlockSize(node, constraintSpace) {
@@ -49,14 +53,10 @@ export function getMonolithicBlockSize(node, constraintSpace) {
 /**
  * Build a prefix sum of block sizes for a node's children.
  *
- * cumulative[0] = 0
- * cumulative[i+1] = cumulative[i] + collapsedMargin(i) + children[i].blockSize
+ * Includes the first child's start margin, collapsed margins between
+ * siblings and any intervening table border spacing.
  *
- * Collapsed margins use the standard CSS rule:
- * max(prevChild.marginBlockEnd, child.marginBlockStart).
- * The first child's full marginBlockStart is included.
- *
- * @param {import('./layout-node.js').DOMLayoutNode} node
+ * @param {DOMLayoutNode} node
  * @returns {Float64Array} Length = children.length + 1
  */
 export function buildCumulativeHeights(node) {

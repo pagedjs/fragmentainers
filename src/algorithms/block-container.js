@@ -23,6 +23,8 @@ import {
 import { BOX_DECORATION_CLONE } from "../layout/layout-node.js";
 import { MarginState, isSelfCollapsing } from "../layout/margin-collapsing.js";
 
+/** @import { LayoutNode } from "../layout/layout-node-base.js" */
+
 // Skip break scoring when cumulative child content fills less than
 // this fraction of the fragmentainer — children this far from the
 // boundary can't be the optimal break point.
@@ -45,10 +47,6 @@ const SCORING_SKIP_THRESHOLD = 0.75;
  * - Pass 2: When earlyBreakTarget is provided, break at the designated
  *   node instead of waiting for space exhaustion.
  *
- * @param {import("../layout/layout-node-base.js").LayoutNode} node - Block container to lay out
- * @param {ConstraintSpace} constraintSpace - Available fragmentainer space
- * @param {BlockBreakToken|null} breakToken - Previous block continuation
- * @param {EarlyBreak|null} earlyBreakTarget - Selected second-pass breakpoint
  * @returns {BlockContainerAlgorithm} Block container layout algorithm
  */
 export class BlockContainerAlgorithm {
@@ -81,6 +79,12 @@ export class BlockContainerAlgorithm {
 	#containerOffsetInFragmentainer = 0;
 	#cachedBlockSizeLimits = null;
 
+	/**
+	 * @param {LayoutNode} node - Block container to lay out
+	 * @param {ConstraintSpace} constraintSpace - Available fragmentainer space
+	 * @param {BlockBreakToken|null} breakToken - Previous block continuation
+	 * @param {EarlyBreak|null} [earlyBreakTarget] - Selected second-pass breakpoint
+	 */
 	constructor(node, constraintSpace, breakToken, earlyBreakTarget = null) {
 		this.#node = node;
 		this.#constraintSpace = constraintSpace;

@@ -1,19 +1,22 @@
 import { Fragmenter } from "./fragmenter.js";
 
+/** @import { LayoutNode } from "../layout/layout-node-base.js" */
+/** @import { ConstraintSpace } from "./constraint-space.js" */
+/** @import { Fragment } from "./fragment.js" */
+
 /**
  * Fragment a pre-built layout tree and return its Fragments.
  *
- * A thin batch wrapper over `Fragmenter`: it skips DOM measurement
- * (the tree is already built and measured by the caller) and composition
- * (no `<fragment-container>` elements are created), leaving the fragment
- * data. Callers that want elements build them with `fragment.build()`.
+ * Skips DOM measurement and composition. Without a continuation the result
+ * is a `Fragment[]`. Passing a continuation also returns the outgoing
+ * position for the next flow.
  *
- * @param {import('../layout/layout-node-base.js').LayoutNode} rootNode
- * @param {import('./constraint-space.js').ConstraintSpace | { resolve: Function }} constraintSpaceOrResolver
+ * @param {LayoutNode} rootNode
+ * @param {ConstraintSpace | { resolve: Function }} constraintSpaceOrResolver
  * @param {{ fragmentainerIndex: number, blockOffset: number }|null} [continuation] -
  *   Resume point from a previous run. When given, the return value carries
  *   the outgoing continuation alongside the fragments.
- * @returns {import('./fragment.js').Fragment[] | { fragments: import('./fragment.js').Fragment[], continuation: { fragmentainerIndex: number, blockOffset: number } }}
+ * @returns {Fragment[] | { fragments: Fragment[], continuation: { fragmentainerIndex: number, blockOffset: number } }}
  */
 export function createFragments(rootNode, constraintSpaceOrResolver, continuation = null) {
 	const options =

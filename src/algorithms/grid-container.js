@@ -6,6 +6,9 @@ import {
 import { Fragment } from "../fragmentation/fragment.js";
 import { LayoutRequest } from "../layout/layout-request.js";
 
+/** @import { EarlyBreak } from "../fragmentation/break-scoring.js" */
+/** @import { LayoutNode } from "../layout/layout-node-base.js" */
+
 export const ALGORITHM_GRID = "GridData";
 
 /**
@@ -19,10 +22,6 @@ export const ALGORITHM_GRID = "GridData";
  * property. Items are assumed to span exactly one row (spanning
  * grid items are stubbed).
  *
- * @param {import("../layout/layout-node-base.js").LayoutNode} node - Grid container to lay out
- * @param {ConstraintSpace} constraintSpace - Available fragmentainer space
- * @param {BlockBreakToken|null} breakToken - Previous grid continuation
- * @param {import("../fragmentation/break-scoring.js").EarlyBreak|null} earlyBreakTarget - Descendant retry target
  * @returns {GridAlgorithm} Grid container layout algorithm
  */
 export class GridAlgorithm {
@@ -39,6 +38,12 @@ export class GridAlgorithm {
 	// Class A break scoring (earlyBreakTarget) is only implemented by
 	// BlockContainerAlgorithm — grid breaks at row boundaries only.
 	// The target is forwarded to descendants so a nested block can honor it.
+	/**
+	 * @param {LayoutNode} node - Grid container to lay out
+	 * @param {ConstraintSpace} constraintSpace - Available fragmentainer space
+	 * @param {BlockBreakToken|null} breakToken - Previous grid continuation
+	 * @param {EarlyBreak|null} [earlyBreakTarget] - Descendant retry target
+	 */
 	constructor(node, constraintSpace, breakToken, earlyBreakTarget = null) {
 		this.#node = node;
 		this.#constraintSpace = constraintSpace;

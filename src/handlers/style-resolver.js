@@ -274,6 +274,7 @@ class StyleResolver extends LayoutHandler {
 	#refByDescriptorSet = new Map();
 	#sourceSiblingMatches = new WeakMap();
 	#sourceElements = new WeakSet();
+	/** @type {CSSStyleSheet|null} */
 	#sheet = null;
 	#stampedRoot = null;
 

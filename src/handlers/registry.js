@@ -1,6 +1,13 @@
 import { LayoutHandler } from "./handler.js";
 import { walkSheets, insertWrappedRule } from "../styles/walk-rules.js";
 
+/** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
+/** @import { FlowContext } from "../fragmentation/flow-context.js" */
+/** @import { FragmentFlow } from "../fragmentation/fragment-flow.js" */
+/** @import { Fragment } from "../fragmentation/fragment.js" */
+/** @import { BreakToken } from "../fragmentation/tokens.js" */
+/** @import { LayoutNode } from "../layout/layout-node-base.js" */
+
 /**
  * Resolve an ordered list of handler classes into the list a flow will
  * instantiate:
@@ -30,24 +37,22 @@ export function resolveHandlerClasses(classes) {
 }
 
 /**
- * Owns the handler instances of one flow. Constructed from a class list
- * (normally `Fragmenter.handlers`); instances are created by init()
- * and destroyed only by this registry's destroy(). Two registries never
- * share instances.
+ * Owns the handler instances of one flow. Iteration yields initialized
+ * instances in catalog order. Reinitializing the registry destroys its
+ * previous instances.
  *
- * @param {Array<typeof LayoutHandler>} classes - Ordered handler classes
- * @param {import('../fragmentation/flow-context.js').FlowContext|null} context - Owning flow context
  * @returns {HandlerRegistry} Handler registry
  */
 export class HandlerRegistry {
 	#classes;
 	#context;
 	#handlers = [];
+	/** @type {CSSStyleSheet|null} */
 	#injectedSheet = null;
 
 	/**
 	 * @param {Array<typeof LayoutHandler>} classes — ordered handler classes
-	 * @param {import('../fragmentation/flow-context.js').FlowContext|null} [context]
+	 * @param {FlowContext|null} [context]
 	 *   passed to every handler's init(options, context)
 	 */
 	constructor(classes, context = null) {
@@ -114,11 +119,22 @@ export class HandlerRegistry {
 		return this.#handlers[Symbol.iterator]();
 	}
 
+	/**
+	 * @param {LayoutNode} node
+	 * @returns {boolean}
+	 */
 	claim(node) {
 		this.#ensureReady();
 		return this.#handlers.some((handler) => handler.claim(node));
 	}
 
+	/**
+	 * @param {LayoutNode} rootNode
+	 * @param {ConstraintSpace} constraintSpace
+	 * @param {BreakToken|null} breakToken
+	 * @param {Function} layoutChild
+	 * @returns {{reservedBlockStart: number, reservedBlockEnd: number, afterRenderCallbacks: Function[]}}
+	 */
 	layout(rootNode, constraintSpace, breakToken, layoutChild) {
 		this.#ensureReady();
 		let reservedBlockStart = 0;
@@ -135,6 +151,12 @@ export class HandlerRegistry {
 		return { reservedBlockStart, reservedBlockEnd, afterRenderCallbacks };
 	}
 
+	/**
+	 * @param {LayoutNode} node
+	 * @param {ConstraintSpace} constraintSpace
+	 * @param {BreakToken|null} breakToken
+	 * @returns {ReturnType<LayoutHandler["beforeChildren"]>}
+	 */
 	beforeChildren(node, constraintSpace, breakToken) {
 		this.#ensureReady();
 		for (const handler of this.#handlers) {
@@ -200,6 +222,7 @@ export class HandlerRegistry {
 		return this.#injectedSheet;
 	}
 
+	/** @param {DocumentFragment|Element} content */
 	prepareContent(content) {
 		this.#ensureReady();
 		for (const handler of this.#handlers) {
@@ -211,7 +234,7 @@ export class HandlerRegistry {
 	 * Hand every handler the constraint space the measurement container was
 	 * just sized to.
 	 *
-	 * @param {import('../fragmentation/constraint-space.js').ConstraintSpace} constraintSpace
+	 * @param {ConstraintSpace} constraintSpace
 	 */
 	applyConstraintSpace(constraintSpace) {
 		this.#ensureReady();
@@ -247,7 +270,7 @@ export class HandlerRegistry {
 
 	/**
 	 * Begin a new composition sequence without retaining prior output state.
-	 * @param {{fromIndex: number, fragments: import("../fragmentation/fragment.js").Fragment[], indexOffset: number}} context Layout metadata.
+	 * @param {{fromIndex: number, fragments: Fragment[], indexOffset: number}} context Layout metadata.
 	 * @returns {void}
 	 */
 	beforeComposition(context) {
@@ -281,7 +304,7 @@ export class HandlerRegistry {
 	}
 
 	/**
-	 * Collect CSSStyleSheets from handlers for fragment-container adoption.
+	 * Collect handler sheets for the flow's scoped stylesheet.
 	 *
 	 * @returns {CSSStyleSheet[]}
 	 */
@@ -293,6 +316,12 @@ export class HandlerRegistry {
 		return sheets;
 	}
 
+	/**
+	 * @param {Fragment} fragment
+	 * @param {ConstraintSpace} constraintSpace
+	 * @param {BreakToken|null} inputBreakToken
+	 * @returns {{reservedBlockEnd: number, afterRenderCallbacks: Function[]}|null}
+	 */
 	afterContentLayout(fragment, constraintSpace, inputBreakToken) {
 		let reservedBlockEnd = 0;
 		const afterRenderCallbacks = [];
@@ -319,7 +348,7 @@ export class HandlerRegistry {
 
 	/**
 	 * Return handlers that run a parallel flow, paired with their flow.
-	 * @returns {Array<{ handler: LayoutHandler, flow: import('../fragmentation/fragment-flow.js').FragmentFlow }>}
+	 * @returns {Array<{ handler: LayoutHandler, flow: FragmentFlow }>}
 	 */
 	getFlows() {
 		this.#ensureReady();

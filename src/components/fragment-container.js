@@ -1,5 +1,7 @@
 import { defineElement } from "./define.js";
 
+/** @import { Fragment } from "../fragmentation/fragment.js" */
+
 const HOST_STYLES = `
   :host {
     display: block;
@@ -26,6 +28,7 @@ let hostSheet = null;
  * observers target the slot because the host itself is size-contained. Style
  * containment isolates the counter values set on each fragment.
  *
+ * @element fragment-container
  * @returns {FragmentContainerElement} Fragment container element
  */
 export class FragmentContainerElement extends HTMLElement {
@@ -57,6 +60,7 @@ export class FragmentContainerElement extends HTMLElement {
 		this.setAttribute("role", "none");
 	}
 
+	/** @returns {number} Zero-based fragmentainer index, reflected in `data-fragment`. */
 	get fragmentIndex() {
 		return this.#fragmentIndex;
 	}
@@ -65,6 +69,7 @@ export class FragmentContainerElement extends HTMLElement {
 		this.dataset.fragment = idx;
 	}
 
+	/** @returns {string|null} CSS page name, reflected in `data-page-name` when set. */
 	get namedPage() {
 		return this.#namedPage;
 	}
@@ -77,6 +82,7 @@ export class FragmentContainerElement extends HTMLElement {
 		}
 	}
 
+	/** @returns {Fragment["constraints"]} Resolved fragmentainer geometry. */
 	get constraints() {
 		return this.#constraints;
 	}
@@ -130,9 +136,8 @@ export class FragmentContainerElement extends HTMLElement {
 	}
 
 	/**
-	 * Attach ResizeObserver on the slot (tracks projected content's
-	 * natural height) and MutationObserver on the host (where slotted
-	 * children live).
+	 * Observe slot resizes and light DOM mutations to dispatch
+	 * `fragment-change` and `overflow` events.
 	 */
 	startObserving() {
 		if (this.#resizeObserver) return;

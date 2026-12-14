@@ -10,12 +10,14 @@ import { LayoutNode } from "./layout-node-base.js";
  * is what routes dispatch to block layout. Only `children`, `debugName`,
  * and `computedBlockSize` need overrides.
  *
- * @param {LayoutNode} node - Container whose children form the thread
  * @returns {FlowThreadNode} Anonymous flow-thread node
  */
 export class FlowThreadNode extends LayoutNode {
 	#node;
 
+	/**
+	 * @param {LayoutNode} node - Container whose children form the thread
+	 */
 	constructor(node) {
 		super();
 		this.#node = node;

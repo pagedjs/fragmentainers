@@ -8,6 +8,10 @@
 export class CloneMap {
 	#map = new WeakMap();
 
+	/**
+	 * @param {Element} clone
+	 * @param {Element} source
+	 */
 	track(clone, source) {
 		this.#map.set(clone, source);
 	}
@@ -15,6 +19,8 @@ export class CloneMap {
 	/**
 	 * Register a deep clone and all its descendants, pairing children
 	 * positionally with the source's children.
+	 * @param {Element} clone
+	 * @param {Element} source
 	 */
 	trackDeep(clone, source) {
 		this.track(clone, source);
@@ -25,6 +31,10 @@ export class CloneMap {
 		}
 	}
 
+	/**
+	 * @param {Element} clone
+	 * @returns {Element|undefined} Source element for a registered clone.
+	 */
 	get(clone) {
 		return this.#map.get(clone);
 	}

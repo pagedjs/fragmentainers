@@ -2,6 +2,9 @@ import { findChildBreakToken } from "./tokens.js";
 import { rendersNothing } from "./fragment.js";
 import { ensureFlowContext } from "./flow-context.js";
 
+/** @import { Fragment } from "./fragment.js" */
+/** @import { BreakToken } from "./tokens.js" */
+
 const ROOT_SCOPE = Symbol("counter-root-scope");
 const DOCUMENT_SCOPE = Symbol("counter-document-scope");
 
@@ -47,7 +50,6 @@ export function parseCounterDirective(value, defaultValue = 0) {
  * `restore` rejects anything but an instance instead of silently flattening
  * every counter into the root scope.
  *
- * @param {Map<string, { value: number, scope: object|symbol }[]>} counters - Live counter stacks to snapshot
  * @returns {CounterSnapshot} Immutable counter snapshot
  */
 export class CounterSnapshot {
@@ -127,7 +129,10 @@ export class CounterState {
 		}
 	}
 
-	/** Remove counter instances created for children of a completed scope. */
+	/**
+	 * Remove counter instances created for children of a completed scope.
+	 * @param {object|symbol} scope
+	 */
 	closeScope(scope) {
 		if (!scope) return;
 		for (const [name, frames] of this.#counters) {
@@ -140,6 +145,8 @@ export class CounterState {
 	/**
 	 * Create counters in the current scope. A later sibling reset at the same
 	 * scope replaces that counter instance; a descendant reset pushes one.
+	 * @param {ReturnType<typeof parseCounterDirective>} entries
+	 * @param {object|symbol} [scope]
 	 */
 	applyReset(entries, scope = ROOT_SCOPE) {
 		for (const { name, value } of entries) {
@@ -152,7 +159,11 @@ export class CounterState {
 		}
 	}
 
-	/** Set the innermost counter, creating it in the current scope when absent. */
+	/**
+	 * Set the innermost counter, creating it in the current scope when absent.
+	 * @param {ReturnType<typeof parseCounterDirective>} entries
+	 * @param {object|symbol} [scope]
+	 */
 	applySet(entries, scope = ROOT_SCOPE) {
 		for (const { name, value } of entries) {
 			if (!isTrackedCounter(name)) continue;
@@ -162,7 +173,11 @@ export class CounterState {
 		}
 	}
 
-	/** Increment the innermost counter, creating it from zero when absent. */
+	/**
+	 * Increment the innermost counter, creating it from zero when absent.
+	 * @param {ReturnType<typeof parseCounterDirective>} entries
+	 * @param {object|symbol} [scope]
+	 */
 	applyIncrement(entries, scope = ROOT_SCOPE) {
 		for (const { name, value } of entries) {
 			if (!isTrackedCounter(name)) continue;
@@ -172,12 +187,18 @@ export class CounterState {
 		}
 	}
 
-	/** Return the innermost value, or zero when the counter does not exist. */
+	/**
+	 * Return the innermost value, or zero when the counter does not exist.
+	 * @param {string} name
+	 */
 	value(name) {
 		return this.#counters.get(name)?.at(-1)?.value ?? 0;
 	}
 
-	/** Return a frozen outer-to-inner value stack. */
+	/**
+	 * Return a frozen outer-to-inner value stack.
+	 * @param {string} name
+	 */
 	values(name) {
 		return Object.freeze((this.#counters.get(name) ?? []).map(({ value }) => value));
 	}
@@ -247,8 +268,8 @@ function scopeFor(node, parentScope, depth, contentRoot) {
  * counter instances created by their descendants; continuing fragments retain
  * them for the next fragmentainer snapshot.
  *
- * @param {import("./fragment.js").Fragment} fragment - Root fragment of the tree
- * @param {import("./tokens.js").BreakToken|null} inputBreakToken
+ * @param {Fragment} fragment - Root fragment of the tree
+ * @param {BreakToken|null} inputBreakToken
  * @param {CounterState} counterState
  * @param {Element|null} [contentRoot] - The element whose children are the
  *   document's top-level content; operations on those children key to a scope
@@ -261,8 +282,8 @@ export function walkFragmentTree(fragment, inputBreakToken, counterState, conten
 }
 
 /**
- * @param {import("./fragment.js").Fragment} fragment
- * @param {import("./tokens.js").BreakToken|null} inputBreakToken
+ * @param {Fragment} fragment
+ * @param {BreakToken|null} inputBreakToken
  * @param {CounterState} counterState
  * @param {object|symbol} parentScope
  * @param {number} depth - Distance from the root fragment
@@ -320,7 +341,7 @@ function walkFragment(fragment, inputBreakToken, counterState, parentScope, dept
  * Restore counters inside the publication tree's continuation scopes.
  * Counter operations on a shadow host do not seed its slotted content.
  * @param {DocumentFragment} content Composed publication content.
- * @param {import("./fragment.js").Fragment} fragment Current fragment.
+ * @param {Fragment} fragment Current fragment.
  * @param {CounterSnapshot|null} snapshot Previous committed counter state.
  * @returns {void}
  */

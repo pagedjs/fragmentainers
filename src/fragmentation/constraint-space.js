@@ -5,13 +5,25 @@ export const FRAGMENTATION_REGION = "region";
 
 /**
  * Constraint space for a fragmentainer.
- * Carries the fragmentainer's dimensions and fragmentation type.
- * A fresh constraint space is created for each fragmentainer.
+ * Numeric sizes and offsets are in CSS pixels.
  *
- * @param {object} [options] - Fragmentainer dimensions and layout flags
  * @returns {ConstraintSpace} Fragmentainer constraint space
  */
 export class ConstraintSpace {
+	/**
+	 * @param {object} [options]
+	 * @param {number} [options.availableInlineSize]
+	 * @param {number} [options.availableBlockSize] - Remaining block space for this layout pass.
+	 * @param {number} [options.fragmentainerBlockSize] - Full block size before subtracting the offset.
+	 * @param {number} [options.blockOffsetInFragmentainer] - Block space already consumed.
+	 * @param {"none"|"page"|"column"|"region"} [options.fragmentationType]
+	 * @param {boolean} [options.isNewFormattingContext]
+	 * @param {number} [options.reservedBlockStart] - Space reserved by handlers at the block start.
+	 * @param {number} [options.reservedBlockEnd] - Space reserved by handlers at the block end.
+	 * @param {string|null} [options.cssInlineSize]
+	 * @param {string|null} [options.cssBlockSize]
+	 * @param {number} [options.fragmentainerContentStart] - Earliest block offset at which content can start.
+	 */
 	constructor({
 		availableInlineSize = 0,
 		availableBlockSize = 0,

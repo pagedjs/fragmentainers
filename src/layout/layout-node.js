@@ -46,13 +46,13 @@ function cssBorderWidth(map, edge) {
  * Read-only LayoutNode wrapper that resolves and caches a DOM element's
  * computed styles on demand.
  *
- * @param {Element} element - Element represented by the layout node
  * @returns {DOMLayoutNode} DOM-backed layout node
  */
 export class DOMLayoutNode extends LayoutNode {
 	#element;
 	#styleMap = null;
 	#disconnectedStyleMap = null;
+	/** @type {LayoutNode[]|null} */
 	#children = null;
 	#isInlineFormattingContext = null;
 	#intrinsicBlockSizeCache = null;
@@ -69,11 +69,15 @@ export class DOMLayoutNode extends LayoutNode {
 	#paddingBlockEnd = null;
 	#borderBlockStart = null;
 	#borderBlockEnd = null;
+	/** @type {number|undefined} */
 	#borderSpacingBlock = undefined;
 	#breakBeforeOverride = null;
 	#breakInsideOverride = null;
 	#pageOverride = undefined;
 
+	/**
+	 * @param {Element} element - Element represented by the layout node
+	 */
 	constructor(element) {
 		super();
 		this.#element = element;
@@ -452,6 +456,7 @@ export class DOMLayoutNode extends LayoutNode {
 		return this.#whiteSpace ?? "normal";
 	}
 
+	/** @returns {LayoutNode[]} */
 	get children() {
 		if (this.#children !== null) return this.#children;
 

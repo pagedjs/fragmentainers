@@ -1,3 +1,5 @@
+/** @import { FlowContext } from "../fragmentation/flow-context.js" */
+
 /**
  * Abstract base class for layout nodes. Implements the full LayoutNode
  * interface as getters with neutral defaults — the interface becomes real
@@ -21,7 +23,7 @@ export class LayoutNode {
 	 * it at construction via adoptContextFrom(). Throws when unset so a
 	 * node-creation path that forgot to propagate fails loudly.
 	 *
-	 * @returns {import('../fragmentation/flow-context.js').FlowContext}
+	 * @returns {FlowContext}
 	 */
 	get context() {
 		if (this.#context === null) {
@@ -46,6 +48,7 @@ export class LayoutNode {
 		this.#context = parent.#context;
 	}
 
+	/** @returns {LayoutNode[]} */
 	get children() {
 		return [];
 	}
@@ -62,6 +65,7 @@ export class LayoutNode {
 		return false;
 	}
 
+	/** @returns {Element|null} */
 	get element() {
 		return null;
 	}
@@ -74,10 +78,12 @@ export class LayoutNode {
 		return 0;
 	}
 
+	/** @returns {number|null} */
 	computedBlockSize() {
 		return null;
 	}
 
+	/** @returns {number|null} */
 	borderBoxBlockSize() {
 		return null;
 	}
@@ -86,6 +92,11 @@ export class LayoutNode {
 		return { specified: null, min: 0, max: Infinity };
 	}
 
+	/**
+	 * @overload
+	 * @param {string} name - Property name without the leading `--`
+	 * @returns {string|null}
+	 */
 	getCustomProperty() {
 		return null;
 	}
@@ -173,6 +184,7 @@ export class LayoutNode {
 		return "content-box";
 	}
 
+	/** @returns {string|null} */
 	get page() {
 		return null;
 	}
@@ -203,33 +215,42 @@ export class LayoutNode {
 	get flexWrap() {
 		return "nowrap";
 	}
+	/** @returns {number|null} */
 	get gridRowStart() {
 		return null;
 	}
+	/** @returns {number|null} */
 	get gridRowEnd() {
 		return null;
 	}
+	/** @returns {number|null} */
 	get columnCount() {
 		return null;
 	}
+	/** @returns {number|null} */
 	get columnWidth() {
 		return null;
 	}
+	/** @returns {number|null} */
 	get columnGap() {
 		return null;
 	}
 	get columnFill() {
 		return "balance";
 	}
+	/** @returns {{items: object[], textContent: string}|null} */
 	get inlineItemsData() {
 		return null;
 	}
+	/** @returns {{count: number, lineHeight: number, firstLineHeight: number, tops: number[], inkTops: number[], inkHeights: number[]}} */
 	measureLines() {
 		return { count: 0, lineHeight: 0, firstLineHeight: 0, tops: [], inkTops: [], inkHeights: [] };
 	}
+	/** @returns {number|null} */
 	get contentBoxExtent() {
 		return null;
 	}
+	/** @returns {LayoutNode[]} */
 	get cells() {
 		return [];
 	}

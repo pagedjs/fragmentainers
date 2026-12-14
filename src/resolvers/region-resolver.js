@@ -4,7 +4,6 @@ import { FRAGMENTATION_REGION } from "../fragmentation/constraint-space.js";
 /**
  * Resolved region dimensions for one region element.
  *
- * @param {object} options - Region index, element, and content area
  * @returns {RegionConstraints} Resolved region constraint record
  */
 export class RegionConstraints {
@@ -35,11 +34,20 @@ export class RegionConstraints {
 /**
  * Resolver that reads fragmentainer dimensions from a chain of DOM region elements.
  *
- * Each region element becomes a fragmentainer. The resolver reads dimensions
- * from the element's client rect. The caller controls the loop via
- * Fragmenter.next() and stops when regions run out.
+ * Each region's `getBoundingClientRect()` supplies the fragmentainer size.
+ * Request at most one fragment per region.
  *
- * @param {Element[]} regionElements - Ordered target regions
+ * ```js
+ * const resolver = new RegionResolver(regions);
+ * const flow = new Fragmenter(content, { resolver });
+ * for (const region of regions) {
+ *     const { value, done } = flow.next();
+ *     if (done) break;
+ *     region.appendChild(value);
+ * }
+ * flow.releaseMeasurer();
+ * ```
+ *
  * @returns {RegionResolver} Region constraint resolver
  */
 export class RegionResolver {

@@ -57,6 +57,7 @@ function resolveFontSize(value, defaultSize) {
 class EmulatePrintPixelRatio extends LayoutHandler {
 	#collectedRules = [];
 	#defaultFont = { family: "serif", weight: "400", style: "normal", size: 16 };
+	/** @type {CSSStyleSheet|null} */
 	#normSheet = null;
 	#enabled = false;
 

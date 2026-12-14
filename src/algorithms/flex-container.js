@@ -7,6 +7,9 @@ import { Fragment } from "../fragmentation/fragment.js";
 import { FlowThreadNode } from "../layout/flow-thread-node.js";
 import { LayoutRequest } from "../layout/layout-request.js";
 
+/** @import { EarlyBreak } from "../fragmentation/break-scoring.js" */
+/** @import { LayoutNode } from "../layout/layout-node-base.js" */
+
 export const ALGORITHM_FLEX = "FlexData";
 export const ALGORITHM_FLEX_LINE = "FlexLineData";
 
@@ -20,10 +23,6 @@ export const ALGORITHM_FLEX_LINE = "FlexLineData";
  * Column direction: items are sequential in the block direction,
  * delegated to a flow thread (same Chromium pattern as multicol).
  *
- * @param {import("../layout/layout-node-base.js").LayoutNode} node - Flex container to lay out
- * @param {ConstraintSpace} constraintSpace - Available fragmentainer space
- * @param {BlockBreakToken|null} breakToken - Previous flex continuation
- * @param {import("../fragmentation/break-scoring.js").EarlyBreak|null} earlyBreakTarget - Descendant retry target
  * @returns {FlexAlgorithm} Flex container layout algorithm
  */
 export class FlexAlgorithm {
@@ -41,6 +40,12 @@ export class FlexAlgorithm {
 	// Class A break scoring (earlyBreakTarget) is only implemented by
 	// BlockContainerAlgorithm — flex breaks at flex-line boundaries only.
 	// The target is forwarded to descendants so a nested block can honor it.
+	/**
+	 * @param {LayoutNode} node - Flex container to lay out
+	 * @param {ConstraintSpace} constraintSpace - Available fragmentainer space
+	 * @param {BlockBreakToken|null} breakToken - Previous flex continuation
+	 * @param {EarlyBreak|null} [earlyBreakTarget] - Descendant retry target
+	 */
 	constructor(node, constraintSpace, breakToken, earlyBreakTarget = null) {
 		this.#node = node;
 		this.#constraintSpace = constraintSpace;

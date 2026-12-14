@@ -5,6 +5,9 @@ import { FlowThreadNode } from "../layout/flow-thread-node.js";
 import { LayoutRequest } from "../layout/layout-request.js";
 import { FRAGMENTATION_COLUMN, FRAGMENTATION_NONE } from "../fragmentation/constraint-space.js";
 
+/** @import { EarlyBreak } from "../fragmentation/break-scoring.js" */
+/** @import { LayoutNode } from "../layout/layout-node-base.js" */
+
 export const ALGORITHM_MULTICOL = "MulticolData";
 
 /**
@@ -49,10 +52,6 @@ export function resolveColumnDimensions(U, specifiedWidth, specifiedCount, gap) 
  * and runs a column loop where each iteration is a column fragmentainer.
  * Mirrors Chromium's NGColumnLayoutAlgorithm.
  *
- * @param {import("../layout/layout-node-base.js").LayoutNode} node - Multicol container to lay out
- * @param {ConstraintSpace} constraintSpace - Available fragmentainer space
- * @param {BlockBreakToken|null} breakToken - Previous multicol continuation
- * @param {import("../fragmentation/break-scoring.js").EarlyBreak|null} earlyBreakTarget - Descendant retry target
  * @returns {MulticolAlgorithm} Multicol container layout algorithm
  */
 export class MulticolAlgorithm {
@@ -76,6 +75,12 @@ export class MulticolAlgorithm {
 	// Class A break scoring (earlyBreakTarget) is only implemented by
 	// BlockContainerAlgorithm — multicol fragments at column boundaries only.
 	// The target is forwarded to descendants so a nested block can honor it.
+	/**
+	 * @param {LayoutNode} node - Multicol container to lay out
+	 * @param {ConstraintSpace} constraintSpace - Available fragmentainer space
+	 * @param {BlockBreakToken|null} breakToken - Previous multicol continuation
+	 * @param {EarlyBreak|null} [earlyBreakTarget] - Descendant retry target
+	 */
 	constructor(node, constraintSpace, breakToken, earlyBreakTarget = null) {
 		this.#node = node;
 		this.#constraintSpace = constraintSpace;

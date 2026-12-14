@@ -10,12 +10,13 @@ const COMPOSITOR_ATTRS = new Set([
 ]);
 
 /**
- * Layout handler that syncs mutations from composed <fragment-container>
+ * Layout handler that syncs mutations from composed `<fragment-container>`
  * clones back to the source DOM.
  *
  * Uses the flow's clone→source map (populated during composition) to
  * resolve clone elements.
  *
+ * ```js
  *   Fragmenter.handlers.push(MutationSync);
  *   const layout = new Fragmenter(content, options);
  *   const pages = [...layout];
@@ -26,6 +27,7 @@ const COMPOSITOR_ATTRS = new Set([
  *     const records = pages[0].takeMutationRecords();
  *     sync.applyMutations(records);
  *   });
+ * ```
  *
  * @returns {MutationSync} Mutation synchronization handler
  */
@@ -41,7 +43,8 @@ export class MutationSync extends LayoutHandler {
 	 * Applies each mutation back to the source DOM.
 	 *
 	 * @param {MutationRecord[]} mutations
-	 * @returns {{ changed: boolean, structural: boolean }}
+	 * @returns {{ changed: boolean, structural: boolean }} `structural` indicates
+	 *   an insertion or removal in the source DOM.
 	 */
 	applyMutations(mutations) {
 		let changed = false;

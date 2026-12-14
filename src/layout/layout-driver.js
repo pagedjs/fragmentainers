@@ -6,6 +6,11 @@ import { MulticolAlgorithm } from "../algorithms/multicol-container.js";
 import { TableRowAlgorithm } from "../algorithms/table-row.js";
 import { ensureFlowContext } from "../fragmentation/flow-context.js";
 
+/** @import { EarlyBreak } from "../fragmentation/break-scoring.js" */
+/** @import { Fragment } from "../fragmentation/fragment.js" */
+/** @import { BreakToken } from "../fragmentation/tokens.js" */
+/** @import { LayoutNode } from "./layout-node-base.js" */
+
 /**
  * Runs a layout algorithm to completion, recursively fulfilling
  * any child LayoutRequests it yields.
@@ -16,8 +21,8 @@ import { ensureFlowContext } from "../fragmentation/flow-context.js";
  * (e.g. duck-typed test nodes), each dispatched child inherits its
  * parent's context here.
  *
- * @param {Object} algorithm - Algorithm instance with a *layout() generator method
- * @returns {{fragment: import("../fragmentation/fragment.js").Fragment|null, breakToken: import("../fragmentation/tokens.js").BreakToken|null, earlyBreak?: import("../fragmentation/break-scoring.js").EarlyBreak}} Completed layout result
+ * @param {InstanceType<ReturnType<typeof getLayoutAlgorithm>>} algorithm - Algorithm instance with a `*layout()` generator method
+ * @returns {{fragment: Fragment|null, breakToken: BreakToken|null, earlyBreak?: EarlyBreak}} Completed layout result
  */
 export function runLayoutGenerator(algorithm) {
 	ensureFlowContext(algorithm.node);
@@ -50,9 +55,10 @@ function runGenerator(algorithm) {
 }
 
 /**
- * Dispatch to the correct layout algorithm class based on node type.
+ * Select the first matching algorithm in this order: multicol, flex,
+ * grid, inline, table row, then block container.
  *
- * @param {import("./layout-node-base.js").LayoutNode} node - Node to dispatch
+ * @param {LayoutNode} node - Node to dispatch
  * @returns {typeof BlockContainerAlgorithm|typeof FlexAlgorithm|typeof GridAlgorithm|typeof InlineContentAlgorithm|typeof MulticolAlgorithm|typeof TableRowAlgorithm} Layout algorithm class
  */
 export function getLayoutAlgorithm(node) {

@@ -1,5 +1,7 @@
 import { defineElement } from "./define.js";
 
+/** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
+
 const MEASURE_HOST_STYLES = `
   :host {
     all: initial;
@@ -21,6 +23,7 @@ const MEASURE_HOST_STYLES = `
  * body/html rules are reapplied as host overrides. The slot's fallback
  * content stays in the shadow tree and uses the adopted measurement sheets.
  *
+ * @element content-measure
  * @returns {ContentMeasureElement} Measurement container element
  */
 export class ContentMeasureElement extends HTMLElement {
@@ -70,7 +73,7 @@ export class ContentMeasureElement extends HTMLElement {
 	 *
 	 * No-ops when the inline size hasn't changed.
 	 *
-	 * @param {import('../fragmentation/constraint-space.js').ConstraintSpace} constraintSpace
+	 * @param {ConstraintSpace} constraintSpace
 	 */
 	applyConstraintSpace(constraintSpace) {
 		const inlineSize = constraintSpace.availableInlineSize;
@@ -109,6 +112,7 @@ export class ContentMeasureElement extends HTMLElement {
 	/**
 	 * The slot element inside the shadow root — content container.
 	 * Wrap with `new DOMLayoutNode()` to build a layout tree.
+	 * @returns {HTMLSlotElement|null}
 	 */
 	get contentRoot() {
 		return this.#slot;
