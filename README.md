@@ -7,7 +7,7 @@ Part of [Paged.js](https://pagedjs.org), but can be used independently to fragme
 ## Installation
 
 ```bash
-npm install fragmentainers
+npm install @pagedjs/fragmentainers
 ```
 
 ## Usage
@@ -15,7 +15,7 @@ npm install fragmentainers
 ### `Fragmenter`
 
 ```javascript
-import { Fragmenter } from "fragmentainers";
+import { Fragmenter } from "@pagedjs/fragmentainers";
 
 const flow = new Fragmenter(content, options);
 for (const el of flow) {
@@ -61,7 +61,7 @@ Each element exposes its zero-based `fragmentIndex`, the CSS page name (`namedPa
 ```
 
 ```javascript
-import { Fragmenter } from "fragmentainers";
+import { Fragmenter } from "@pagedjs/fragmentainers";
 
 const content = document.querySelector("#content").content;
 const pages = document.querySelector("#pages");
@@ -134,7 +134,7 @@ pages.replaceChildren(...flow);
 ```
 
 ```javascript
-import { RegionResolver } from "fragmentainers";
+import { RegionResolver } from "@pagedjs/fragmentainers";
 
 const regions = [...document.querySelectorAll(".region")];
 const resolver = new RegionResolver(regions);
@@ -158,8 +158,8 @@ flow.releaseMeasurer();
 ```
 
 ```javascript
-import { Fragmenter } from "fragmentainers";
-import { PageFloat } from "fragmentainers/handlers.js";
+import { Fragmenter } from "@pagedjs/fragmentainers";
+import { PageFloat } from "@pagedjs/fragmentainers/handlers.js";
 
 // Registration only affects flows constructed afterwards.
 Fragmenter.handlers.push(PageFloat);

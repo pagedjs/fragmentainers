@@ -1,5 +1,5 @@
 {
-	"name": "fragmentainers",
+	"name": "@pagedjs/fragmentainers",
 	"version": "0.0.8",
 	"description": "Javascript fragmentation engine",
 	"license": "MIT",
@@ -37,5 +37,8 @@
 	},
 	"files": [
 		"src"
-	]
+	],
+	"publishConfig": {
+		"access": "public"
+	}
 }

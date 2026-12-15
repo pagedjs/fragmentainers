@@ -20,7 +20,7 @@ that use it. Existing flows retain their original list.
 Numbering starts at 1, includes blank pages and persists across page ranges.
 
 ```js
-import { Fragmenter, LayoutHandler } from "fragmentainers";
+import { Fragmenter, LayoutHandler } from "@pagedjs/fragmentainers";
 
 class PageNumber extends LayoutHandler {
 	afterCompose(element) {
@@ -35,7 +35,7 @@ The [registry](../src/handlers/registry.js) ignores duplicate classes.
 A subclass of a registered handler replaces its parent at the same
 position in the execution order. [Default handlers](../src/handlers/catalog.js)
 are registered automatically. Assign `[...defaultHandlers]` from
-`fragmentainers/handlers.js` to restore the default list.
+`@pagedjs/fragmentainers/handlers.js` to restore the default list.
 
 ## Initialization
 
