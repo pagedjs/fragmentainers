@@ -18,16 +18,13 @@
 		"./resolvers.js": "./src/resolvers.js",
 		"./handlers.js": "./src/handlers.js"
 	},
-	"bin": {
-		"fragment": "debug/viewer.js"
-	},
 	"scripts": {
 		"test": "playwright test --config test/playwright.config.js",
 		"lint": "eslint src/ test/ specs/ debug/",
 		"lint:fix": "eslint --fix src/ test/ specs/ debug/",
 		"serve": "serve .",
 		"specs": "playwright test --config specs/playwright.config.js",
-		"view": "node debug/viewer.js"
+		"fragment": "node debug/viewer.js"
 	},
 	"devDependencies": {
 		"@eslint/js": "^9.39.4",
@@ -39,8 +36,6 @@
 		"yaml": "^2.8.3"
 	},
 	"files": [
-		"src",
-		"debug",
-		"specs/helpers"
+		"src"
 	]
 }

@@ -44,24 +44,37 @@ Sizing options in order of precedence are `constraintSpace`, `resolver`, then `w
 - **`styleSheet`** — Caller-owned sheet that receives the composite scoped rules and is adopted by the caller on the document or shadow root
 - **`continuation`** — `{ fragmentainerIndex, blockOffset }` resume point from another flow
 
-### Pagination with @page styles
+### Pagination with `@page` styles
+
+Each section starts on a new page. Iterating over the flow returns one `<fragment-container>` per page.
+Each element exposes its zero-based `fragmentIndex`, the CSS page name (`namedPage`), and the available dimensions in `constraints.contentArea`.
+
+```html
+<template id="content">
+	<article>
+		<section>Introduction</section>
+		<section>Chapter 1</section>
+		<section>Chapter 2</section>
+	</article>
+</template>
+<div id="pages"></div>
+```
 
 ```javascript
 import { Fragmenter } from "fragmentainers";
 
+const content = document.querySelector("#content").content;
+const pages = document.querySelector("#pages");
 const sheet = new CSSStyleSheet();
 sheet.replaceSync(`
-  @page { size: A4; margin: 2cm; }
+	@page { size: A4; margin: 2cm; }
+	section + section { break-before: page; }
 `);
 
-const template = document.createElement("template");
-template.innerHTML = "<h1>Hello</h1><p>Content to paginate...</p>";
+const flow = new Fragmenter(content.cloneNode(true), { styles: [sheet] });
 
-const flow = new Fragmenter(template.content, { styles: [sheet] });
-
-for (const fragmentainer of flow) {
-	// Each element is a <fragment-container>
-	document.body.appendChild(fragmentainer);
+for (const page of flow) {
+	pages.appendChild(page);
 }
 ```
 
@@ -76,7 +89,64 @@ await flow.preload();
 - **Images** — set `width` and `height` attributes on `<img>` elements when possible. Images with explicit dimensions are automatically set to `loading="lazy"` and don't need preloading. For images missing `width` or `height`, `preloadImages()` loads the image to determine its dimensions and removes it from the flow on a load error.
 - **Fonts** — Ensure web fonts are loaded before layout. `preloadFonts()` registers `@font-face` rules from the supplied content styles and waits for unloaded faces used by those styles.
 
-The measurement element is released automatically when iteration or `flow()` completes, and when a `for...of` loop exits early. Call `destroy()` when the flow is no longer needed to release handlers, generated styles, preloaded fonts, and retained layout state.
+### Page ranges, reflow and cleanup
+
+For a page range, use `flow.flow({ start, stop })` in place of the loop above. Indexes start at zero and `stop` is exclusive. The returned `FragmentationContext` counts all three pages and creates elements for pages 2 and 3 when iterated.
+
+```javascript
+const context = flow.flow({ start: 1, stop: 3 });
+const totalPages = context.fragmentainerCount;
+pages.replaceChildren(...context);
+
+const section = document.createElement("section");
+section.textContent = "Chapter 3";
+flow.contentRoot.querySelector("article").appendChild(section);
+
+const updated = flow.reflow(0, { rebuild: true });
+pages.replaceChildren(...updated);
+
+function cleanup() {
+	pages.replaceChildren();
+	flow.destroy();
+}
+```
+
+`reflow(fromIndex)` resumes layout at the given fragmentainer index. Use `rebuild: true` after adding or removing nodes in the source DOM.
+
+The measurement element is released automatically when iteration or `flow()` completes, and when a `for...of` loop exits early. Call `cleanup()` when the pages are no longer needed. `flow.destroy()` releases handlers, generated styles, preloaded fonts, and retained layout state.
+
+### Fixed dimensions
+
+To use fixed-size containers, pass `width` and `height` in CSS pixels when creating the flow.
+
+```javascript
+const flow = new Fragmenter(content.cloneNode(true), { width: 600, height: 800 });
+pages.replaceChildren(...flow);
+```
+
+### Regions
+
+`RegionResolver` reads the dimensions of each region element. Iterate over the regions and call `flow.next()` once per region.
+
+```html
+<div class="region" style="width: 300px; height: 200px"></div>
+<div class="region" style="width: 400px; height: 300px"></div>
+```
+
+```javascript
+import { RegionResolver } from "fragmentainers";
+
+const regions = [...document.querySelectorAll(".region")];
+const resolver = new RegionResolver(regions);
+const flow = new Fragmenter(content.cloneNode(true), { resolver });
+
+for (const region of regions) {
+	const { value, done } = flow.next();
+	if (done) break;
+	region.appendChild(value);
+}
+flow.releaseMeasurer();
+```
 
 ## Layout Handlers
 
@@ -95,7 +165,7 @@ import { PageFloat } from "fragmentainers/handlers.js";
 Fragmenter.handlers.push(PageFloat);
 ```
 
-See [Layout Handlers](docs/handlers.md) for the full handler interface and how handlers are added or overridden.
+See [Layout Handlers](docs/handlers.md) for registration and hook timing.
 
 ## Emulate Print Pixel Ratio
 
@@ -105,11 +175,9 @@ For page-based flows in Blink, `emulatePrintPixelRatio` defaults to `true`. When
 
 ## Documentation
 
+- [CSS Fragmentation](docs/css-fragmentation.md)
 - [Architecture](docs/architecture.md)
-- [API Reference](docs/api-reference.md)
-- [Layout Algorithms](docs/layout-algorithms.md)
 - [Layout Handlers](docs/handlers.md)
-- [Browser Engine Reference](docs/browser-engine-reference.md)
 - [Testing](docs/testing-guide.md)
 
 ## Testing
@@ -128,16 +196,16 @@ Spec tests are **reftests** based on the [Web Platform Tests](https://web-platfo
 
 ## Viewer
 
-From a checkout, run `npm install` followed by `npm link` to register the `fragment` command.
+From a checkout, install the dependencies and Chromium with `npm install` and `npx playwright install chromium`.
 
-The `fragment` bin opens a spec in a headed browser with the engine live-injected, so you can refresh to re-run after edits:
+The `fragment` script opens a spec in a headed browser and runs the engine after each refresh.
 
 ```bash
-fragment specs/at-page/awesome.html                  # interactive (Chromium)
-fragment specs/at-page/awesome.html --inspect        # per-page report to stdout
-fragment specs/at-page/awesome.html --html out.html  # dump fragmented HTML
-fragment specs/at-page/awesome.html --pdf book.pdf   # render to PDF
-fragment --help                                      # full flag list
+npm run fragment -- specs/at-page/awesome.html                     # interactive (Chromium)
+npm run --silent fragment -- specs/at-page/awesome.html --inspect  # per-page report to stdout
+npm run fragment -- specs/at-page/awesome.html --html out.html      # dump fragmented HTML
+npm run fragment -- specs/at-page/awesome.html --pdf book.pdf      # render to PDF
+npm run fragment -- --help                                         # full flag list
 ```
 
 ## License

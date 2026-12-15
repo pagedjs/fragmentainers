@@ -1,15 +1,3 @@
-#!/usr/bin/env node
-/**
- * Launch a spec test in a headed Playwright browser for debugging.
- * Supports manual refresh — re-injects the spec processor on each load.
- *
- * Usage:
- *   node debug/viewer.js specs/at-page/awesome.html
- *   node debug/viewer.js specs/at-page/awesome.html --type multicol
- *   node debug/viewer.js specs/at-page/awesome.html --browser firefox
- *   node debug/viewer.js specs/at-page/awesome.html --html output.html
- *   node debug/viewer.js specs/at-page/awesome.html --inspect
- */
 import { chromium, firefox, webkit } from "playwright";
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
@@ -28,7 +16,7 @@ function printUsage() {
 	console.log();
 	console.log(bold("  Fragmentainers viewer"));
 	console.log();
-	console.log("  Usage: fragment <path> [options]");
+	console.log("  Usage: npm run fragment -- <path> [options]");
 	console.log();
 	console.log("  Options:");
 	console.log("    --type <print|multicol>             Fragmentation mode (default: print)");
@@ -45,12 +33,12 @@ function printUsage() {
 	console.log("    --scale <int>                        Device scale factor");
 	console.log();
 	console.log("  Examples:");
-	console.log(dim("    fragment specs/at-page/awesome.html"));
-	console.log(dim("    fragment specs/at-page/awesome.html --type multicol"));
-	console.log(dim("    fragment specs/at-page/awesome.html --browser firefox"));
-	console.log(dim("    fragment specs/at-page/awesome.html --html output.html"));
-	console.log(dim("    fragment specs/at-page/awesome.html --inspect"));
-	console.log(dim("    fragment specs/at-page/awesome.html --pdf book.pdf"));
+	console.log(dim("    npm run fragment -- specs/at-page/awesome.html"));
+	console.log(dim("    npm run fragment -- specs/at-page/awesome.html --type multicol"));
+	console.log(dim("    npm run fragment -- specs/at-page/awesome.html --browser firefox"));
+	console.log(dim("    npm run fragment -- specs/at-page/awesome.html --html output.html"));
+	console.log(dim("    npm run --silent fragment -- specs/at-page/awesome.html --inspect"));
+	console.log(dim("    npm run fragment -- specs/at-page/awesome.html --pdf book.pdf"));
 	console.log();
 }
 
