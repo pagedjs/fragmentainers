@@ -212,12 +212,13 @@ function findBlockAncestor(node, targetEl) {
  */
 export class Fragmenter extends Iterator {
 	/**
-	 * Each flow takes a copy of the resolved handler catalog at construction.
-	 * Appending a subclass overrides its base class in place.
+	 * Global handler registry, in execution order. Each flow copies this list
+	 * at construction, so a change applies to flows constructed afterwards.
+	 * A subclass of a listed handler replaces it at the same position.
 	 *
 	 * @type {Array<typeof LayoutHandler>}
 	 */
-	static handlers = defaultHandlers;
+	static handlers = [...defaultHandlers];
 
 	#flowContext;
 	#content;
