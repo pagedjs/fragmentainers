@@ -7,13 +7,25 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      # No dependency cache in release builds: a poisoned cache entry would
+      # run with the release's permissions.
+      - uses: actions/setup-node@v6
         with:
-          node-version: 22
-          cache: npm
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Check tag matches package version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${version}"
+            exit 1
+          fi
 
       - run: npm ci
 
@@ -28,18 +40,29 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # npm trusted publishing: the registry exchanges this OIDC token for a
+      # short-lived credential and attaches provenance automatically. Kept off
+      # the test job so dev dependencies never run with it.
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: 22
-          cache: npm
+          node-version: 24
           registry-url: https://registry.npmjs.org
+          package-manager-cache: false
 
-      - run: npm ci
+      # `npm stage` ships with npm 12; Node 24 bundles npm 11.
+      - run: npm install -g npm@12
 
-      - run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # Staged: the version stays private until a maintainer approves it with
+      # 2FA (`npm stage approve` or npmjs.com). Prereleases (0.1.0-beta.1) are
+      # tagged "next" so `npm install` never resolves to them.
+      - name: Stage publish
+        run: |
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            npm stage publish --tag next
+          else
+            npm stage publish
+          fi

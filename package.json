@@ -6,6 +6,14 @@
 	"contributors": [
 		"fchasen@gmail.com"
 	],
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/pagedjs/fragmentainers.git"
+	},
+	"homepage": "https://github.com/pagedjs/fragmentainers#readme",
+	"bugs": {
+		"url": "https://github.com/pagedjs/fragmentainers/issues"
+	},
 	"type": "module",
 	"main": "src/index.js",
 	"exports": {
