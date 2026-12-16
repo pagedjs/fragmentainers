@@ -37,18 +37,18 @@ let debugContainer = null;
 class MeasurementCloneHandler extends LayoutHandler {
 	#pendingRoot = null;
 
-	afterMeasurementSetup(contentRoot) {
-		// Host width isn't set yet — defer the clone until layout() fires
-		// for this segment, when the constraint space is available.
-		this.#pendingRoot = contentRoot;
+	afterMeasurement({ root }) {
+		// Host width isn't set yet — defer the clone until beforeContentLayout()
+		// fires for this segment, when the constraint space is available.
+		this.#pendingRoot = root;
 	}
 
-	layout(rootNode, constraintSpace) {
+	beforeContentLayout({ constraintSpace }) {
 		if (this.#pendingRoot && debugContainer) {
 			this.#cloneSegment(this.#pendingRoot, constraintSpace);
 			this.#pendingRoot = null;
 		}
-		return { reservedBlockStart: 0, reservedBlockEnd: 0, afterRender: null };
+		return null;
 	}
 
 	#cloneSegment(contentRoot, constraintSpace) {

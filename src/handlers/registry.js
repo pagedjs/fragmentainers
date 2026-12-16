@@ -7,38 +7,70 @@ import { walkSheets, insertWrappedRule } from "../styles/walk-rules.js";
 /** @import { Fragment } from "../fragmentation/fragment.js" */
 /** @import { BreakToken } from "../fragmentation/tokens.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
+/** @import { ComposeCallback, LayoutPassInput, LocateFunction } from "./handler.js" */
 
 /**
- * Resolve an ordered list of handler classes into the list a flow will
- * instantiate:
- *   - anything that is not a LayoutHandler subclass is rejected;
- *   - a class listed twice is kept once, at its first position;
- *   - a class that extends an earlier entry replaces that entry in
- *     place (override), so handler ordering constraints still hold.
+ * Check a handler class list and copy it. Classes run in list order, so a
+ * subclass registered beside its parent runs as a separate handler.
  *
  * @param {Array<typeof LayoutHandler>} classes
  * @returns {Array<typeof LayoutHandler>}
+ * @throws {TypeError} for an entry that does not extend LayoutHandler, or a class listed twice
  */
-export function resolveHandlerClasses(classes) {
-	const resolved = [];
+function validateClasses(classes) {
+	const seen = new Set();
 	for (const Cls of classes) {
 		if (typeof Cls !== "function" || !(Cls.prototype instanceof LayoutHandler)) {
 			throw new TypeError("Handler must be a class that extends LayoutHandler");
 		}
-		if (resolved.includes(Cls)) continue;
-		const overrides = resolved.findIndex((Base) => Cls.prototype instanceof Base);
-		if (overrides !== -1) {
-			resolved[overrides] = Cls;
-		} else {
-			resolved.push(Cls);
+		if (seen.has(Cls)) {
+			throw new TypeError(`Handler ${Cls.name} is registered more than once`);
 		}
+		seen.add(Cls);
 	}
-	return resolved;
+	return [...classes];
+}
+
+/**
+ * Read one reservation amount from a hook result.
+ *
+ * @param {LayoutHandler} handler
+ * @param {string} hook
+ * @param {string} field
+ * @param {unknown} value
+ * @returns {number} CSS pixels; zero for null or undefined.
+ * @throws {RangeError} for a negative, non-finite or non-numeric amount
+ */
+function reservation(handler, hook, field, value) {
+	if (value == null) return 0;
+	if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+		throw new RangeError(
+			`${handler.constructor.name}.${hook}() returned an invalid ${field}: ${String(value)}`,
+		);
+	}
+	return value;
+}
+
+/**
+ * Read the compose callback from a hook result.
+ *
+ * @param {LayoutHandler} handler
+ * @param {string} hook
+ * @param {unknown} value
+ * @returns {ComposeCallback|null}
+ * @throws {TypeError} for a value that is neither a function nor null
+ */
+function composeCallback(handler, hook, value) {
+	if (value == null) return null;
+	if (typeof value !== "function") {
+		throw new TypeError(`${handler.constructor.name}.${hook}() returned a compose that is not a function`);
+	}
+	return value;
 }
 
 /**
  * Owns the handler instances of one flow. Iteration yields initialized
- * instances in catalog order. Reinitializing the registry destroys its
+ * instances in registration order. Reinitializing the registry destroys its
  * previous instances.
  *
  * @returns {HandlerRegistry} Handler registry
@@ -46,21 +78,26 @@ export function resolveHandlerClasses(classes) {
 export class HandlerRegistry {
 	#classes;
 	#context;
+	/** @type {LayoutHandler[]} */
 	#handlers = [];
 	/** @type {CSSStyleSheet|null} */
 	#injectedSheet = null;
 
 	/**
-	 * @param {Array<typeof LayoutHandler>} classes — ordered handler classes
-	 * @param {FlowContext|null} [context]
-	 *   passed to every handler's init(options, context)
+	 * @param {Array<typeof LayoutHandler>} classes - Ordered handler classes.
+	 * @param {FlowContext|null} [context] - Passed to every handler's constructor.
+	 * @throws {TypeError} for an entry that does not extend LayoutHandler, or a class listed twice
 	 */
 	constructor(classes, context = null) {
-		this.#classes = resolveHandlerClasses(classes);
+		this.#classes = validateClasses(classes);
 		this.#context = context;
 	}
 
-	/** The resolved class list, in instantiation order. */
+	/**
+	 * The class list, in instantiation order.
+	 *
+	 * @returns {Array<typeof LayoutHandler>}
+	 */
 	get classes() {
 		return [...this.#classes];
 	}
@@ -69,23 +106,23 @@ export class HandlerRegistry {
 	 * Create fresh handler instances and initialize them with options.
 	 * Destroys any previous instances first.
 	 *
-	 * @param {Object} [options]
+	 * @param {object} [options] - Fragmenter options passed to each `init()`.
+	 * @returns {void}
 	 */
 	init(options = {}) {
 		for (const handler of this.#handlers) {
 			handler.destroy();
 		}
-		this.#handlers = this.#classes.map((Cls) => {
-			const handler = new Cls();
-			handler.init(options, this.#context);
-			return handler;
-		});
+		this.#handlers = [];
+		for (const Cls of this.#classes) {
+			const handler = new Cls(this.#context);
+			handler.init({ options });
+			this.#handlers.push(handler);
+		}
 	}
 
-	/**
-	 * Ensure instances exist. Code driving layout without a Fragmenter
-	 * (createFragments, runLayoutGenerator) never calls init() explicitly.
-	 */
+	// Code driving layout without a Fragmenter (createFragments,
+	// runLayoutGenerator) never calls init() explicitly.
 	#ensureReady() {
 		if (this.#handlers.length === 0 && this.#classes.length > 0) {
 			this.init();
@@ -95,6 +132,8 @@ export class HandlerRegistry {
 	/**
 	 * Destroy the handler instances. Classes are kept; the next init()
 	 * creates fresh instances.
+	 *
+	 * @returns {void}
 	 */
 	destroy() {
 		for (const handler of this.#handlers) {
@@ -105,202 +144,229 @@ export class HandlerRegistry {
 	}
 
 	/**
-	 * Return this flow's instance of a handler class (or of a subclass
-	 * that overrides it). Null if not in the catalog or before init().
+	 * Return this flow's instance of exactly `HandlerClass`. Instances of its
+	 * subclasses do not match.
 	 *
 	 * @param {typeof LayoutHandler} HandlerClass
-	 * @returns {LayoutHandler|null}
+	 * @returns {LayoutHandler|null} Null when the class is not registered or before init().
 	 */
 	get(HandlerClass) {
-		return this.#handlers.find((m) => m instanceof HandlerClass) ?? null;
+		return this.#handlers.find((handler) => handler.constructor === HandlerClass) ?? null;
 	}
 
+	/** @returns {Iterator<LayoutHandler>} */
 	[Symbol.iterator]() {
 		return this.#handlers[Symbol.iterator]();
 	}
 
 	/**
-	 * @param {LayoutNode} node
-	 * @returns {boolean}
+	 * Walk the stylesheets once, dispatching each leaf style rule to every
+	 * handler, then collect contributed rules into one injected sheet that
+	 * cascades after UA and author rules.
+	 *
+	 * @param {CSSStyleSheet[]} styles - Stylesheets to walk. Not mutated.
+	 * @returns {CSSStyleSheet[]} A new array: `styles` plus the injected sheet,
+	 *   when any handler contributed rules. Also assigned to `context.styles`.
 	 */
-	claim(node) {
+	processRules(styles) {
 		this.#ensureReady();
-		return this.#handlers.some((handler) => handler.claim(node));
+		const handlers = this.#handlers;
+		const base = this.#injectedSheet ? styles.filter((sheet) => sheet !== this.#injectedSheet) : [...styles];
+		this.#injectedSheet = null;
+
+		for (const handler of handlers) handler.resetRules();
+
+		walkSheets(base, (rule, wrappers) => {
+			if (rule.selectorText === undefined) return;
+			const input = { rule, wrappers };
+			for (const handler of handlers) handler.matchRule(input);
+		});
+
+		// appendRules sees the author sheets; the injected sheet it builds
+		// joins a second, final array.
+		if (this.#context) this.#context.styles = [...base];
+		const rules = [];
+		for (const handler of handlers) handler.appendRules({ rules });
+		const result = [...base];
+		if (rules.length > 0) {
+			const sheet = new CSSStyleSheet();
+			for (const rule of rules) insertWrappedRule(sheet, rule, []);
+			result.push(sheet);
+			this.#injectedSheet = sheet;
+		}
+		if (this.#context) this.#context.styles = result;
+		return result;
 	}
 
 	/**
-	 * @param {LayoutNode} rootNode
-	 * @param {ConstraintSpace} constraintSpace
-	 * @param {BreakToken|null} breakToken
-	 * @param {Function} layoutChild
-	 * @returns {{reservedBlockStart: number, reservedBlockEnd: number, afterRenderCallbacks: Function[]}}
+	 * The CSSStyleSheet added by the most recent processRules() call, or null
+	 * when no handler contributed rules.
+	 *
+	 * @returns {CSSStyleSheet|null}
 	 */
-	layout(rootNode, constraintSpace, breakToken, layoutChild) {
+	getInjectedSheet() {
+		return this.#injectedSheet;
+	}
+
+	/**
+	 * @param {{ content: DocumentFragment|Element }} input
+	 * @returns {void}
+	 */
+	prepareContent(input) {
+		this.#ensureReady();
+		for (const handler of this.#handlers) handler.prepareContent(input);
+	}
+
+	/**
+	 * Run restoration in reverse registration order, so a later handler
+	 * undoes its changes to an earlier handler's generated nodes first.
+	 *
+	 * @param {{ content: DocumentFragment|Element }} input
+	 * @returns {void}
+	 */
+	restoreContent(input) {
+		for (let i = this.#handlers.length - 1; i >= 0; i--) {
+			this.#handlers[i].restoreContent(input);
+		}
+	}
+
+	/**
+	 * @param {{ constraintSpace: ConstraintSpace }} input
+	 * @returns {void}
+	 */
+	applyConstraintSpace(input) {
+		this.#ensureReady();
+		for (const handler of this.#handlers) handler.applyConstraintSpace(input);
+	}
+
+	/**
+	 * @param {{ root: Element, segment: number, pass: number }} input
+	 * @returns {void}
+	 */
+	beforeMeasurement(input) {
+		this.#ensureReady();
+		for (const handler of this.#handlers) handler.beforeMeasurement(input);
+	}
+
+	/**
+	 * @param {{ root: Element, segment: number, pass: number }} input
+	 * @returns {void}
+	 */
+	afterMeasurement(input) {
+		this.#ensureReady();
+		for (const handler of this.#handlers) handler.afterMeasurement(input);
+	}
+
+	/** @returns {void} */
+	releaseMeasurement() {
+		for (const handler of this.#handlers) handler.releaseMeasurement();
+	}
+
+	/**
+	 * Sum every handler's edge reservations and collect their callbacks.
+	 *
+	 * @param {{ rootNode: LayoutNode, constraintSpace: ConstraintSpace, breakToken: BreakToken|null, layoutChild: Function }} input
+	 * @returns {{ reservedBlockStart: number, reservedBlockEnd: number, callbacks: ComposeCallback[] }}
+	 */
+	beforeContentLayout(input) {
 		this.#ensureReady();
 		let reservedBlockStart = 0;
 		let reservedBlockEnd = 0;
-		const afterRenderCallbacks = [];
+		const callbacks = [];
 		for (const handler of this.#handlers) {
-			const result = handler.layout(rootNode, constraintSpace, breakToken, layoutChild);
-			reservedBlockStart += result.reservedBlockStart;
-			reservedBlockEnd += result.reservedBlockEnd;
-			if (result.afterRender) {
-				afterRenderCallbacks.push(result.afterRender);
-			}
+			const result = handler.beforeContentLayout(input);
+			if (result == null) continue;
+			reservedBlockStart += reservation(handler, "beforeContentLayout", "reservedBlockStart", result.reservedBlockStart);
+			reservedBlockEnd += reservation(handler, "beforeContentLayout", "reservedBlockEnd", result.reservedBlockEnd);
+			const compose = composeCallback(handler, "beforeContentLayout", result.compose);
+			if (compose) callbacks.push(compose);
 		}
-		return { reservedBlockStart, reservedBlockEnd, afterRenderCallbacks };
+		return { reservedBlockStart, reservedBlockEnd, callbacks };
 	}
 
 	/**
 	 * @param {LayoutNode} node
-	 * @param {ConstraintSpace} constraintSpace
-	 * @param {BreakToken|null} breakToken
-	 * @returns {ReturnType<LayoutHandler["beforeChildren"]>}
+	 * @returns {boolean} Whether any handler claims the node.
 	 */
-	beforeChildren(node, constraintSpace, breakToken) {
+	claim(node) {
+		this.#ensureReady();
+		const input = { node };
+		return this.#handlers.some((handler) => handler.claim(input));
+	}
+
+	/**
+	 * @param {{ node: LayoutNode, constraintSpace: ConstraintSpace, breakToken: BreakToken|null }} input
+	 * @returns {ReturnType<LayoutHandler["beforeChildren"]>} The first non-null descriptor.
+	 */
+	beforeChildren(input) {
 		this.#ensureReady();
 		for (const handler of this.#handlers) {
-			const result = handler.beforeChildren(node, constraintSpace, breakToken);
+			const result = handler.beforeChildren(input);
 			if (result) return result;
 		}
 		return null;
 	}
 
 	/**
-	 * Walk all CSS rules in the given stylesheets and dispatch each
-	 * leaf style rule to every handler's matchRule() callback. Recurses
-	 * into grouping rules (@media, @supports, @layer, etc.) and tracks
-	 * wrapper preambles for handlers that need them (e.g. nth-selectors).
+	 * Sum every handler's additional block-end reservation for one attempt.
 	 *
-	 * After the walk, collects injected rules from handlers into one
-	 * sheet appended to the styles array so it cascades after UA and
-	 * author rules.
-	 *
-	 * @param {CSSStyleSheet[]} styles — adopted stylesheets (mutated: injected sheet appended)
+	 * @param {{ fragment: Fragment, constraintSpace: ConstraintSpace, breakToken: BreakToken|null }} input
+	 * @returns {{ reservedBlockEnd: number, callbacks: ComposeCallback[] }}
 	 */
-	processRules(styles) {
+	afterContentLayout(input) {
 		this.#ensureReady();
-		const hs = this.#handlers;
-		if (this.#injectedSheet) {
-			const previousIndex = styles.indexOf(this.#injectedSheet);
-			if (previousIndex !== -1) styles.splice(previousIndex, 1);
-			this.#injectedSheet = null;
-		}
-
-		for (const handler of hs) {
-			handler.styles = styles;
-			handler.resetRules();
-		}
-
-		walkSheets(styles, (rule, wrappers) => {
-			if (rule.selectorText === undefined) return;
-			const ctx = { wrappers };
-			for (const handler of hs) {
-				handler.matchRule(rule, ctx);
-			}
-		});
-
-		const rules = [];
-		for (const handler of hs) {
-			handler.appendRules(rules);
-		}
-		if (rules.length > 0) {
-			const sheet = new CSSStyleSheet();
-			for (const rule of rules) {
-				insertWrappedRule(sheet, rule, []);
-			}
-			styles.push(sheet);
-			this.#injectedSheet = sheet;
-		}
-	}
-
-	/**
-	 * The CSSStyleSheet appended by the most recent processRules() call.
-	 * Null when no handler emitted any rules.
-	 */
-	getInjectedSheet() {
-		return this.#injectedSheet;
-	}
-
-	/** @param {DocumentFragment|Element} content */
-	prepareContent(content) {
-		this.#ensureReady();
+		let reservedBlockEnd = 0;
+		const callbacks = [];
 		for (const handler of this.#handlers) {
-			handler.prepareContent(content);
+			const result = handler.afterContentLayout(input);
+			if (result == null) continue;
+			reservedBlockEnd += reservation(handler, "afterContentLayout", "reservedBlockEnd", result.reservedBlockEnd);
+			const compose = composeCallback(handler, "afterContentLayout", result.compose);
+			if (compose) callbacks.push(compose);
 		}
+		return { reservedBlockEnd, callbacks };
 	}
 
 	/**
-	 * Hand every handler the constraint space the measurement container was
-	 * just sized to.
-	 *
-	 * @param {ConstraintSpace} constraintSpace
-	 */
-	applyConstraintSpace(constraintSpace) {
-		this.#ensureReady();
-		for (const handler of this.#handlers) {
-			handler.applyConstraintSpace(constraintSpace);
-		}
-	}
-
-	/**
-	 * Let handlers mutate the measurement DOM after content injection
-	 * but before measurement. Pseudo-element materialization happens
-	 * here. The caller should trigger a reflow afterwards.
-	 *
-	 * @param {Element} contentRoot — the measurement slot element
-	 */
-	beforeMeasurement(contentRoot) {
-		this.#ensureReady();
-		for (const handler of this.#handlers) {
-			handler.beforeMeasurement(contentRoot);
-		}
-	}
-
-	/**
-	 * Let handlers probe the live measurement DOM after setup.
-	 *
-	 * @param {Element} contentRoot — the measurement slot element
-	 */
-	afterMeasurementSetup(contentRoot, context = { pass: 0, segment: 0 }) {
-		for (const handler of this.#handlers) {
-			handler.afterMeasurementSetup(contentRoot, context);
-		}
-	}
-
-	/**
-	 * Begin a new composition sequence without retaining prior output state.
-	 * @param {{fromIndex: number, fragments: Fragment[], indexOffset: number}} context Layout metadata.
+	 * @param {{ pass: number, fromIndex: number }} input
 	 * @returns {void}
 	 */
-	beforeComposition(context) {
+	beforeLayoutPass(input) {
 		this.#ensureReady();
-		for (const handler of this.#handlers) handler.beforeComposition(context);
+		for (const handler of this.#handlers) handler.beforeLayoutPass(input);
 	}
 
-	beforeLayoutPass(context) {
-		this.#ensureReady();
-		for (const handler of this.#handlers) handler.beforeLayoutPass(context);
-	}
-
-	afterLayoutPass(context) {
+	/**
+	 * @param {LayoutPassInput} input
+	 * @returns {Array<{ handler: LayoutHandler, result: { invalidate?: Element[], rebuild?: boolean } }>}
+	 */
+	afterLayoutPass(input) {
 		this.#ensureReady();
 		const results = [];
 		for (const handler of this.#handlers) {
-			const result = handler.afterLayoutPass(context);
+			const result = handler.afterLayoutPass(input);
 			if (result) results.push({ handler, result });
 		}
 		return results;
 	}
 
-	onPassLimit(context) {
-		this.#ensureReady();
-		const results = [];
-		for (const handler of this.#handlers) {
-			const result = handler.onPassLimit(context);
-			if (result) results.push({ handler, result });
-		}
-		return results;
+	/**
+	 * Ask each listed handler whether it accepts its unsettled work.
+	 *
+	 * @param {LayoutHandler[]} handlers - Handlers with outstanding invalidations.
+	 * @param {LayoutPassInput} input
+	 * @returns {LayoutHandler[]} The handlers that did not accept.
+	 */
+	onPassLimit(handlers, input) {
+		return handlers.filter((handler) => handler.onPassLimit(input)?.accept !== true);
+	}
+
+	/**
+	 * @param {{ fragments: readonly Fragment[], locate: LocateFunction }} input
+	 * @returns {void}
+	 */
+	afterLayout(input) {
+		for (const handler of this.#handlers) handler.afterLayout(input);
 	}
 
 	/**
@@ -310,44 +376,31 @@ export class HandlerRegistry {
 	 */
 	getAdoptedSheets() {
 		const sheets = [];
-		for (const handler of this.#handlers) {
-			sheets.push(...handler.getAdoptedSheets());
-		}
+		for (const handler of this.#handlers) sheets.push(...handler.getAdoptedSheets());
 		return sheets;
 	}
 
 	/**
-	 * @param {Fragment} fragment
-	 * @param {ConstraintSpace} constraintSpace
-	 * @param {BreakToken|null} inputBreakToken
-	 * @returns {{reservedBlockEnd: number, afterRenderCallbacks: Function[]}|null}
+	 * @param {{ fromIndex: number, indexOffset: number, fragments: readonly Fragment[], locate: LocateFunction }} input
+	 * @returns {void}
 	 */
-	afterContentLayout(fragment, constraintSpace, inputBreakToken) {
-		let reservedBlockEnd = 0;
-		const afterRenderCallbacks = [];
-		let hasResult = false;
-		for (const handler of this.#handlers) {
-			const result = handler.afterContentLayout(fragment, constraintSpace, inputBreakToken);
-			if (result) {
-				hasResult = true;
-				reservedBlockEnd += result.reservedBlockEnd;
-				if (result.afterRender) {
-					afterRenderCallbacks.push(result.afterRender);
-				}
-			}
-		}
-		return hasResult ? { reservedBlockEnd, afterRenderCallbacks } : null;
+	beforeComposition(input) {
+		this.#ensureReady();
+		for (const handler of this.#handlers) handler.beforeComposition(input);
 	}
 
-	afterCompose(element, fragment) {
+	/**
+	 * @param {{ element: Element, fragment: Fragment }} input
+	 * @returns {void}
+	 */
+	afterCompose(input) {
 		this.#ensureReady();
-		for (const handler of this.#handlers) {
-			handler.afterCompose(element, fragment);
-		}
+		for (const handler of this.#handlers) handler.afterCompose(input);
 	}
 
 	/**
 	 * Return handlers that run a parallel flow, paired with their flow.
+	 *
 	 * @returns {Array<{ handler: LayoutHandler, flow: FragmentFlow }>}
 	 */
 	getFlows() {

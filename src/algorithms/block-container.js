@@ -621,11 +621,11 @@ export class BlockContainerAlgorithm {
 	}
 
 	*runBeforeChildren() {
-		const beforeResult = this.#node.context.handlers.beforeChildren(
-			this.#node,
-			this.#constraintSpace,
-			this.#breakToken,
-		);
+		const beforeResult = this.#node.context.handlers.beforeChildren({
+			node: this.#node,
+			constraintSpace: this.#constraintSpace,
+			breakToken: this.#breakToken,
+		});
 		if (!beforeResult) return;
 
 		const result = yield new LayoutRequest(beforeResult.node, beforeResult.constraintSpace, null);

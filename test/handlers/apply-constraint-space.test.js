@@ -13,15 +13,15 @@ test.describe("applyConstraintSpace hook", () => {
 
 			const calls = [];
 			class Probe extends LayoutHandler {
-				applyConstraintSpace(cs) {
+				applyConstraintSpace({ constraintSpace: cs }) {
 					calls.push(["apply", cs.availableInlineSize]);
 				}
 				beforeMeasurement() {
 					calls.push(["beforeMeasurement"]);
 				}
-				layout() {
+				beforeContentLayout() {
 					calls.push(["layout"]);
-					return { reservedBlockStart: 0, reservedBlockEnd: 0, afterRender: null };
+					return null;
 				}
 			}
 
@@ -68,7 +68,7 @@ test.describe("applyConstraintSpace hook", () => {
 
 			const calls = [];
 			class Probe extends LayoutHandler {
-				applyConstraintSpace(cs) {
+				applyConstraintSpace({ constraintSpace: cs }) {
 					calls.push(cs.availableInlineSize);
 				}
 			}
@@ -107,7 +107,7 @@ test.describe("applyConstraintSpace hook", () => {
 
 			const calls = [];
 			class Probe extends LayoutHandler {
-				applyConstraintSpace(cs) {
+				applyConstraintSpace({ constraintSpace: cs }) {
 					calls.push(["apply", cs.availableInlineSize]);
 				}
 				beforeMeasurement() {
@@ -161,12 +161,12 @@ test.describe("applyConstraintSpace hook", () => {
 
 			const calls = [];
 			class Probe extends LayoutHandler {
-				applyConstraintSpace(cs) {
+				applyConstraintSpace({ constraintSpace: cs }) {
 					calls.push(["apply", cs.availableInlineSize]);
 				}
-				layout() {
+				beforeContentLayout() {
 					calls.push(["layout"]);
-					return { reservedBlockStart: 0, reservedBlockEnd: 0, afterRender: null };
+					return null;
 				}
 			}
 

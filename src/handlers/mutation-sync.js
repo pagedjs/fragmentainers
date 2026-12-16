@@ -32,10 +32,8 @@ const COMPOSITOR_ATTRS = new Set([
  * @returns {MutationSync} Mutation synchronization handler
  */
 export class MutationSync extends LayoutHandler {
-	#cloneMap = null;
-
-	init(options, context) {
-		this.#cloneMap = context.cloneMap;
+	get #cloneMap() {
+		return this.context.cloneMap;
 	}
 
 	/**

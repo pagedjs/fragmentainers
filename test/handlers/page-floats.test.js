@@ -1,24 +1,43 @@
 import { test, expect } from "../browser-fixture.js";
 
-test.describe("PageFloat.matches", () => {
-	test("returns true for a page-float node", async ({ page }) => {
+test.describe("PageFloat.claim", () => {
+	test("claims only the top-level floats selected for the fragmentainer", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
 			const { PageFloat } = await import("/src/handlers/page-float.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
 			container.innerHTML = `<div style="margin:0;padding:0">
         <div style="height:100px;--float:top;--float-reference:page;margin:0;padding:0"></div>
+        <section><div style="height:20px;--float-reference:page"></div></section>
       </div>`;
 			document.body.appendChild(container);
 			const root = new DOMLayoutNode(container.firstElementChild);
+			const [float, section] = root.children;
+			const nested = section.children[0];
 			const mod = new PageFloat();
-			const match = mod.claim(root.children[0]);
+			const beforeLayout = mod.claim({ node: float });
+			mod.beforeContentLayout({
+				rootNode: root,
+				constraintSpace: new ConstraintSpace({
+					availableInlineSize: 600,
+					availableBlockSize: 800,
+					fragmentainerBlockSize: 800,
+				}),
+				breakToken: null,
+				layoutChild: () => ({ fragment: { blockSize: 100 } }),
+			});
+			const res = {
+				beforeLayout,
+				float: mod.claim({ node: float }),
+				nested: mod.claim({ node: nested }),
+			};
 			container.remove();
-			return match;
+			return res;
 		});
-		expect(result).toBe(true);
+		expect(result).toEqual({ beforeLayout: false, float: true, nested: false });
 	});
 
 	test("returns false for a regular block node", async ({ page }) => {
@@ -34,7 +53,7 @@ test.describe("PageFloat.matches", () => {
 			document.body.appendChild(container);
 			const root = new DOMLayoutNode(container.firstElementChild);
 			const mod = new PageFloat();
-			const match = mod.claim(root.children[0]);
+			const match = mod.claim({ node: root.children[0] });
 			container.remove();
 			return match;
 		});
@@ -111,17 +130,17 @@ test.describe("PageFloat.layout", () => {
 			};
 
 			const mod = new PageFloat();
-			const res = mod.layout(root, cs, null, layoutChildFn);
+			const res = mod.beforeContentLayout({ rootNode: root, constraintSpace: cs, breakToken: null, layoutChild: layoutChildFn });
 			container.remove();
 			return {
-				reservedBlockStart: res.reservedBlockStart,
-				reservedBlockEnd: res.reservedBlockEnd,
-				hasAfterRender: typeof res.afterRender === "function",
+				reservedBlockStart: res?.reservedBlockStart ?? 0,
+				reservedBlockEnd: res?.reservedBlockEnd ?? 0,
+				hasCompose: typeof res?.compose === "function",
 			};
 		});
 		expect(result.reservedBlockStart).toBe(100);
 		expect(result.reservedBlockEnd).toBe(0);
-		expect(result.hasAfterRender).toBe(true);
+		expect(result.hasCompose).toBe(true);
 	});
 
 	test("reserves block-end space for a bottom float", async ({ page }) => {
@@ -152,11 +171,11 @@ test.describe("PageFloat.layout", () => {
 			};
 
 			const mod = new PageFloat();
-			const res = mod.layout(root, cs, null, layoutChildFn);
+			const res = mod.beforeContentLayout({ rootNode: root, constraintSpace: cs, breakToken: null, layoutChild: layoutChildFn });
 			container.remove();
 			return {
-				reservedBlockStart: res.reservedBlockStart,
-				reservedBlockEnd: res.reservedBlockEnd,
+				reservedBlockStart: res?.reservedBlockStart ?? 0,
+				reservedBlockEnd: res?.reservedBlockEnd ?? 0,
 			};
 		});
 		expect(result.reservedBlockStart).toBe(0);
@@ -192,11 +211,11 @@ test.describe("PageFloat.layout", () => {
 			};
 
 			const mod = new PageFloat();
-			const res = mod.layout(root, cs, null, layoutChildFn);
+			const res = mod.beforeContentLayout({ rootNode: root, constraintSpace: cs, breakToken: null, layoutChild: layoutChildFn });
 			container.remove();
 			return {
-				reservedBlockStart: res.reservedBlockStart,
-				reservedBlockEnd: res.reservedBlockEnd,
+				reservedBlockStart: res?.reservedBlockStart ?? 0,
+				reservedBlockEnd: res?.reservedBlockEnd ?? 0,
 			};
 		});
 		expect(result.reservedBlockStart).toBe(50);
@@ -231,11 +250,11 @@ test.describe("PageFloat.layout", () => {
 			};
 
 			const mod = new PageFloat();
-			const res = mod.layout(root, cs, null, layoutChildFn);
+			const res = mod.beforeContentLayout({ rootNode: root, constraintSpace: cs, breakToken: null, layoutChild: layoutChildFn });
 			container.remove();
 			return {
-				reservedBlockStart: res.reservedBlockStart,
-				reservedBlockEnd: res.reservedBlockEnd,
+				reservedBlockStart: res?.reservedBlockStart ?? 0,
+				reservedBlockEnd: res?.reservedBlockEnd ?? 0,
 			};
 		});
 		expect(result.reservedBlockStart).toBe(0);
@@ -382,27 +401,102 @@ test.describe("Fragmenter.handlers catalog", () => {
 		expect(result.catalogRestored).toBe(true);
 	});
 
-	test("resolution dedupes, keeps order, and lets a subclass override its base in place", async ({ page }) => {
+	test("runs every registered class in order and matches get() exactly", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { resolveHandlerClasses } = await import("/src/handlers/registry.js");
+			const { HandlerRegistry } = await import("/src/handlers/registry.js");
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
 
-			class A extends LayoutHandler {}
-			class B extends LayoutHandler {}
-			class C extends LayoutHandler {}
-			class B2 extends B {}
-
-			const resolved = resolveHandlerClasses([A, B, C, A, B2]);
-			let rejected = false;
-			try {
-				resolveHandlerClasses([A, class NotAHandler {}]);
-			} catch {
-				rejected = true;
+			const calls = [];
+			class A extends LayoutHandler {
+				prepareContent() {
+					calls.push(this.constructor.name);
+				}
 			}
-			return { names: resolved.map((c) => c.name), rejected };
+			class B extends A {}
+			class C extends A {}
+
+			const both = new HandlerRegistry([A, B]);
+			both.prepareContent({ content: document.createDocumentFragment() });
+			const replaced = new HandlerRegistry([C]);
+			replaced.prepareContent({ content: document.createDocumentFragment() });
+
+			const rejects = (classes) => {
+				try {
+					new HandlerRegistry(classes);
+					return null;
+				} catch (error) {
+					return error.message;
+				}
+			};
+			return {
+				calls,
+				getParent: both.get(A)?.constructor.name,
+				getChild: both.get(B)?.constructor.name,
+				getAbsent: replaced.get(A),
+				duplicate: rejects([A, B, A]),
+				invalid: rejects([A, class NotAHandler {}]),
+			};
 		});
-		expect(result.names).toEqual(["A", "B2", "C"]);
-		expect(result.rejected).toBe(true);
+		expect(result.calls).toEqual(["A", "B", "C"]);
+		expect(result.getParent).toBe("A");
+		expect(result.getChild).toBe("B");
+		expect(result.getAbsent).toBeNull();
+		expect(result.duplicate).toContain("A is registered more than once");
+		expect(result.invalid).toContain("extends LayoutHandler");
+	});
+
+	test("constructs handlers with the flow context before init and isolates flows", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+			const { LayoutHandler } = await import("/src/handlers/handler.js");
+
+			const seen = [];
+			class Probe extends LayoutHandler {
+				fieldContext = this.context;
+				init({ options }) {
+					seen.push({ handler: this, options, fieldContext: this.fieldContext });
+				}
+			}
+			class Explicit extends Probe {
+				constructor(context) {
+					super(context);
+				}
+			}
+			const saved = [...Fragmenter.handlers];
+			Fragmenter.handlers.push(Probe, Explicit);
+			const make = () => {
+				const template = document.createElement("template");
+				template.innerHTML = "<p>one</p>";
+				return new Fragmenter(template.content, { width: 200, height: 50, marker: "x" });
+			};
+			const a = make();
+			const b = make();
+			[...a];
+			[...b];
+			const firstA = a.handlers.get(Probe);
+			a.reflow(0, { rebuild: true });
+			const rebuiltA = a.handlers.get(Probe);
+			Fragmenter.handlers.splice(0, Fragmenter.handlers.length, ...saved);
+			const res = {
+				fieldsSawContext: seen.every(({ handler, fieldContext }) => fieldContext === handler.context && fieldContext !== null),
+				optionsPassed: seen.every(({ options }) => options.marker === "x"),
+				explicitForwards: a.handlers.get(Explicit).context === firstA.context,
+				isolated: a.handlers.get(Probe).context !== b.handlers.get(Probe).context,
+				rebuiltFresh: rebuiltA !== firstA,
+				rebuiltSameContext: rebuiltA.context === firstA.context,
+			};
+			a.destroy();
+			b.destroy();
+			return res;
+		});
+		expect(result).toEqual({
+			fieldsSawContext: true,
+			optionsPassed: true,
+			explicitForwards: true,
+			isolated: true,
+			rebuiltFresh: true,
+			rebuiltSameContext: true,
+		});
 	});
 
 	test("two flows get distinct handler instances and destroying one leaves the other intact", async ({ page }) => {

@@ -346,17 +346,6 @@ function lineIndexAtOffset(range, textNode, offset, lineTops) {
 	return 0;
 }
 
-// Exclusive upper bound: a local offset must be a valid character index
-// within domNode, so `endOffset` (one-past-last) is deliberately excluded.
-function offsetToItemAndLocal(textItems, flatOffset) {
-	for (const item of textItems) {
-		if (flatOffset >= item.startOffset && flatOffset < item.endOffset) {
-			return { item, local: flatOffset - item.startOffset };
-		}
-	}
-	return null;
-}
-
 /**
  * Create an inline offset measurer that reuses a DOM Range.
  *
@@ -387,21 +376,38 @@ export function createMeasurer() {
 			const textItems = items.filter((it) => it.type === INLINE_TEXT);
 			if (textItems.length === 0) return null;
 
-			let lo = textItems[0].startOffset;
-			let hi = textItems[textItems.length - 1].endOffset;
+			// Search text characters only: a flat offset inside a <br> or atomic
+			// inline has no glyph, and treating it as an earlier line sends the
+			// search past every line start between it and the next text item.
+			const textStarts = [];
+			let textLength = 0;
+			for (const item of textItems) {
+				textStarts.push(textLength);
+				textLength += item.endOffset - item.startOffset;
+			}
+			const locate = (index) => {
+				let low = 0;
+				let high = textItems.length - 1;
+				while (low < high) {
+					const mid = (low + high + 1) >>> 1;
+					if (textStarts[mid] <= index) low = mid;
+					else high = mid - 1;
+				}
+				return { item: textItems[low], local: index - textStarts[low] };
+			};
 
+			let lo = 0;
+			let hi = textLength;
 			while (lo < hi) {
 				const mid = (lo + hi) >>> 1;
-				const loc = offsetToItemAndLocal(textItems, mid);
-				if (!loc) {
-					lo = mid + 1;
-					continue;
-				}
-				const line = lineIndexAtOffset(range, loc.item.domNode, loc.local, lineTops);
+				const { item, local } = locate(mid);
+				const line = lineIndexAtOffset(range, item.domNode, local, lineTops);
 				if (line >= targetLineIndex) hi = mid;
 				else lo = mid + 1;
 			}
-			return lo;
+			if (lo >= textLength) return textItems[textItems.length - 1].endOffset;
+			const { item, local } = locate(lo);
+			return item.startOffset + local;
 		},
 	};
 }

@@ -43,13 +43,17 @@ function wrapRule(ruleText, wrappers) {
 export class PseudoElements extends LayoutHandler {
 	#rules = [];
 	#hasPseudoRules = false;
+	/** @type {Element[]} */
+	#synthetics = [];
+	/** @type {Array<{ el: Element, attribute: string }>} */
+	#resolved = [];
 
 	resetRules() {
 		this.#rules = [];
 		this.#hasPseudoRules = false;
 	}
 
-	matchRule(rule, context) {
+	matchRule({ rule, wrappers }) {
 		if (!/::(before|after)/.test(rule.selectorText)) return;
 
 		const selectors = splitSelectorList(rule.selectorText);
@@ -92,7 +96,7 @@ export class PseudoElements extends LayoutHandler {
 			this.#rules.push(
 				wrapRule(
 					`${styleSelectors.join(", ")} { ${styleDecls.join("; ")}; }`,
-					context.wrappers,
+					wrappers,
 				),
 			);
 		}
@@ -102,13 +106,13 @@ export class PseudoElements extends LayoutHandler {
 			this.#rules.push(
 				wrapRule(
 					`${relocateSelectors.join(", ")} { content: ${relocatedContent}${contentPrioritySuffix}; }`,
-					context.wrappers,
+					wrappers,
 				),
 			);
 		}
 	}
 
-	appendRules(rules) {
+	appendRules({ rules }) {
 		if (!this.#hasPseudoRules) return;
 		for (const rule of this.#rules) {
 			rules.push(rule);
@@ -120,7 +124,7 @@ export class PseudoElements extends LayoutHandler {
 		rules.push("[data-frag-resolved-after]::after { content: none !important; }");
 	}
 
-	beforeMeasurement(contentRoot) {
+	beforeMeasurement({ root: contentRoot }) {
 		// Reads, then writes, then the one read those writes make necessary.
 		// Interleaving them per element costs a style recalc per element; in
 		// passes the whole root costs two.
@@ -144,6 +148,7 @@ export class PseudoElements extends LayoutHandler {
 				entry.el.appendChild(synthetic);
 			}
 			entry.synthetic = synthetic;
+			this.#synthetics.push(synthetic);
 		}
 
 		// The relocation rule cascades against the same declarations as the
@@ -156,7 +161,23 @@ export class PseudoElements extends LayoutHandler {
 			entry.relocates = relocated !== "" && relocated !== "none" && relocated !== "normal";
 		}
 
-		for (const entry of pending) materializePseudo(entry);
+		for (const entry of pending) {
+			const attribute = `data-frag-resolved-${entry.which}`;
+			if (!entry.el.hasAttribute(attribute)) this.#resolved.push({ el: entry.el, attribute });
+			materializePseudo(entry);
+		}
+	}
+
+	restoreContent() {
+		for (const synthetic of this.#synthetics) synthetic.remove();
+		for (const { el, attribute } of this.#resolved) el.removeAttribute(attribute);
+		this.#synthetics = [];
+		this.#resolved = [];
+	}
+
+	destroy() {
+		this.#synthetics = [];
+		this.#resolved = [];
 	}
 }
 

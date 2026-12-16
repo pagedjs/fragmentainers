@@ -67,10 +67,11 @@ export class Fragment {
 		this.flowSnapshots = [];
 		this.pushedBreakMark = 0;
 		/**
-		 * Callbacks run after composing the content and before `afterCompose()`.
-		 * @type {Function[]|null}
+		 * Compose callbacks run after the content is built and before
+		 * `afterCompose()`, in handler-hook order.
+		 * @type {import("../handlers/handler.js").ComposeCallback[]|null}
 		 */
-		this.afterRender = null;
+		this.composeCallbacks = null;
 		this.isFirst = false;
 		this.blockOffset = 0;
 		this.isLast = false;

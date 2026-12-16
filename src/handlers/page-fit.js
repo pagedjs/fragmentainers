@@ -10,16 +10,16 @@ const VALID_VALUES = new Set(["fill", "contain", "cover"]);
  * @returns {PageFit} Page-fit layout handler
  */
 class PageFit extends LayoutHandler {
-	claim(node) {
+	claim({ node }) {
 		const value = node.getCustomProperty("page-fit");
 		return value !== null && VALID_VALUES.has(value);
 	}
 
-	layout(rootNode, constraintSpace, breakToken, layoutChild) {
+	beforeContentLayout({ rootNode, constraintSpace, layoutChild }) {
 		const placed = [];
 
 		for (const child of rootNode.children) {
-			if (!this.claim(child)) continue;
+			if (!this.claim({ node: child })) continue;
 
 			const value = child.getCustomProperty("page-fit");
 			const floatSpace = new ConstraintSpace({
@@ -33,13 +33,11 @@ class PageFit extends LayoutHandler {
 			placed.push({ node: child, fragment: result.fragment, fit: value });
 		}
 
-		const reservedBlockStart = placed.length > 0 ? constraintSpace.fragmentainerBlockSize : 0;
+		if (placed.length === 0) return null;
 
 		return {
-			reservedBlockStart,
-			reservedBlockEnd: 0,
-			afterRender(fragment) {
-				if (placed.length === 0) return;
+			reservedBlockStart: constraintSpace.fragmentainerBlockSize,
+			compose({ element: fragment }) {
 				fragment.style.setProperty("position", "relative");
 				for (const pf of placed) {
 					const clone = pf.node.element.cloneNode(true);

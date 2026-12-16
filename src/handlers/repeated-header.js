@@ -9,7 +9,7 @@ import { FRAGMENTATION_NONE, FRAGMENTATION_PAGE } from "../fragmentation/constra
  * @returns {RepeatedTableHeader} Repeated table-header handler
  */
 class RepeatedTableHeader extends LayoutHandler {
-	beforeChildren(node, constraintSpace, breakToken) {
+	beforeChildren({ node, constraintSpace, breakToken }) {
 		if (!breakToken || !node.isTable) return null;
 		if (constraintSpace.fragmentationType !== FRAGMENTATION_PAGE) return null;
 

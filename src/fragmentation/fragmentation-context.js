@@ -77,10 +77,15 @@ export class FragmentationContext extends Iterator {
 		}
 		if (!this.#started) {
 			this.#started = true;
+			// Streaming passes the flow's live array, so lookups see fragments
+			// laid out after composition began.
+			const fragments = this.#layoutFragments;
+			const indexOffset = this.#layoutIndexOffset;
 			this.#handlers?.beforeComposition({
 				fromIndex: this.#indexOffset + this.#position,
-				fragments: this.#layoutFragments,
-				indexOffset: this.#layoutIndexOffset,
+				fragments,
+				indexOffset,
+				locate: (element) => locate(fragments, element, { indexOffset }),
 			});
 		}
 		return { value: this.#createFragmentainer(this.#position++), done: false };
@@ -142,17 +147,16 @@ export class FragmentationContext extends Iterator {
 			restoreComposedCounters(content, fragment, counterSnapshot);
 			el.appendChild(content);
 
-			if (fragment.afterRender) {
-				for (const callback of fragment.afterRender) {
-					callback(el, this.#contentStyles);
-				}
+			if (fragment.composeCallbacks) {
+				const input = { element: el, fragment, contentStyles: this.#contentStyles };
+				for (const callback of fragment.composeCallbacks) callback(input);
 			}
 
 			el.expectedBlockSize = contentArea.blockSize;
 			el.overflowThreshold = findLastIFCLineHeight(fragment) || DEFAULT_OVERFLOW_THRESHOLD;
 		}
 
-		this.#handlers?.afterCompose(el, fragment);
+		this.#handlers?.afterCompose({ element: el, fragment });
 		return el;
 	}
 }

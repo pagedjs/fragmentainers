@@ -277,6 +277,8 @@ class StyleResolver extends LayoutHandler {
 	/** @type {CSSStyleSheet|null} */
 	#sheet = null;
 	#stampedRoot = null;
+	// Stamped element → its data-ref before the first stamp and the last value written.
+	#stamps = new Map();
 
 	resetRules() {
 		this.#descriptors = [];
@@ -287,7 +289,7 @@ class StyleResolver extends LayoutHandler {
 		this.#sheet = null;
 	}
 
-	matchRule(rule, context) {
+	matchRule({ rule, wrappers }) {
 		if (rule instanceof CSSPageRule) return;
 		if (!rule.selectorText) return;
 		for (const sel of splitSelectorList(rule.selectorText)) {
@@ -298,13 +300,13 @@ class StyleResolver extends LayoutHandler {
 				hasSibling: compiled.hasSibling,
 				replayStart: compiled.replayStart,
 				declarations: declarationsAsImportant(rule.style),
-				wrappers: [...context.wrappers],
+				wrappers: [...wrappers],
 				refs: new Set(),
 			});
 		}
 	}
 
-	prepareContent(contentRoot) {
+	prepareContent({ content: contentRoot }) {
 		const siblingDescriptors = [];
 		for (let d = 0; d < this.#descriptors.length; d++) {
 			if (this.#descriptors[d].hasSibling) siblingDescriptors.push(d);
@@ -329,19 +331,40 @@ class StyleResolver extends LayoutHandler {
 	 * attribute changes ride the arrangement's one reflow instead of
 	 * forcing a style recalc at layout's first read.
 	 *
-	 * @param {Element} contentRoot
+	 * @param {{ root: Element }} input
 	 */
-	beforeMeasurement(contentRoot) {
-		this.#stamp(contentRoot);
-		this.#stampedRoot = contentRoot;
+	beforeMeasurement({ root }) {
+		this.#stamp(root);
+		this.#stampedRoot = root;
 	}
 
-	afterMeasurementSetup(contentRoot) {
+	afterMeasurement({ root }) {
 		// A root beforeMeasurement stamped keeps its refs; a direct call
 		// (a caller driving the handler alone) still gets both halves.
-		if (this.#stampedRoot !== contentRoot) this.#stamp(contentRoot);
+		if (this.#stampedRoot !== root) this.#stamp(root);
 		this.#stampedRoot = null;
 		this.#sheet = this.#buildSheet();
+	}
+
+	restoreContent() {
+		for (const [el, { original, written }] of this.#stamps) {
+			if (el.getAttribute("data-ref") !== written) continue;
+			if (original === null) el.removeAttribute("data-ref");
+			else el.setAttribute("data-ref", original);
+		}
+		this.#stamps.clear();
+	}
+
+	destroy() {
+		this.#stamps.clear();
+	}
+
+	#writeRef(el, value) {
+		const stamp = this.#stamps.get(el);
+		if (stamp) stamp.written = value;
+		else this.#stamps.set(el, { original: el.getAttribute("data-ref"), written: value });
+		if (value === null) el.removeAttribute("data-ref");
+		else el.setAttribute("data-ref", value);
 	}
 
 	/**
@@ -359,7 +382,7 @@ class StyleResolver extends LayoutHandler {
 	#stamp(contentRoot) {
 		if (this.#descriptors.length === 0) {
 			for (const el of contentRoot.querySelectorAll("[data-ref]")) {
-				el.removeAttribute("data-ref");
+				this.#writeRef(el, null);
 			}
 			return;
 		}
@@ -381,7 +404,7 @@ class StyleResolver extends LayoutHandler {
 				}
 			}
 			if (matched.length === 0) {
-				if (el.hasAttribute("data-ref")) el.removeAttribute("data-ref");
+				if (el.hasAttribute("data-ref")) this.#writeRef(el, null);
 				continue;
 			}
 			let ref = this.#refByDescriptorSet.get(key);
@@ -390,7 +413,7 @@ class StyleResolver extends LayoutHandler {
 				this.#refByDescriptorSet.set(key, ref);
 				for (const d of matched) this.#descriptors[d].refs.add(ref);
 			}
-			el.setAttribute("data-ref", ref);
+			if (el.getAttribute("data-ref") !== ref) this.#writeRef(el, ref);
 		}
 	}
 

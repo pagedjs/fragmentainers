@@ -65,14 +65,15 @@ function elementLabel(element) {
 export class LayoutPassLimitError extends Error {
 	/**
 	 * @param {number} maxPasses - Exhausted pass budget
-	 * @param {LayoutHandler[]} handlers - Handlers requesting another pass
+	 * @param {LayoutHandler[]} handlers - Handlers whose work is unresolved
 	 * @param {Element[]} elements - Elements that remained unsettled
+	 * @param {string} [reason] - Replaces the default "exceeded" description
 	 */
-	constructor(maxPasses, handlers, elements) {
+	constructor(maxPasses, handlers, elements, reason = `Layout pass limit (${maxPasses}) exceeded`) {
 		const handlerNames = [...new Set(handlers.map((handler) => handler.constructor.name))];
 		const elementNames = [...new Set(elements.map(elementLabel))];
 		const details = [handlerNames.join(", "), elementNames.join(", ")].filter(Boolean).join(": ");
-		super(`Layout pass limit (${maxPasses}) exceeded${details ? `: ${details}` : ""}`);
+		super(`${reason}${details ? `: ${details}` : ""}`);
 		this.name = "LayoutPassLimitError";
 		this.maxPasses = maxPasses;
 		this.handlers = Object.freeze([...handlers]);
@@ -214,7 +215,8 @@ export class Fragmenter extends Iterator {
 	/**
 	 * Global handler registry, in execution order. Each flow copies this list
 	 * at construction, so a change applies to flows constructed afterwards.
-	 * A subclass of a listed handler replaces it at the same position.
+	 * Every entry runs: a subclass pushed beside its parent runs as a second
+	 * handler, so replace the parent's entry when only the subclass should.
 	 *
 	 * @type {Array<typeof LayoutHandler>}
 	 */
@@ -247,6 +249,10 @@ export class Fragmenter extends Iterator {
 	#compositeDirty = false;
 	#compositeText = null;
 	#adoptedSheets = [];
+	// Whether handlers have prepared the source and owe it a restoreContent().
+	#prepared = false;
+	// Whether afterLayout() has fired for the current layout.
+	#completed = false;
 	#preloadedFonts = [];
 	#fontDisplayEdits = [];
 
@@ -346,24 +352,12 @@ export class Fragmenter extends Iterator {
 
 	/**
 	 * This flow's handler instances. `flow.handlers.get(Cls)` returns the
-	 * instance of a catalog class (or of the subclass overriding it).
+	 * instance of exactly that class.
 	 *
 	 * @returns {HandlerRegistry}
 	 */
 	get handlers() {
 		return this.#flowContext.handlers;
-	}
-
-	/**
-	 * Register this flow for deferred layout settlement, raising the pass
-	 * budget to at least `maxPasses`. Callers that own the flow rather than a
-	 * handler register here; handlers register from their own hooks through
-	 * `context.flow.registerLayoutPass`.
-	 *
-	 * @param {number} maxPasses positive integer
-	 */
-	registerLayoutPass(maxPasses) {
-		this.#flowContext.registerLayoutPass(maxPasses);
 	}
 
 	/** The zero-based deferred layout pass currently running. */
@@ -398,6 +392,7 @@ export class Fragmenter extends Iterator {
 			this.#runToEnd();
 			this.#settleLayout(this.#startIndex);
 			this.releaseMeasurer();
+			this.#announceCompletion();
 			this.#ensureStyleSheet();
 			this.#context = new FragmentationContext([...this.#fragments], this.#contentStyles, {
 				signal: this.#composition.signal,
@@ -419,6 +414,10 @@ export class Fragmenter extends Iterator {
 		}
 
 		this.#step();
+		if (this.#done) {
+			this.releaseMeasurer();
+			this.#announceCompletion();
+		}
 
 		// Composition
 		let el;
@@ -426,8 +425,6 @@ export class Fragmenter extends Iterator {
 			this.#ensureStyleSheet();
 			el = this.#context.next().value;
 		}
-
-		if (this.#done) this.releaseMeasurer();
 
 		return { value: el, done: false };
 	}
@@ -467,6 +464,7 @@ export class Fragmenter extends Iterator {
 		// Layout is done — release the measurer. Composition only needs
 		// cloneNode/getAttribute/tagName, which work on detached elements.
 		this.releaseMeasurer();
+		this.#announceCompletion();
 		this.#ensureStyleSheet();
 
 		return new FragmentationContext([...this.#fragments], this.#contentStyles, {
@@ -492,6 +490,8 @@ export class Fragmenter extends Iterator {
 	 */
 	reflow(fromIndex = 0, { rebuild = false } = {}) {
 		this.#flowContext.layoutPass = 0;
+		// Author edits since the last index land in source order.
+		this.#measurer?.indexSource();
 		const { position, previous } = this.#restartLayout(fromIndex, { rebuild });
 		this.#runToEnd();
 		this.#settleLayout(this.#startIndex + position);
@@ -500,6 +500,7 @@ export class Fragmenter extends Iterator {
 
 		// Layout is done — release the measurer before composition.
 		this.releaseMeasurer();
+		this.#announceCompletion();
 		this.#ensureStyleSheet();
 
 		return new FragmentationContext(fragments, this.#contentStyles, {
@@ -529,35 +530,65 @@ export class Fragmenter extends Iterator {
 		};
 	}
 
+	/**
+	 * Fire afterLayout() once for the settled layout. Callers run it only at
+	 * the public entry points, after settlement, so speculative stepping and
+	 * revalidation never announce a layout that may still change.
+	 */
+	#announceCompletion() {
+		if (this.#completed || !this.#done) return;
+		this.#completed = true;
+		const fragments = [...this.#fragments];
+		const indexOffset = this.#startIndex;
+		this.#flowContext.handlers.afterLayout({
+			fragments,
+			locate: (element) => locate(fragments, element, { indexOffset }),
+		});
+	}
+
 	#settleLayout(initialFromIndex) {
 		if (this.#flowContext.layoutPassBudget === 0) return;
 
 		let pass = this.#flowContext.layoutPass;
 		let fromIndex = initialFromIndex;
+		let rebuilt = false;
 		while (true) {
 			// A rebuild re-runs processRules, which can raise the budget.
 			const budget = this.#flowContext.layoutPassBudget;
 			const context = this.#passContext(pass, fromIndex);
 			const changes = this.#flowContext.handlers.afterLayoutPass(context);
-			let rebuild = false;
+			const rebuilders = [];
 			const invalidations = [];
-			const reporters = [];
+			const invalidatedBy = new Map();
 			for (const { handler, result } of changes) {
-				if (result.rebuild === true) rebuild = true;
-				if (Array.isArray(result.invalidate)) invalidations.push(...result.invalidate);
-				reporters.push(handler);
+				if (result.rebuild === true) rebuilders.push(handler);
+				if (Array.isArray(result.invalidate) && result.invalidate.length > 0) {
+					invalidations.push(...result.invalidate);
+					invalidatedBy.set(handler, result.invalidate);
+				}
 			}
-			if (!rebuild && invalidations.length === 0) return;
+			// The fresh handlers of a rebuild may only invalidate, so every
+			// request at exhaustion belongs to a live instance.
+			if (rebuilt && rebuilders.length > 0) {
+				throw new LayoutPassLimitError(budget, rebuilders, [], "Layout rebuild requested after a rebuild");
+			}
+			if (rebuilders.length === 0 && invalidations.length === 0) return;
 
 			if (pass >= budget) {
-				const fallbacks = this.#flowContext.handlers.onPassLimit(context);
-				if (fallbacks.some(({ result }) => result.accept === true)) return;
-				throw new LayoutPassLimitError(budget, reporters, invalidations);
+				if (rebuilders.length > 0) throw new LayoutPassLimitError(budget, rebuilders, invalidations);
+				const unresolved = this.#flowContext.handlers.onPassLimit([...invalidatedBy.keys()], context);
+				if (unresolved.length === 0) return;
+				throw new LayoutPassLimitError(
+					budget,
+					unresolved,
+					unresolved.flatMap((handler) => invalidatedBy.get(handler)),
+				);
 			}
 
 			pass++;
 			this.#flowContext.layoutPass = pass;
-			if (rebuild) {
+			if (rebuilders.length > 0) {
+				rebuilt = true;
 				fromIndex = this.#startIndex;
 				this.#flowContext.handlers.beforeLayoutPass({ pass, fromIndex });
 				this.#restartLayout(fromIndex, { rebuild: true });
@@ -661,6 +692,7 @@ export class Fragmenter extends Iterator {
 
 	#restartLayout(fromIndex, { rebuild = false } = {}) {
 		this.#invalidateComposition();
+		this.#completed = false;
 		if (rebuild) {
 			if (this.#initialFlowSnapshots) {
 				const entries = this.#flowContext.handlers.getFlows();
@@ -668,7 +700,10 @@ export class Fragmenter extends Iterator {
 					entries[i].flow.restore(this.#initialFlowSnapshots[i]);
 				}
 			}
+			// Release, reassemble and restore; #layout then replaces the
+			// handlers with fresh instances that prepare the source again.
 			this.releaseMeasurer();
+			this.#restoreSource();
 			this.#tree = null;
 			this.#initialFlowSnapshots = null;
 			this.#layout(true);
@@ -856,9 +891,14 @@ export class Fragmenter extends Iterator {
 			const ChildAlgoClass = getLayoutAlgorithm(child);
 			return runLayoutGenerator(new ChildAlgoClass(child, cs, null));
 		};
-		const { reservedBlockStart, reservedBlockEnd, afterRenderCallbacks } = this.#mainDone
-			? { reservedBlockStart: 0, reservedBlockEnd: 0, afterRenderCallbacks: [] }
-			: this.#flowContext.handlers.layout(rootNode, constraintSpace, breakToken, layoutChildFn);
+		const { reservedBlockStart, reservedBlockEnd, callbacks: initialCallbacks } = this.#mainDone
+			? { reservedBlockStart: 0, reservedBlockEnd: 0, callbacks: [] }
+			: this.#flowContext.handlers.beforeContentLayout({
+				rootNode,
+				constraintSpace,
+				breakToken,
+				layoutChild: layoutChildFn,
+			});
 
 		let iterationLimit = 3;
 		const flowEntries = this.#flowContext.handlers.getFlows();
@@ -874,7 +914,7 @@ export class Fragmenter extends Iterator {
 		let result;
 		let mainLimit = Infinity;
 		const pushFlowAnchor = (handler, anchor) => {
-			const limit = handler.getFlowBreak(result.fragment, anchor, breakToken);
+			const limit = handler.getFlowBreak({ fragment: result.fragment, anchor, breakToken });
 			if (limit != null) {
 				if (limit <= 0 || limit >= mainLimit || limit >= result.fragment.blockSize) return false;
 				mainLimit = limit;
@@ -921,15 +961,22 @@ export class Fragmenter extends Iterator {
 				}
 			}
 
-			const adjustment = this.#flowContext.handlers.afterContentLayout(result.fragment, constraintSpace, breakToken);
-			const legacyReserved = adjustment?.reservedBlockEnd ?? 0;
-			const legacyCallbacks = adjustment?.afterRenderCallbacks ?? [];
+			const adjustment = this.#flowContext.handlers.afterContentLayout({
+				fragment: result.fragment,
+				constraintSpace,
+				breakToken,
+			});
+			const legacyReserved = adjustment.reservedBlockEnd;
+			const legacyCallbacks = adjustment.callbacks;
 
 			let flowsSettled = true;
 			let pushedForward = false;
 			for (let i = 0; i < flowEntries.length; i++) {
 				const { handler, flow } = flowEntries[i];
-				let cap = Math.min(handler.getFlowCap(constraintSpace, { continuationOnly: this.#mainDone }), flowLimits[i]);
+				let cap = Math.min(
+					handler.getFlowCap({ constraintSpace, continuationOnly: this.#mainDone }),
+					flowLimits[i],
+				);
 				if (iter === iterationLimit) {
 					cap = Math.min(cap, Math.max(0, constraintSpace.availableBlockSize -
 						reservedBlockStart - reservedBlockEnd - legacyReserved - result.fragment.blockSize -
@@ -941,11 +988,11 @@ export class Fragmenter extends Iterator {
 				// item, and re-extracting would re-enqueue completed bodies from
 				// earlier pages.
 				if (!this.#mainDone) {
-					const { children, pushForward } = handler.extractFlowChildren(
-						result.fragment,
+					const { children, pushForward } = handler.extractFlowChildren({
+						fragment: result.fragment,
 						breakToken,
 						cap,
-					);
+					});
 					for (const el of pushForward) {
 						if (pushFlowAnchor(handler, el)) {
 							iterationLimit++;
@@ -959,12 +1006,12 @@ export class Fragmenter extends Iterator {
 					flow.enqueue(children);
 				}
 				const queued = flow.snapshot();
-				let flowResult = flow.layoutFragmentainer(handler.getFlowLayoutSpace(constraintSpace, cap));
+				let flowResult = flow.layoutFragmentainer(handler.getFlowLayoutSpace({ constraintSpace, cap }));
 
 				const retryAtAnchor = (candidate) => {
 					const rejected = candidate.rejectedNode ?? candidate.breakToken?.childBreakTokens
 						.find((token) => isAvoidBreakValue(token.node.breakInside))?.node;
-					if (!rejected || !pushFlowAnchor(handler, handler.getFlowAnchor(rejected))) return false;
+					if (!rejected || !pushFlowAnchor(handler, handler.getFlowAnchor({ node: rejected }))) return false;
 					flow.restore(save);
 					pushedForward = true;
 					flowsSettled = false;
@@ -973,7 +1020,7 @@ export class Fragmenter extends Iterator {
 				};
 				if (retryAtAnchor(flowResult)) continue;
 
-				let needed = handler.getFlowReservation(flowResult.fragment);
+				let needed = handler.getFlowReservation({ fragment: flowResult.fragment });
 				let fitsRemainingSpace = false;
 				const actualRemaining = Math.max(0, constraintSpace.availableBlockSize -
 					reservedBlockStart - reservedBlockEnd - legacyReserved - result.fragment.blockSize -
@@ -982,12 +1029,14 @@ export class Fragmenter extends Iterator {
 					// Main-flow minimum progress can exceed its reservation-adjusted cap.
 					// Commit only the parallel content that fits beside the actual result.
 					flow.restore(queued);
-					flowResult = flow.layoutFragmentainer(handler.getFlowLayoutSpace(constraintSpace, Math.min(cap, actualRemaining)));
+					flowResult = flow.layoutFragmentainer(
+						handler.getFlowLayoutSpace({ constraintSpace, cap: Math.min(cap, actualRemaining) }),
+					);
 					if (retryAtAnchor(flowResult)) continue;
-					needed = handler.getFlowReservation(flowResult.fragment);
+					needed = handler.getFlowReservation({ fragment: flowResult.fragment });
 					if (needed > actualRemaining && result.fragment.blockSize > 0) {
 						flow.restore(queued);
-						flowResult = flow.layoutFragmentainer(handler.getFlowLayoutSpace(constraintSpace, 0));
+						flowResult = flow.layoutFragmentainer(handler.getFlowLayoutSpace({ constraintSpace, cap: 0 }));
 						needed = 0;
 					}
 					fitsRemainingSpace = needed <= actualRemaining;
@@ -1015,9 +1064,11 @@ export class Fragmenter extends Iterator {
 						(flowTotal - flowReservations[i]));
 					const full = flow.snapshot();
 					flow.restore(queued);
-					const bounded = flow.layoutFragmentainer(handler.getFlowLayoutSpace(constraintSpace, Math.min(cap, remaining)));
+					const bounded = flow.layoutFragmentainer(
+						handler.getFlowLayoutSpace({ constraintSpace, cap: Math.min(cap, remaining) }),
+					);
 					if (retryAtAnchor(bounded)) continue;
-					const boundedReservation = handler.getFlowReservation(bounded.fragment);
+					const boundedReservation = handler.getFlowReservation({ fragment: bounded.fragment });
 					if (!bounded.rejectedNode && bounded.fragment.blockSize > 0 && boundedReservation <= remaining) {
 						flowResult = bounded;
 						needed = boundedReservation;
@@ -1051,13 +1102,15 @@ export class Fragmenter extends Iterator {
 			const fragment = flowFragments[i];
 			if (!fragment) continue;
 			const { handler } = flowEntries[i];
-			const inputBT = flowInputTokens[i];
-			flowCallbacks.push((wrapper) => handler.composeFlowFragment(wrapper, fragment, inputBT));
+			const flowBreakToken = flowInputTokens[i];
+			flowCallbacks.push(({ element }) =>
+				handler.composeFlowFragment({ element, fragment, breakToken: flowBreakToken }),
+			);
 		}
 
-		const allCallbacks = [...afterRenderCallbacks, ...postLayoutCallbacks, ...flowCallbacks];
+		const allCallbacks = [...initialCallbacks, ...postLayoutCallbacks, ...flowCallbacks];
 		if (allCallbacks.length > 0) {
-			result.fragment.afterRender = allCallbacks;
+			result.fragment.composeCallbacks = allCallbacks;
 		}
 
 		return result;
@@ -1157,7 +1210,7 @@ export class Fragmenter extends Iterator {
 		}
 
 		for (const { handler } of this.#flowContext.handlers.getFlows()) {
-			handler.prepareFragmentainer(constraintSpace, constraints);
+			handler.prepareFragmentainer({ constraintSpace, constraints });
 		}
 
 		// Sync DOM measurement container
@@ -1207,7 +1260,10 @@ export class Fragmenter extends Iterator {
 	 * @param {boolean} [forceUpdate=false] - Force re-initialization
 	 */
 	layout(forceUpdate = false) {
-		if (forceUpdate) this.#invalidateComposition();
+		if (forceUpdate) {
+			this.#invalidateComposition();
+			this.#completed = false;
+		}
 		this.#layout(forceUpdate);
 	}
 
@@ -1294,6 +1350,7 @@ export class Fragmenter extends Iterator {
 				this.#resolver = PageResolver.fromStyleSheets(styles);
 			}
 			this.#measurer = new Measurer(content, layoutStyles, this.#flowContext);
+			this.#prepared = true;
 			const contentRoot = this.#measurer.setup(this.#seedConstraintSpace());
 
 			this.#tree = this.#rootNode(contentRoot);
@@ -1427,9 +1484,19 @@ export class Fragmenter extends Iterator {
 	 */
 	releaseMeasurer() {
 		if (!this.#measurer) return;
+		const attached = this.#measurer.isActive && !(this.#measurer instanceof NullMeasurer);
+		if (attached) this.#flowContext.handlers.releaseMeasurement();
 		const result = this.#measurer.release();
 		this.#content = result.content;
 		this.#measureElement = null;
+	}
+
+	// Undo handler preparation on the reassembled source. Runs once per
+	// preparation, before handlers are replaced or destroyed.
+	#restoreSource() {
+		if (!this.#prepared) return;
+		this.#prepared = false;
+		this.#flowContext.handlers.restoreContent({ content: this.#content });
 	}
 
 	/**
@@ -1450,12 +1517,9 @@ export class Fragmenter extends Iterator {
 	destroy() {
 		this.#invalidateComposition();
 		this.#done = true;
-		if (this.#measurer) {
-			const result = this.#measurer.release();
-			this.#content = result.content;
-			this.#measurer = null;
-		}
-		this.#measureElement = null;
+		this.releaseMeasurer();
+		this.#restoreSource();
+		this.#measurer = null;
 		this.#flowContext.handlers.destroy();
 		this.#teardownStyleSheet();
 

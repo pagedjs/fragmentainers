@@ -28,7 +28,7 @@ test.describe("RepeatedTableHeader.beforeChildren", () => {
 
 			const breakToken = new BlockBreakToken(tableNode);
 			const mod = new RepeatedTableHeader();
-			const res = mod.beforeChildren(tableNode, cs, breakToken);
+			const res = mod.beforeChildren({ node: tableNode, constraintSpace: cs, breakToken: breakToken });
 
 			container.remove();
 			return {
@@ -67,7 +67,7 @@ test.describe("RepeatedTableHeader.beforeChildren", () => {
 			});
 
 			const mod = new RepeatedTableHeader();
-			const res = mod.beforeChildren(tableNode, cs, null);
+			const res = mod.beforeChildren({ node: tableNode, constraintSpace: cs, breakToken: null });
 			container.remove();
 			return { isNull: res === null };
 		});
@@ -99,7 +99,7 @@ test.describe("RepeatedTableHeader.beforeChildren", () => {
 
 			const breakToken = new BlockBreakToken(root, 0, 100, []);
 			const mod = new RepeatedTableHeader();
-			const res = mod.beforeChildren(root, cs, breakToken);
+			const res = mod.beforeChildren({ node: root, constraintSpace: cs, breakToken: breakToken });
 			container.remove();
 			return { isNull: res === null };
 		});
@@ -133,7 +133,7 @@ test.describe("RepeatedTableHeader.beforeChildren", () => {
 
 			const breakToken = new BlockBreakToken(tableNode);
 			const mod = new RepeatedTableHeader();
-			const res = mod.beforeChildren(tableNode, cs, breakToken);
+			const res = mod.beforeChildren({ node: tableNode, constraintSpace: cs, breakToken: breakToken });
 			container.remove();
 			return { isNull: res === null };
 		});
@@ -171,7 +171,7 @@ test.describe("RepeatedTableHeader.beforeChildren", () => {
 			breakToken.childBreakTokens = [theadBT];
 
 			const mod = new RepeatedTableHeader();
-			const res = mod.beforeChildren(tableNode, cs, breakToken);
+			const res = mod.beforeChildren({ node: tableNode, constraintSpace: cs, breakToken: breakToken });
 			container.remove();
 			return { isNull: res === null };
 		});
@@ -207,7 +207,7 @@ test.describe("RepeatedTableHeader.beforeChildren", () => {
 
 			const breakToken = new BlockBreakToken(tableNode);
 			const mod = new RepeatedTableHeader();
-			const res = mod.beforeChildren(tableNode, cs, breakToken);
+			const res = mod.beforeChildren({ node: tableNode, constraintSpace: cs, breakToken: breakToken });
 			container.remove();
 			return { isNull: res === null };
 		});

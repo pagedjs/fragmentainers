@@ -9,7 +9,7 @@ test.describe("LayoutHandler.afterCompose", () => {
 			const calls = [];
 			let expectedFragment;
 			class FirstHandler extends LayoutHandler {
-				afterCompose(element, fragment) {
+				afterCompose({ element, fragment }) {
 					calls.push({
 						name: "first",
 						fragmentMatches: fragment === expectedFragment,
@@ -17,7 +17,7 @@ test.describe("LayoutHandler.afterCompose", () => {
 						namedPage: element.namedPage,
 						hasFirst: element.hasAttribute("data-first"),
 						hasLast: element.hasAttribute("data-last"),
-							afterRenderVisible: element.hasAttribute("data-after-render"),
+							composeVisible: element.hasAttribute("data-compose"),
 							contentVisible: element.querySelector("span")?.textContent,
 							width: element.style.width,
 							height: element.style.height,
@@ -27,7 +27,7 @@ test.describe("LayoutHandler.afterCompose", () => {
 				}
 			}
 			class SecondHandler extends LayoutHandler {
-				afterCompose(element, fragment) {
+				afterCompose({ element, fragment }) {
 					calls.push({
 						name: "second",
 						fragmentMatches: fragment === expectedFragment,
@@ -46,12 +46,12 @@ test.describe("LayoutHandler.afterCompose", () => {
 			};
 			fragment.isFirst = true;
 			fragment.isLast = true;
-			fragment.afterRender = [
-				(element) => {
+			fragment.composeCallbacks = [
+				({ element }) => {
 					const child = document.createElement("span");
 					child.textContent = "composed";
 					element.appendChild(child);
-					element.setAttribute("data-after-render", "");
+					element.setAttribute("data-compose", "");
 				},
 			];
 
@@ -70,7 +70,7 @@ test.describe("LayoutHandler.afterCompose", () => {
 				namedPage: "chapter",
 				hasFirst: true,
 				hasLast: true,
-				afterRenderVisible: true,
+				composeVisible: true,
 				contentVisible: "composed",
 				width: "320px",
 				height: "480px",
@@ -93,7 +93,7 @@ test.describe("LayoutHandler.afterCompose", () => {
 
 			const calls = [];
 			class BlankHandler extends LayoutHandler {
-				afterCompose(element, fragment) {
+				afterCompose({ element, fragment }) {
 					calls.push({
 							isBlankFragment: fragment.isBlank,
 							hasBlankAttribute: element.hasAttribute("data-blank-page"),
@@ -141,7 +141,7 @@ test.describe("LayoutHandler.afterCompose", () => {
 
 			const calls = [];
 			class ComposeProbe extends LayoutHandler {
-				afterCompose(element, fragment) {
+				afterCompose({ element, fragment }) {
 					calls.push({
 						blank: fragment.isBlank,
 						blankAttribute: element.hasAttribute("data-blank-page"),

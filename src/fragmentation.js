@@ -15,6 +15,7 @@ export { FragmentFlow } from "./fragmentation/fragment-flow.js";
 export { FlowContext } from "./fragmentation/flow-context.js";
 export { CloneMap } from "./fragmentation/clone-map.js";
 export { locate } from "./fragmentation/locate.js";
+export { findBreakBefore } from "./fragmentation/find-break.js";
 export {
 	FRAGMENTATION_NONE,
 	FRAGMENTATION_PAGE,

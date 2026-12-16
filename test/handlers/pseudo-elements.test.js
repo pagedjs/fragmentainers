@@ -12,10 +12,10 @@ async function inspectMaterializedPseudo(
 			const handler = new PseudoElements();
 			handler.resetRules();
 			for (const rule of sourceSheet.cssRules) {
-				handler.matchRule(rule, { wrappers: [] });
+				handler.matchRule({ rule: rule, wrappers: [] });
 			}
 			const companionRules = [];
-			handler.appendRules(companionRules);
+			handler.appendRules({ rules: companionRules });
 
 			const style = document.createElement("style");
 			style.textContent = `${sourceCSS}\n${companionRules.join("\n")}`;
@@ -23,7 +23,7 @@ async function inspectMaterializedPseudo(
 			const root = document.createElement("div");
 			root.innerHTML = sourceHTML;
 			document.body.appendChild(root);
-			handler.beforeMeasurement(root);
+			handler.beforeMeasurement({ root: root });
 
 			const target = root.querySelector(".target");
 			const synthetic = target.querySelector(
@@ -65,9 +65,9 @@ test.describe("PseudoElements selector lists", () => {
 			sheet.insertRule(':is(h1, h2)::before { content: "\\bb "; color: red; }');
 			const handler = new PseudoElements();
 			handler.resetRules();
-			handler.matchRule(sheet.cssRules[0], { wrappers: [] });
+			handler.matchRule({ rule: sheet.cssRules[0], wrappers: [] });
 			const out = [];
-			handler.appendRules(out);
+			handler.appendRules({ rules: out });
 			return out;
 		});
 		const styleRule = rules.find((r) => r.includes("frag-pseudo"));
@@ -81,9 +81,9 @@ test.describe("PseudoElements selector lists", () => {
 			sheet.insertRule('h1::before, .note::before { content: "x"; color: blue; }');
 			const handler = new PseudoElements();
 			handler.resetRules();
-			handler.matchRule(sheet.cssRules[0], { wrappers: [] });
+			handler.matchRule({ rule: sheet.cssRules[0], wrappers: [] });
 			const out = [];
-			handler.appendRules(out);
+			handler.appendRules({ rules: out });
 			return out;
 		});
 		const styleRule = rules.find((r) => r.includes("frag-pseudo"));
@@ -269,10 +269,10 @@ test.describe("frag-pseudo element API", () => {
 				const handler = new PseudoElements();
 				handler.resetRules();
 				for (const rule of sourceSheet.cssRules) {
-					handler.matchRule(rule, { wrappers: [] });
+					handler.matchRule({ rule: rule, wrappers: [] });
 				}
 				const companionRules = [];
-				handler.appendRules(companionRules);
+				handler.appendRules({ rules: companionRules });
 
 				const style = document.createElement("style");
 				style.textContent = `${sourceCSS}\n${companionRules.join("\n")}`;
@@ -280,7 +280,7 @@ test.describe("frag-pseudo element API", () => {
 				const root = document.createElement("div");
 				root.innerHTML = sourceHTML;
 				document.body.appendChild(root);
-				handler.beforeMeasurement(root);
+				handler.beforeMeasurement({ root: root });
 
 				const target = root.querySelector(".target");
 				const materialized = pseudoFor(target, which);
@@ -407,7 +407,7 @@ test.describe("native pseudo preservation", () => {
 			markNativePseudo(el, "after");
 
 			const handler = new PseudoElements();
-			handler.beforeMeasurement(root);
+			handler.beforeMeasurement({ root: root });
 
 			const hasMaterializedPseudo = el.querySelector("frag-pseudo") !== null;
 			const nativeContent = getComputedStyle(el, "::after").content;

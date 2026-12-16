@@ -8,17 +8,23 @@ import { FRAGMENTATION_NONE } from "../fragmentation/constraint-space.js";
  * @returns {PageFloat} Page-float layout handler
  */
 class PageFloat extends LayoutHandler {
-	claim(node) {
-		return node.getCustomProperty("float-reference") === "page";
+	// Top-level floats placed on the fragmentainer being laid out.
+	/** @type {Set<import("../layout/layout-node-base.js").LayoutNode>} */
+	#selected = new Set();
+
+	claim({ node }) {
+		return this.#selected.has(node);
 	}
 
-	layout(rootNode, constraintSpace, breakToken, layoutChild) {
+	beforeContentLayout({ rootNode, constraintSpace, layoutChild }) {
 		let reservedBlockStart = 0;
 		let reservedBlockEnd = 0;
 		const placed = [];
+		this.#selected = new Set();
 
 		for (const child of rootNode.children) {
-			if (!this.claim(child)) continue;
+			if (child.getCustomProperty("float-reference") !== "page") continue;
+			this.#selected.add(child);
 
 			const floatSpace = new ConstraintSpace({
 				availableInlineSize: constraintSpace.availableInlineSize,
@@ -39,11 +45,12 @@ class PageFloat extends LayoutHandler {
 			}
 		}
 
+		if (placed.length === 0) return null;
+
 		return {
 			reservedBlockStart,
 			reservedBlockEnd,
-			afterRender(fragment) {
-				if (placed.length === 0) return;
+			compose({ element: fragment }) {
 				fragment.style.setProperty("position", "relative");
 				for (const { node, placement } of placed) {
 					// Page floats are unfragmented. Fragment.build() would omit the float's own box.

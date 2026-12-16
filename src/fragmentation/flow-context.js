@@ -5,12 +5,14 @@ import { CloneMap } from "./clone-map.js";
 /** @import { LayoutHandler } from "../handlers/handler.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 /** @import { Fragmenter } from "./fragmenter.js" */
+/** @import { SourceOrder } from "./source-order.js" */
 
 /**
  * Everything a layout tree needs to reach back to the flow that owns it:
- * the flow's handler instances and its clone→source map. Carried on
- * every LayoutNode (see LayoutNode.context) so algorithms and Fragment
- * composition find it without threading it through signatures.
+ * the flow's handler instances, its clone→source map and its processed
+ * stylesheets. Carried on every LayoutNode (see LayoutNode.context) so
+ * algorithms and Fragment composition find it without threading it through
+ * signatures. Handlers receive it in their constructor.
  *
  * @returns {FlowContext} Flow context
  */
@@ -25,6 +27,21 @@ export class FlowContext {
 	flow;
 	/** The pass currently being measured and laid out. */
 	layoutPass = 0;
+	/**
+	 * The flow's stylesheets after rule processing, injected sheet included.
+	 * Each rule processing assigns a new array, so compare identities to
+	 * detect a change. Null until rules are first processed.
+	 *
+	 * @type {CSSStyleSheet[]|null}
+	 */
+	styles = null;
+	/**
+	 * Document order of the source, rebuilt after handlers prepare it and at
+	 * each public reflow. Null for a flow over a pre-built layout tree.
+	 *
+	 * @type {SourceOrder|null}
+	 */
+	sourceOrder = null;
 
 	/**
 	 * @param {object} [options] - Handler classes and owning flow

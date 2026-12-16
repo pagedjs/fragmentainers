@@ -48,6 +48,9 @@ export class NullMeasurer {
 		return true;
 	}
 
+	/** A pre-built tree has no source DOM to index. */
+	indexSource() {}
+
 	release() {
 		return { content: this.#content };
 	}

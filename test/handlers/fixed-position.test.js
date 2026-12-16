@@ -14,7 +14,7 @@ test.describe("FixedPosition.matches", () => {
 			document.body.appendChild(container);
 			const root = new DOMLayoutNode(container.firstElementChild);
 			const mod = new FixedPosition();
-			const match = mod.claim(root.children[0]);
+			const match = mod.claim({ node: root.children[0] });
 			container.remove();
 			return match;
 		});
@@ -34,7 +34,7 @@ test.describe("FixedPosition.matches", () => {
 			document.body.appendChild(container);
 			const root = new DOMLayoutNode(container.firstElementChild);
 			const mod = new FixedPosition();
-			const match = mod.claim(root.children[0]);
+			const match = mod.claim({ node: root.children[0] });
 			container.remove();
 			return match;
 		});
@@ -54,7 +54,7 @@ test.describe("FixedPosition.prepareContent", () => {
 			content.append(fixed, regular);
 
 			const mod = new FixedPosition();
-			mod.prepareContent(content);
+			mod.prepareContent({ content: content });
 
 			return {
 				fixed: fixed.hasAttribute("data-frag-persistent"),
@@ -79,12 +79,12 @@ test.describe("FixedPosition.prepareContent", () => {
 			content.append(wasFixed, callerMarked);
 
 			const mod = new FixedPosition();
-			mod.prepareContent(content);
+			mod.prepareContent({ content: content });
 			const afterFirst = wasFixed.getAttribute("data-frag-persistent");
 
 			// Style changed between runs: no longer fixed.
 			wasFixed.style.position = "";
-			mod.prepareContent(content);
+			mod.prepareContent({ content: content });
 
 			return {
 				afterFirst,
@@ -128,17 +128,17 @@ test.describe("FixedPosition.layout", () => {
 			};
 
 			const mod = new FixedPosition();
-			const res = mod.layout(root, cs, null, layoutChildFn);
+			const res = mod.beforeContentLayout({ rootNode: root, constraintSpace: cs, breakToken: null, layoutChild: layoutChildFn });
 			container.remove();
 			return {
-				reservedBlockStart: res.reservedBlockStart,
-				reservedBlockEnd: res.reservedBlockEnd,
-				hasAfterRender: typeof res.afterRender === "function",
+				reservedBlockStart: res?.reservedBlockStart ?? 0,
+				reservedBlockEnd: res?.reservedBlockEnd ?? 0,
+				hasCompose: typeof res?.compose === "function",
 			};
 		});
 		expect(result.reservedBlockStart).toBe(80);
 		expect(result.reservedBlockEnd).toBe(0);
-		expect(result.hasAfterRender).toBe(true);
+		expect(result.hasCompose).toBe(true);
 	});
 
 	test("reserves block-end space for a bottom-anchored fixed element", async ({ page }) => {
@@ -169,11 +169,11 @@ test.describe("FixedPosition.layout", () => {
 			};
 
 			const mod = new FixedPosition();
-			const res = mod.layout(root, cs, null, layoutChildFn);
+			const res = mod.beforeContentLayout({ rootNode: root, constraintSpace: cs, breakToken: null, layoutChild: layoutChildFn });
 			container.remove();
 			return {
-				reservedBlockStart: res.reservedBlockStart,
-				reservedBlockEnd: res.reservedBlockEnd,
+				reservedBlockStart: res?.reservedBlockStart ?? 0,
+				reservedBlockEnd: res?.reservedBlockEnd ?? 0,
 			};
 		});
 		expect(result.reservedBlockStart).toBe(0);
@@ -209,11 +209,11 @@ test.describe("FixedPosition.layout", () => {
 			};
 
 			const mod = new FixedPosition();
-			const res = mod.layout(root, cs, null, layoutChildFn);
+			const res = mod.beforeContentLayout({ rootNode: root, constraintSpace: cs, breakToken: null, layoutChild: layoutChildFn });
 			container.remove();
 			return {
-				reservedBlockStart: res.reservedBlockStart,
-				reservedBlockEnd: res.reservedBlockEnd,
+				reservedBlockStart: res?.reservedBlockStart ?? 0,
+				reservedBlockEnd: res?.reservedBlockEnd ?? 0,
 			};
 		});
 		expect(result.reservedBlockStart).toBe(80);
@@ -248,17 +248,17 @@ test.describe("FixedPosition.layout", () => {
 			};
 
 			const mod = new FixedPosition();
-			const res = mod.layout(root, cs, null, layoutChildFn);
+			const res = mod.beforeContentLayout({ rootNode: root, constraintSpace: cs, breakToken: null, layoutChild: layoutChildFn });
 			container.remove();
 			return {
-				reservedBlockStart: res.reservedBlockStart,
-				reservedBlockEnd: res.reservedBlockEnd,
-				hasAfterRender: typeof res.afterRender === "function",
+				reservedBlockStart: res?.reservedBlockStart ?? 0,
+				reservedBlockEnd: res?.reservedBlockEnd ?? 0,
+				hasCompose: typeof res?.compose === "function",
 			};
 		});
 		expect(result.reservedBlockStart).toBe(0);
 		expect(result.reservedBlockEnd).toBe(0);
-		expect(result.hasAfterRender).toBe(true);
+		expect(result.hasCompose).toBe(true);
 	});
 
 	test("returns zero reservations in column fragmentation", async ({ page }) => {
@@ -289,17 +289,17 @@ test.describe("FixedPosition.layout", () => {
 			};
 
 			const mod = new FixedPosition();
-			const res = mod.layout(root, cs, null, layoutChildFn);
+			const res = mod.beforeContentLayout({ rootNode: root, constraintSpace: cs, breakToken: null, layoutChild: layoutChildFn });
 			container.remove();
 			return {
-				reservedBlockStart: res.reservedBlockStart,
-				reservedBlockEnd: res.reservedBlockEnd,
-				afterRenderIsNull: res.afterRender === null,
+				reservedBlockStart: res?.reservedBlockStart ?? 0,
+				reservedBlockEnd: res?.reservedBlockEnd ?? 0,
+				composeIsAbsent: res?.compose == null,
 			};
 		});
 		expect(result.reservedBlockStart).toBe(0);
 		expect(result.reservedBlockEnd).toBe(0);
-		expect(result.afterRenderIsNull).toBe(true);
+		expect(result.composeIsAbsent).toBe(true);
 	});
 
 	test("returns zero reservations when no fixed elements present", async ({ page }) => {
@@ -330,17 +330,17 @@ test.describe("FixedPosition.layout", () => {
 			};
 
 			const mod = new FixedPosition();
-			const res = mod.layout(root, cs, null, layoutChildFn);
+			const res = mod.beforeContentLayout({ rootNode: root, constraintSpace: cs, breakToken: null, layoutChild: layoutChildFn });
 			container.remove();
 			return {
-				reservedBlockStart: res.reservedBlockStart,
-				reservedBlockEnd: res.reservedBlockEnd,
-				afterRenderIsNull: res.afterRender === null,
+				reservedBlockStart: res?.reservedBlockStart ?? 0,
+				reservedBlockEnd: res?.reservedBlockEnd ?? 0,
+				composeIsAbsent: res?.compose == null,
 			};
 		});
 		expect(result.reservedBlockStart).toBe(0);
 		expect(result.reservedBlockEnd).toBe(0);
-		expect(result.afterRenderIsNull).toBe(true);
+		expect(result.composeIsAbsent).toBe(true);
 	});
 
 	test("finds fixed elements nested inside non-fixed containers", async ({ page }) => {
@@ -373,9 +373,9 @@ test.describe("FixedPosition.layout", () => {
 			};
 
 			const mod = new FixedPosition();
-			const res = mod.layout(root, cs, null, layoutChildFn);
+			const res = mod.beforeContentLayout({ rootNode: root, constraintSpace: cs, breakToken: null, layoutChild: layoutChildFn });
 			container.remove();
-			return { reservedBlockStart: res.reservedBlockStart };
+			return { reservedBlockStart: res?.reservedBlockStart ?? 0 };
 		});
 		expect(result.reservedBlockStart).toBe(50);
 	});
@@ -446,6 +446,90 @@ test.describe("fixed position integration with createFragments", () => {
 });
 
 test.describe("position: fixed in paged media (browser)", () => {
+	test("repeats a nested fixed subtree once before, during and after its segment", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync(`
+				section + section { break-before: page; }
+				.pin { position: fixed; }
+			`);
+			const template = document.createElement("template");
+			template.innerHTML = `
+				<section>one</section>
+				<section>
+					<div><aside class="pin" style="right: 12px !important; bottom: 0">
+						<span style="position: fixed">child</span>
+					</aside></div>
+					<p>two</p>
+				</section>
+				<section>three</section>
+			`;
+			const source = template.content.querySelector(".pin");
+			const flow = new Fragmenter(template.content, {
+				width: 300, height: 200, type: "page", styles: [sheet],
+			});
+			try {
+				const pages = [...flow.flow()];
+				const { cloneMap } = flow.fragments[0].node.context;
+				return pages.map((page) => {
+					const pin = page.querySelector(".pin");
+					return {
+						pins: page.querySelectorAll(".pin").length,
+						children: page.querySelectorAll("span").length,
+						parent: pin?.parentElement === page,
+						position: pin?.style.position,
+						right: pin?.style.right,
+						priority: pin?.style.getPropertyPriority("right"),
+						left: pin?.style.left,
+						bottom: pin?.style.bottom,
+						mapped: cloneMap.get(pin) === source && cloneMap.get(pin.firstElementChild) === source.firstElementChild,
+					};
+				});
+			} finally {
+				flow.destroy();
+			}
+		});
+		expect(result).toEqual(Array(3).fill({
+			pins: 1, children: 1, parent: true, position: "absolute",
+			right: "12px", priority: "important", left: "", bottom: "0px", mapped: true,
+		}));
+	});
+
+	test("does not repeat overridden fixed declarations in other segments", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync(`
+				section + section { break-before: page; }
+				.pin { position: fixed; }
+				.pin { position: static; }
+				.static { position: static !important; }
+				@media (max-width: 1px) { .inactive { position: fixed; } }
+			`);
+			const template = document.createElement("template");
+			template.innerHTML = `
+				<section>one</section>
+				<section>
+					<div class="pin">A</div>
+					<div class="static" style="position: fixed">B</div>
+					<div class="inactive">C</div>
+					<div style="position: fixed; left: 5px">D</div>
+				</section>
+				<section>three</section>
+			`;
+			const flow = new Fragmenter(template.content, {
+				width: 300, height: 200, type: "page", styles: [sheet],
+			});
+			try {
+				return [...flow].map((page) => page.textContent.replace(/\s/g, ""));
+			} finally {
+				flow.destroy();
+			}
+		});
+		expect(result).toEqual(["oneD", "ABCD", "threeD"]);
+	});
+
 	test("fixed header reduces available page space", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");

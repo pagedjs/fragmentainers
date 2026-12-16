@@ -7,16 +7,15 @@ test.describe("Fragmenter layout passes", () => {
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
 
 			class PassProbe extends LayoutHandler {
-				init(options, context) {
-					this.context = context;
+				init() {
 					this.laidOut = 0;
 					this.afterPass = 0;
 					this.composed = 0;
 				}
 
-				matchRule(rule) {
+				matchRule({ rule }) {
 					if (rule.style.getPropertyValue("--test-layout-pass")) {
-						this.context.flow.registerLayoutPass(2);
+						this.context.registerLayoutPass(2);
 					}
 				}
 
@@ -53,7 +52,6 @@ test.describe("Fragmenter layout passes", () => {
 			Fragmenter.handlers = [...originalHandlers, PassProbe];
 			let ordinary;
 			let registered;
-			let direct;
 			try {
 				ordinary = new Fragmenter(content(), {
 					width: 300,
@@ -77,15 +75,6 @@ test.describe("Fragmenter layout passes", () => {
 				};
 				const remaining = [registered.next(), registered.next(), registered.next()];
 
-				direct = new Fragmenter(content(), {
-					width: 300,
-					height: 100,
-					styles: [ordinarySheet],
-				});
-				direct.registerLayoutPass(1);
-				const directFirst = direct.next();
-				const directProbe = direct.handlers.get(PassProbe);
-
 				return {
 					ordinary: {
 						index: ordinaryFirst.value.fragmentIndex,
@@ -103,17 +92,10 @@ test.describe("Fragmenter layout passes", () => {
 							done: entry.done,
 						})),
 					},
-					direct: {
-						firstIndex: directFirst.value.fragmentIndex,
-						laidOut: directProbe.laidOut,
-						afterPass: directProbe.afterPass,
-						composed: directProbe.composed,
-					},
 				};
 			} finally {
 				ordinary?.destroy();
 				registered?.destroy();
-				direct?.destroy();
 				Fragmenter.handlers = originalHandlers;
 			}
 		});
@@ -135,12 +117,6 @@ test.describe("Fragmenter layout passes", () => {
 				{ index: null, done: true },
 			],
 		});
-		expect(result.direct).toEqual({
-			firstIndex: 0,
-			laidOut: 3,
-			afterPass: 1,
-			composed: 1,
-		});
 	});
 
 	test("revalidates only an invalidated fragment when its boundary is unchanged", async ({
@@ -155,19 +131,16 @@ test.describe("Fragmenter layout passes", () => {
 			let identity;
 			let layoutCount = 0;
 			class EqualBoundary extends LayoutHandler {
-				init(options, context) {
-					this.context = context;
-				}
 
-				matchRule(rule) {
+				matchRule({ rule }) {
 					if (rule.style.getPropertyValue("--test-layout-pass")) {
-						this.context.flow.registerLayoutPass(2);
+						this.context.registerLayoutPass(2);
 					}
 				}
 
-				afterMeasurementSetup(root, context) {
+				afterMeasurement({ root, pass, segment }) {
 					this.target = root.querySelector("#target");
-					hooks.push({ hook: "measure", ...context });
+					hooks.push({ hook: "measure", pass, segment });
 				}
 
 				beforeLayoutPass(context) {
@@ -278,17 +251,14 @@ test.describe("Fragmenter layout passes", () => {
 			let initialFragments;
 			let identity;
 			class MovingBoundary extends LayoutHandler {
-				init(options, context) {
-					this.context = context;
-				}
 
-				matchRule(rule) {
+				matchRule({ rule }) {
 					if (rule.style.getPropertyValue("--test-layout-pass")) {
-						this.context.flow.registerLayoutPass(2);
+						this.context.registerLayoutPass(2);
 					}
 				}
 
-				afterMeasurementSetup(root) {
+				afterMeasurement({ root }) {
 					this.target = root.querySelector("#target");
 				}
 
@@ -377,19 +347,16 @@ test.describe("Fragmenter layout passes", () => {
 			const hooks = [];
 			let requestedRebuild = false;
 			class RebuildPass extends LayoutHandler {
-				init(options, context) {
-					this.context = context;
-				}
 
-				matchRule(rule) {
+				matchRule({ rule }) {
 					if (rule.style.getPropertyValue("--test-layout-pass")) {
-						this.context.flow.registerLayoutPass(2);
+						this.context.registerLayoutPass(2);
 					}
 				}
 
-				afterMeasurementSetup(root, context) {
+				afterMeasurement({ root, pass, segment }) {
 					this.root = root;
-					hooks.push({ hook: "measure", ...context });
+					hooks.push({ hook: "measure", pass, segment });
 				}
 
 				beforeLayoutPass(context) {
@@ -469,7 +436,8 @@ test.describe("Fragmenter layout passes", () => {
 			{ hook: "after", pass: 1, fromIndex: 0 },
 		]);
 		expect(result.settledSignature).toEqual(result.freshSignature);
-		expect(result.styleCount).toBe(2);
+		// Rule processing leaves the caller's array alone across the rebuild.
+		expect(result.styleCount).toBe(1);
 	});
 
 	test("accepts the last layout when a registered handler accepts its pass limit", async ({
@@ -482,17 +450,14 @@ test.describe("Fragmenter layout passes", () => {
 			const passes = [];
 			const limits = [];
 			class AcceptedPass extends LayoutHandler {
-				init(options, context) {
-					this.context = context;
-				}
 
-				matchRule(rule) {
+				matchRule({ rule }) {
 					if (rule.style.getPropertyValue("--test-layout-pass")) {
-						this.context.flow.registerLayoutPass(1);
+						this.context.registerLayoutPass(1);
 					}
 				}
 
-				afterMeasurementSetup(root) {
+				afterMeasurement({ root }) {
 					this.target = root.querySelector("#target");
 				}
 
@@ -557,17 +522,14 @@ test.describe("Fragmenter layout passes", () => {
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
 
 			class RejectedPass extends LayoutHandler {
-				init(options, context) {
-					this.context = context;
-				}
 
-				matchRule(rule) {
+				matchRule({ rule }) {
 					if (rule.style.getPropertyValue("--test-layout-pass")) {
-						this.context.flow.registerLayoutPass(1);
+						this.context.registerLayoutPass(1);
 					}
 				}
 
-				afterMeasurementSetup(root) {
+				afterMeasurement({ root }) {
 					this.target = root.querySelector("#changing-target");
 				}
 
@@ -624,17 +586,14 @@ test.describe("Fragmenter layout passes", () => {
 
 			const hooks = [];
 			class ReflowPass extends LayoutHandler {
-				init(options, context) {
-					this.context = context;
-				}
 
-				matchRule(rule) {
+				matchRule({ rule }) {
 					if (rule.style.getPropertyValue("--test-layout-pass")) {
-						this.context.flow.registerLayoutPass(2);
+						this.context.registerLayoutPass(2);
 					}
 				}
 
-				afterMeasurementSetup(root) {
+				afterMeasurement({ root }) {
 					this.target = root.querySelector("#target");
 				}
 

@@ -278,7 +278,8 @@ test.describe("Fragmenter.reflow()", () => {
 				#flow;
 				#host;
 
-				init(_options, context) {
+				init() {
+					const context = this.context;
 					this.#flow = new FragmentFlow(context);
 					this.#host = document.createElement("div");
 					this.#host.style.cssText = "position:absolute;left:-9999px;width:300px";
@@ -302,7 +303,7 @@ test.describe("Fragmenter.reflow()", () => {
 					return 50;
 				}
 
-				composeFlowFragment(wrapper, fragment, inputBreakToken) {
+				composeFlowFragment({ element: wrapper, fragment, breakToken: inputBreakToken }) {
 					const area = document.createElement("div");
 					area.setAttribute("data-seeded-flow", "");
 					area.appendChild(fragment.build(inputBreakToken));
@@ -378,7 +379,8 @@ test.describe("Fragmenter.reflow()", () => {
 			class PushForward extends LayoutHandler {
 				#flow;
 
-				init(_options, context) {
+				init() {
+					const context = this.context;
 					this.#flow = new FragmentFlow(context);
 				}
 
@@ -390,7 +392,7 @@ test.describe("Fragmenter.reflow()", () => {
 					return 0;
 				}
 
-				extractFlowChildren(fragment) {
+				extractFlowChildren({ fragment: fragment }) {
 					const pushForward = [];
 					const visit = (current) => {
 						if (

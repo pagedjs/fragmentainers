@@ -1,5 +1,5 @@
 export { LayoutHandler } from "./handlers/handler.js";
-export { HandlerRegistry, resolveHandlerClasses } from "./handlers/registry.js";
+export { HandlerRegistry } from "./handlers/registry.js";
 export { defaultHandlers } from "./handlers/catalog.js";
 export { RepeatedTableHeader } from "./handlers/repeated-header.js";
 export { FixedPosition } from "./handlers/fixed-position.js";

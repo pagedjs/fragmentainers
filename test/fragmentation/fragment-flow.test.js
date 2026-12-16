@@ -304,7 +304,8 @@ test.describe("FragmentFlow", () => {
 				#flow;
 				#host;
 
-				init(options, context) {
+				init() {
+					const context = this.context;
 					this.#flow = new FragmentFlow(context);
 					this.#host = document.createElement("div");
 					this.#host.style.cssText = "position:absolute;left:-9999px;width:400px;font:16px/20px monospace";
@@ -324,7 +325,7 @@ test.describe("FragmentFlow", () => {
 					return 200;
 				}
 
-				composeFlowFragment(wrapper, fragment, inputBreakToken) {
+				composeFlowFragment({ element: wrapper, fragment, breakToken: inputBreakToken }) {
 					const area = document.createElement("aside");
 					area.dataset.scoredFlow = "";
 					area.appendChild(fragment.build(inputBreakToken));

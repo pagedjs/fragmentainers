@@ -261,18 +261,18 @@ test.describe("StyleResolver — pre-stamping", () => {
 			const resolver = new StyleResolver();
 			const sheet = new CSSStyleSheet();
 			sheet.replaceSync("h2 + p { color: red; }");
-			for (const rule of sheet.cssRules) resolver.matchRule(rule, { wrappers: [] });
+			for (const rule of sheet.cssRules) resolver.matchRule({ rule: rule, wrappers: [] });
 
 			const source = document.createDocumentFragment();
 			const heading = document.createElement("h2");
 			const following = document.createElement("p");
 			source.append(heading, following);
-			resolver.prepareContent(source);
+			resolver.prepareContent({ content: source });
 
 			const activeSegment = document.createElement("div");
 			activeSegment.appendChild(following);
 			document.body.appendChild(activeSegment);
-			resolver.afterMeasurementSetup(activeSegment);
+			resolver.afterMeasurement({ root: activeSegment });
 			const ref = following.getAttribute("data-ref");
 			const cssText = resolver.getAdoptedSheets()[0].cssRules[0].cssText;
 			activeSegment.remove();
@@ -290,23 +290,23 @@ test.describe("StyleResolver — pre-stamping", () => {
 			const resolver = new StyleResolver();
 			const sheet = new CSSStyleSheet();
 			sheet.replaceSync("h2 ~ p { color: red; }");
-			for (const rule of sheet.cssRules) resolver.matchRule(rule, { wrappers: [] });
+			for (const rule of sheet.cssRules) resolver.matchRule({ rule: rule, wrappers: [] });
 
 			const source = document.createDocumentFragment();
 			const heading = document.createElement("h2");
 			const first = document.createElement("p");
 			const second = document.createElement("p");
 			source.append(heading, first, second);
-			resolver.prepareContent(source);
+			resolver.prepareContent({ content: source });
 
 			const activeSegment = document.createElement("div");
 			document.body.appendChild(activeSegment);
 			activeSegment.appendChild(first);
-			resolver.afterMeasurementSetup(activeSegment);
+			resolver.afterMeasurement({ root: activeSegment });
 			const firstRef = first.getAttribute("data-ref");
 			first.remove();
 			activeSegment.appendChild(second);
-			resolver.afterMeasurementSetup(activeSegment);
+			resolver.afterMeasurement({ root: activeSegment });
 			const secondRef = second.getAttribute("data-ref");
 			const cssText = resolver.getAdoptedSheets()[0].cssRules[0].cssText;
 			activeSegment.remove();
@@ -318,18 +318,18 @@ test.describe("StyleResolver — pre-stamping", () => {
 		expect(result.cssText).not.toContain('data-ref="1"');
 	});
 
-	test("stamps data-ref on source elements during afterMeasurementSetup", async ({ page }) => {
+	test("stamps data-ref on source elements during afterMeasurement", async ({ page }) => {
 		const stamps = await page.evaluate(async () => {
 			const { StyleResolver } = await import("/src/handlers/style-resolver.js");
 			const r = new StyleResolver();
 			const sheet = new CSSStyleSheet();
 			sheet.replaceSync("p:first-child { color: red; }");
-			for (const rule of sheet.cssRules) r.matchRule(rule, { wrappers: [] });
+			for (const rule of sheet.cssRules) r.matchRule({ rule: rule, wrappers: [] });
 
 			const root = document.createElement("div");
 			root.innerHTML = "<p>a</p><p>b</p><p>c</p>";
 			document.body.appendChild(root);
-			r.afterMeasurementSetup(root);
+			r.afterMeasurement({ root: root });
 			const out = [...root.querySelectorAll("[data-ref]")].map((el) => el.textContent);
 			document.body.removeChild(root);
 			return out;
@@ -343,12 +343,12 @@ test.describe("StyleResolver — pre-stamping", () => {
 			const r = new StyleResolver();
 			const sheet = new CSSStyleSheet();
 			sheet.replaceSync("p:first-child { color: red; }");
-			for (const rule of sheet.cssRules) r.matchRule(rule, { wrappers: [] });
+			for (const rule of sheet.cssRules) r.matchRule({ rule: rule, wrappers: [] });
 
 			const root = document.createElement("div");
 			root.innerHTML = "<p>a</p><p>b</p>";
 			document.body.appendChild(root);
-			r.afterMeasurementSetup(root);
+			r.afterMeasurement({ root: root });
 			const clone = root.cloneNode(true);
 			document.body.removeChild(root);
 			return clone.querySelector("p").getAttribute("data-ref");
@@ -367,12 +367,12 @@ test.describe("StyleResolver — pre-stamping", () => {
 
 			const first = new CSSStyleSheet();
 			first.replaceSync("p:first-child { color: red; }");
-			for (const rule of first.cssRules) r.matchRule(rule, { wrappers: [] });
-			r.afterMeasurementSetup(root);
+			for (const rule of first.cssRules) r.matchRule({ rule: rule, wrappers: [] });
+			r.afterMeasurement({ root: root });
 			const before = root.querySelector("p").hasAttribute("data-ref");
 
 			r.resetRules();
-			r.afterMeasurementSetup(root);
+			r.afterMeasurement({ root: root });
 			const after = root.querySelector("p").hasAttribute("data-ref");
 
 			document.body.removeChild(root);
@@ -390,12 +390,12 @@ test.describe("StyleResolver — emitted sheet", () => {
 			const r = new StyleResolver();
 			const sheet = new CSSStyleSheet();
 			sheet.replaceSync("p:first-child { color: red; }");
-			for (const rule of sheet.cssRules) r.matchRule(rule, { wrappers: [] });
+			for (const rule of sheet.cssRules) r.matchRule({ rule: rule, wrappers: [] });
 
 			const root = document.createElement("div");
 			root.innerHTML = "<p>x</p>";
 			document.body.appendChild(root);
-			r.afterMeasurementSetup(root);
+			r.afterMeasurement({ root: root });
 			const out = r.getAdoptedSheets()[0].cssRules[0].cssText;
 			document.body.removeChild(root);
 			return out;
@@ -411,12 +411,12 @@ test.describe("StyleResolver — emitted sheet", () => {
 			const r = new StyleResolver();
 			const sheet = new CSSStyleSheet();
 			sheet.replaceSync("li:nth-child(odd) { color: red; }");
-			for (const rule of sheet.cssRules) r.matchRule(rule, { wrappers: [] });
+			for (const rule of sheet.cssRules) r.matchRule({ rule: rule, wrappers: [] });
 
 			const root = document.createElement("div");
 			root.innerHTML = "<ul><li>1</li><li>2</li><li>3</li><li>4</li></ul>";
 			document.body.appendChild(root);
-			r.afterMeasurementSetup(root);
+			r.afterMeasurement({ root: root });
 			const refs = [...root.querySelectorAll("li")].map((li) => li.getAttribute("data-ref"));
 			const innerRule = r.getAdoptedSheets()[0].cssRules[0].cssText;
 			document.body.removeChild(root);
@@ -438,13 +438,13 @@ test.describe("StyleResolver — emitted sheet", () => {
 			const sheet = new CSSStyleSheet();
 			sheet.replaceSync("@media print { p:first-child { color: red; } }");
 			walkRules(sheet.cssRules, (rule, wrappers) => {
-				r.matchRule(rule, { wrappers });
+				r.matchRule({ rule, wrappers });
 			});
 
 			const root = document.createElement("div");
 			root.innerHTML = "<p>x</p>";
 			document.body.appendChild(root);
-			r.afterMeasurementSetup(root);
+			r.afterMeasurement({ root: root });
 			const out = r.getAdoptedSheets()[0].cssRules[0].cssText;
 			document.body.removeChild(root);
 			return out;
@@ -524,13 +524,13 @@ test.describe("StyleResolver selector rewrite", () => {
 			const resolver = new StyleResolver();
 			const sheet = new CSSStyleSheet();
 			sheet.replaceSync("section h2 + p.note > em { color: red; }");
-			for (const rule of sheet.cssRules) resolver.matchRule(rule, { wrappers: [] });
+			for (const rule of sheet.cssRules) resolver.matchRule({ rule: rule, wrappers: [] });
 
 			const root = document.createElement("div");
 			root.innerHTML = "<section><h2>Title</h2><p class=\"note\"><em>x</em></p></section>";
 			document.body.appendChild(root);
-			resolver.prepareContent(root);
-			resolver.afterMeasurementSetup(root);
+			resolver.prepareContent({ content: root });
+			resolver.afterMeasurement({ root: root });
 			const text = resolver.getAdoptedSheets()[0].cssRules[0].cssText;
 			root.remove();
 			return text;
@@ -546,7 +546,7 @@ test.describe("StyleResolver selector rewrite", () => {
 			const r = new StyleResolver();
 			const sheet = new CSSStyleSheet();
 			sheet.replaceSync("body tr.foo:nth-child(odd) { color: red; }");
-			for (const rule of sheet.cssRules) r.matchRule(rule, { wrappers: [] });
+			for (const rule of sheet.cssRules) r.matchRule({ rule: rule, wrappers: [] });
 			const root = document.createElement("div");
 			root.innerHTML = `<table><tbody>
 				<tr class="foo"><td>a</td></tr>
@@ -554,7 +554,7 @@ test.describe("StyleResolver selector rewrite", () => {
 				<tr class="foo"><td>c</td></tr>
 			</tbody></table>`;
 			document.body.appendChild(root);
-			r.afterMeasurementSetup(root);
+			r.afterMeasurement({ root: root });
 			const [out] = r.getAdoptedSheets();
 			const text = out ? [...out.cssRules].map((rr) => rr.cssText).join("\n") : "";
 			document.body.removeChild(root);
@@ -580,12 +580,12 @@ test.describe("end-to-end cascade", () => {
 				document.adoptedStyleSheets.push(authorSheet);
 
 				const r = new StyleResolver();
-				for (const rule of authorSheet.cssRules) r.matchRule(rule, { wrappers: [] });
+				for (const rule of authorSheet.cssRules) r.matchRule({ rule: rule, wrappers: [] });
 
 				const source = document.createElement("div");
 				source.innerHTML = html;
 				document.body.appendChild(source);
-				r.afterMeasurementSetup(source);
+				r.afterMeasurement({ root: source });
 
 				const wrapper = document.createElement("fragment-container");
 				const cloned = source.cloneNode(true);

@@ -49,7 +49,7 @@ export class BodyRewriter extends LayoutHandler {
 	#enabled = false;
 	#matches = [];
 
-	init({ isPageBased = false } = {}) {
+	init({ options: { isPageBased = false } = {} }) {
 		this.#enabled = isPageBased;
 	}
 
@@ -57,7 +57,7 @@ export class BodyRewriter extends LayoutHandler {
 		this.#matches = [];
 	}
 
-	matchRule(rule, context) {
+	matchRule({ rule, wrappers }) {
 		if (!this.#enabled) return;
 		const matchesBody = safeMatches(document.body, rule.selectorText);
 		const matchesHtml = safeMatches(document.documentElement, rule.selectorText);
@@ -66,12 +66,12 @@ export class BodyRewriter extends LayoutHandler {
 				rule,
 				matchesBody,
 				matchesHtml,
-				wrappers: [...context.wrappers],
+				wrappers: [...wrappers],
 			});
 		}
 	}
 
-	appendRules(rules) {
+	appendRules({ rules }) {
 		if (!this.#enabled) return;
 		for (const { rule, matchesBody, matchesHtml, wrappers } of this.#matches) {
 			if (matchesBody) {

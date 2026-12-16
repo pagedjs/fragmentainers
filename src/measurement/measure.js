@@ -1,10 +1,11 @@
 import { DOMLayoutNode } from "../layout/layout-node.js";
 import { isForcedBreakValue } from "../fragmentation/tokens.js";
-import { splitSelectorList } from "../styles/selector-utils.js";
+import { compareSpecificity, selectorSpecificity, splitSelectorList } from "../styles/selector-utils.js";
 import { walkSheets, wrappersActive } from "../styles/walk-rules.js";
 import { isPersistent } from "../markers.js";
 import { uaDisplay } from "../styles/ua-defaults.js";
 import { FlowContext } from "../fragmentation/flow-context.js";
+import { SourceOrder } from "../fragmentation/source-order.js";
 import "../components/content-measure.js";
 
 export {
@@ -12,61 +13,6 @@ export {
 	measureElementInlineSize,
 	measureCellIntrinsicBlockSize,
 } from "./block-size.js";
-
-function compareSpecificity(a, b) {
-	if (a[0] !== b[0]) return a[0] - b[0];
-	if (a[1] !== b[1]) return a[1] - b[1];
-	return a[2] - b[2];
-}
-
-/**
- * Approximate CSS Selectors L4 §17 specificity as [a,b,c] for one complex
- * selector (no top-level comma). a = #id, b = .class/[attr]/:pseudo-class,
- * c = type/::pseudo-element. :where() contributes 0; :is()/:not()/:has()
- * contribute their most-specific argument. Used to order measure-time cascade
- * matches for detached elements where getComputedStyle is unavailable.
- */
-function selectorSpecificity(selector) {
-	const spec = [0, 0, 0];
-	let s = selector;
-	const fnRe = /:(is|where|not|has)\(/i;
-	let m;
-	while ((m = fnRe.exec(s)) !== null) {
-		const name = m[1].toLowerCase();
-		const open = m.index + m[0].length - 1;
-		let depth = 1;
-		let j = open + 1;
-		for (; j < s.length && depth > 0; j++) {
-			if (s[j] === "(") depth++;
-			else if (s[j] === ")") depth--;
-		}
-		const inner = s.slice(open + 1, j - 1);
-		if (name !== "where") {
-			let best = [0, 0, 0];
-			for (const arg of splitSelectorList(inner)) {
-				const a = selectorSpecificity(arg);
-				if (compareSpecificity(a, best) > 0) best = a;
-			}
-			spec[0] += best[0];
-			spec[1] += best[1];
-			spec[2] += best[2];
-		}
-		s = `${s.slice(0, m.index)} ${s.slice(j)}`;
-	}
-	s = s.replace(/\s*[>+~]\s*/g, " ");
-	spec[0] += (s.match(/#[\w-]+/g) || []).length;
-	s = s.replace(/#[\w-]+/g, " ");
-	spec[1] += (s.match(/\.[\w-]+/g) || []).length;
-	s = s.replace(/\.[\w-]+/g, " ");
-	spec[1] += (s.match(/\[[^\]]*\]/g) || []).length;
-	s = s.replace(/\[[^\]]*\]/g, " ");
-	spec[2] += (s.match(/::[\w-]+/g) || []).length;
-	s = s.replace(/::[\w-]+/g, " ");
-	spec[1] += (s.match(/:[\w-]+(?:\([^)]*\))?/g) || []).length;
-	s = s.replace(/:[\w-]+(?:\([^)]*\))?/g, " ");
-	spec[2] += (s.match(/[a-zA-Z][\w-]*/g) || []).length;
-	return spec;
-}
 
 // Ascending cascade order: higher specificity / later source wins (sorts last).
 function cascadeLess(x, y) {
@@ -306,8 +252,9 @@ export class Measurer {
 		// Walk CSS rules, then let handlers prepare the full source content.
 		// The PseudoElements handler contributes ::before/::after companion,
 		// relocation, and suppression rules via matchRule/appendRules.
-		this.#handlers.processRules(this.#styles);
-		this.#handlers.prepareContent(this.#content);
+		this.#styles = this.#handlers.processRules(this.#styles);
+		this.#handlers.prepareContent({ content: this.#content });
+		this.indexSource();
 
 		const elements = Array.from(this.#content.children);
 		this.#allElements = elements;
@@ -345,16 +292,14 @@ export class Measurer {
 		// handlers with auxiliary measurers receive at the same time, then
 		// the handlers' DOM mutations.
 		if (constraintSpace) this.#applyConstraintSpace(measurer, constraintSpace);
-		this.#handlers.beforeMeasurement(measurer.contentRoot);
+		const input = { root: measurer.contentRoot, segment: 0, pass: this.#context.layoutPass };
+		this.#handlers.beforeMeasurement(input);
 		void measurer.offsetHeight;
 
 		this.#measureElement = measurer;
 		this.#contentStyles = measurer.getContentStyles();
 
-		this.#handlers.afterMeasurementSetup(measurer.contentRoot, {
-			pass: this.#context.layoutPass,
-			segment: 0,
-		});
+		this.#handlers.afterMeasurement(input);
 
 		return measurer.contentRoot;
 	}
@@ -486,7 +431,8 @@ export class Measurer {
 		}
 		this.#currentSegment = segIndex;
 
-		this.#handlers.beforeMeasurement(slot);
+		const input = { root: slot, segment: segIndex, pass: this.#context.layoutPass };
+		this.#handlers.beforeMeasurement(input);
 		// The next segment's boundary node is exposed to layout as a
 		// disconnected lookahead. Margin collapsing can cache its child tree
 		// before handlers materialize pseudos when the segment becomes active.
@@ -500,10 +446,7 @@ export class Measurer {
 		// the composite) are deferred to composition so no geometry read in
 		// the segment's layout forces a second one.
 		void this.#measureElement.offsetHeight;
-		this.#handlers.afterMeasurementSetup(slot, {
-			pass: this.#context.layoutPass,
-			segment: this.#currentSegment,
-		});
+		this.#handlers.afterMeasurement(input);
 	}
 
 	/**
@@ -658,7 +601,28 @@ export class Measurer {
 
 	#applyConstraintSpace(measurer, constraintSpace) {
 		measurer.applyConstraintSpace(constraintSpace);
-		this.#handlers.applyConstraintSpace(constraintSpace);
+		this.#handlers.applyConstraintSpace({ constraintSpace });
+	}
+
+	/**
+	 * Top-level source nodes in document order, wherever measurement holds
+	 * them: the released fragment, the canonical segment order, or the slot.
+	 *
+	 * @returns {Node[]}
+	 */
+	get sourceNodes() {
+		if (!this.#measureElement) return [...this.#content.childNodes];
+		if (this.#segments) return [...this.#nodes];
+		return [...this.#measureElement.contentRoot.childNodes];
+	}
+
+	/**
+	 * Index the source in document order as `context.sourceOrder`.
+	 *
+	 * @returns {void}
+	 */
+	indexSource() {
+		this.#context.sourceOrder = new SourceOrder(this.sourceNodes);
 	}
 
 	/** The current measurement container's content root (slot element). */

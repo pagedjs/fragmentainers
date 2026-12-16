@@ -61,7 +61,7 @@ class EmulatePrintPixelRatio extends LayoutHandler {
 	#normSheet = null;
 	#enabled = false;
 
-	init({ emulatePrintPixelRatio = true, isPageBased = false } = {}) {
+	init({ options: { emulatePrintPixelRatio = true, isPageBased = false } = {} }) {
 		// Only relevant for print-style (page-based) flows. On-screen
 		// column/region fragmentation uses native browser rendering.
 		// Only Blink-based browsers need line-height normalization.
@@ -79,7 +79,7 @@ class EmulatePrintPixelRatio extends LayoutHandler {
 		this.#normSheet = null;
 	}
 
-	matchRule(rule, context) {
+	matchRule({ rule, wrappers }) {
 		if (!this.#enabled) return;
 
 		const s = rule.style;
@@ -112,11 +112,11 @@ class EmulatePrintPixelRatio extends LayoutHandler {
 
 		this.#collectedRules.push({
 			selector,
-			wrappers: [...context.wrappers],
+			wrappers: [...wrappers],
 		});
 	}
 
-	afterMeasurementSetup(contentRoot) {
+	afterMeasurement({ root: contentRoot }) {
 		if (!this.#enabled) return;
 
 		// At DPR 1 the browser's native rounding matches the layout target,

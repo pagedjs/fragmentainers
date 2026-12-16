@@ -56,8 +56,7 @@ test.describe("MutationSync attribute sync", () => {
 			const { CloneMap } = await import("/src/fragmentation/clone-map.js");
 
 			const cloneMap = new CloneMap();
-			const sync = new MutationSync();
-			sync.init({}, { cloneMap });
+			const sync = new MutationSync({ cloneMap });
 			const source = document.createElement("p");
 			const clone = document.createElement("p");
 			cloneMap.track(clone, source);
@@ -83,8 +82,7 @@ test.describe("MutationSync attribute sync", () => {
 			const { CloneMap } = await import("/src/fragmentation/clone-map.js");
 
 			const cloneMap = new CloneMap();
-			const sync = new MutationSync();
-			sync.init({}, { cloneMap });
+			const sync = new MutationSync({ cloneMap });
 			const source = document.createElement("div");
 			const clone = document.createElement("div");
 			cloneMap.track(clone, source);
@@ -109,8 +107,7 @@ test.describe("MutationSync attribute sync", () => {
 			const { CloneMap } = await import("/src/fragmentation/clone-map.js");
 
 			const cloneMap = new CloneMap();
-			const sync = new MutationSync();
-			sync.init({}, { cloneMap });
+			const sync = new MutationSync({ cloneMap });
 			const source = document.createElement("div");
 			source.setAttribute("class", "old");
 			const clone = document.createElement("div");
@@ -134,8 +131,7 @@ test.describe("MutationSync attribute sync", () => {
 			const { MutationSync } = await import("/src/handlers/mutation-sync.js");
 			const { CloneMap } = await import("/src/fragmentation/clone-map.js");
 
-			const sync = new MutationSync();
-			sync.init({}, { cloneMap: new CloneMap() });
+			const sync = new MutationSync({ cloneMap: new CloneMap() });
 			const clone = document.createElement("div");
 			clone.setAttribute("class", "test");
 
@@ -160,8 +156,7 @@ test.describe("MutationSync element removal", () => {
 			const { CloneMap } = await import("/src/fragmentation/clone-map.js");
 
 			const cloneMap = new CloneMap();
-			const sync = new MutationSync();
-			sync.init({}, { cloneMap });
+			const sync = new MutationSync({ cloneMap });
 			const sourceParent = document.createElement("div");
 			const sourceP1 = document.createElement("p");
 			sourceP1.textContent = "Keep";
@@ -200,8 +195,7 @@ test.describe("MutationSync element addition", () => {
 			const { CloneMap } = await import("/src/fragmentation/clone-map.js");
 
 			const cloneMap = new CloneMap();
-			const sync = new MutationSync();
-			sync.init({}, { cloneMap });
+			const sync = new MutationSync({ cloneMap });
 			const sourceDiv = document.createElement("div");
 			const sourceP1 = document.createElement("p");
 			sourceP1.textContent = "First";
@@ -250,8 +244,7 @@ test.describe("MutationSync element addition", () => {
 			const { CloneMap } = await import("/src/fragmentation/clone-map.js");
 
 			const cloneMap = new CloneMap();
-			const sync = new MutationSync();
-			sync.init({}, { cloneMap });
+			const sync = new MutationSync({ cloneMap });
 			const sourceDiv = document.createElement("div");
 			const sourceP = document.createElement("p");
 			sourceDiv.appendChild(sourceP);

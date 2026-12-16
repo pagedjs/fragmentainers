@@ -1,7 +1,9 @@
 import { LayoutHandler } from "./handler.js";
-import { markPersistent, clearPersistent } from "../markers.js";
+import { markPersistent, clearPersistent, PERSISTENT_ATTR } from "../markers.js";
 import { ConstraintSpace } from "../fragmentation/constraint-space.js";
 import { FRAGMENTATION_NONE, FRAGMENTATION_PAGE } from "../fragmentation/constraint-space.js";
+import { compareSpecificity, selectorSpecificity, splitSelectorList } from "../styles/selector-utils.js";
+import { wrappersActive } from "../styles/walk-rules.js";
 
 const MARKER_OWNER = "fixed-position";
 
@@ -42,25 +44,59 @@ function classifyAnchorEdge(element) {
  * @returns {FixedPosition} Fixed-position layout handler
  */
 class FixedPosition extends LayoutHandler {
-	#fixedSelectors = [];
+	#positions = [];
+	#nested = [];
+	// Marked element → the marker value it had before, null when absent.
+	#marked = new Map();
 
 	resetRules() {
-		this.#fixedSelectors = [];
+		this.#positions = [];
+		this.#nested = [];
 	}
 
-	claim(node) {
+	destroy() {
+		this.#nested = [];
+		this.#marked.clear();
+	}
+
+	claim({ node }) {
 		return node.position === "fixed";
 	}
 
-	matchRule(rule) {
-		if (rule.style.getPropertyValue("position").trim() === "fixed") {
-			this.#fixedSelectors.push(rule.selectorText);
+	matchRule({ rule, wrappers = [] }) {
+		const position = rule.style.getPropertyValue("position").trim();
+		if (!position || !wrappersActive(wrappers)) return;
+		const important = rule.style.getPropertyPriority("position") === "important";
+		for (const selector of splitSelectorList(rule.selectorText)) {
+			this.#positions.push({ selector, position, important, spec: selectorSpecificity(selector) });
 		}
 	}
 
-	prepareContent(content) {
+	prepareContent({ content }) {
+		// Detached segments have no computed styles. Resolve only candidates for fixed positioning.
+		const selectors = ["[style*=fixed i]"];
+		for (const rule of this.#positions) {
+			if (rule.position === "fixed") selectors.push(rule.selector);
+		}
+		const candidates = content.querySelectorAll(`:is(${selectors.join(",")})`);
+		this.#nested = [];
+		const fixed = new Set();
+		if (candidates.length) {
+			this.#positions.sort((a, b) =>
+				a.important - b.important || compareSpecificity(a.spec, b.spec),
+			);
+			let lastFixed;
+			for (const el of candidates) {
+				// Document order: the previous fixed box's deep clone covers its descendants.
+				if (lastFixed?.contains(el) || !this.#isFixed(el)) continue;
+				lastFixed = el;
+				fixed.add(el);
+				if (el.parentNode !== content) this.#nested.push(el);
+			}
+		}
 		for (const el of content.children) {
-			if (this.#isFixed(el)) {
+			if (fixed.has(el)) {
+				if (!this.#marked.has(el)) this.#marked.set(el, el.getAttribute(PERSISTENT_ATTR));
 				markPersistent(el, MARKER_OWNER);
 			} else {
 				// Content may be re-prepared after a style change; drop a
@@ -70,26 +106,37 @@ class FixedPosition extends LayoutHandler {
 		}
 	}
 
+	restoreContent() {
+		for (const [el, previous] of this.#marked) {
+			if (el.getAttribute(PERSISTENT_ATTR) !== MARKER_OWNER) continue;
+			if (previous === null) el.removeAttribute(PERSISTENT_ATTR);
+			else el.setAttribute(PERSISTENT_ATTR, previous);
+		}
+		this.#marked.clear();
+	}
+
 	#isFixed(el) {
-		if (el.style.position === "fixed") return true;
-		for (const selector of this.#fixedSelectors) {
+		const inline = el.style.position;
+		const important = el.style.getPropertyPriority("position") === "important";
+		for (let i = this.#positions.length - 1; i >= 0; i--) {
+			const rule = this.#positions[i];
+			if (inline && (important || !rule.important)) return inline === "fixed";
 			try {
-				if (el.matches(selector)) return true;
+				if (el.matches(rule.selector)) return rule.position === "fixed";
 			} catch {
 				continue;
 			}
 		}
-		return false;
+		return inline === "fixed";
 	}
 
-	layout(rootNode, constraintSpace, breakToken, layoutChild) {
-		if (constraintSpace.fragmentationType !== FRAGMENTATION_PAGE) {
-			return { reservedBlockStart: 0, reservedBlockEnd: 0, afterRender: null };
-		}
+	beforeContentLayout({ rootNode, constraintSpace, layoutChild }) {
+		if (constraintSpace.fragmentationType !== FRAGMENTATION_PAGE) return null;
 
 		let reservedBlockStart = 0;
 		let reservedBlockEnd = 0;
-		const placed = [];
+		const placed = new Map();
+		let hasNested = false;
 
 		// Walk the full subtree — fixed elements can be at any depth.
 		// Don't recurse into fixed elements themselves (they're monolithic).
@@ -98,7 +145,7 @@ class FixedPosition extends LayoutHandler {
 		const collect = (node) => {
 			for (const child of node.children) {
 				if (child.element && !child.element.isConnected) continue;
-				if (this.claim(child)) {
+				if (this.claim({ node: child })) {
 					const fixedSpace = new ConstraintSpace({
 						availableInlineSize: constraintSpace.availableInlineSize,
 						availableBlockSize: constraintSpace.fragmentainerBlockSize,
@@ -113,11 +160,9 @@ class FixedPosition extends LayoutHandler {
 						anchorEdge = classifyAnchorEdge(child.element);
 					}
 
-					placed.push({
-						node: child,
-						fragment: result.fragment,
-						anchorEdge,
-					});
+					const nested = child.element?.parentElement !== rootNode.element;
+					if (nested) hasNested = true;
+					placed.set(child.element, { anchorEdge, nested });
 
 					if (anchorEdge === ANCHOR_BLOCK_START) {
 						reservedBlockStart += result.fragment.blockSize;
@@ -131,23 +176,36 @@ class FixedPosition extends LayoutHandler {
 		};
 
 		collect(rootNode);
+		// A nested box in a detached segment repeats without a live layout node.
+		for (const source of this.#nested) {
+			if (!source.isConnected) {
+				placed.set(source, { anchorEdge: classifyAnchorEdge(source), nested: true });
+			}
+		}
 
 		return {
 			reservedBlockStart,
 			reservedBlockEnd,
-			afterRender:
-				placed.length > 0
-					? (wrapper) => {
+			compose:
+				placed.size > 0
+					? ({ element: wrapper }) => {
 							wrapper.style.setProperty("position", "relative");
-							for (const pf of placed) {
-								// Fixed elements are monolithic — clone the source element
-								// directly rather than walking the fragment tree (which only
-								// renders children, not the node itself).
-								const clone = pf.node.element.cloneNode(true);
+							const cloneMap = rootNode.hasContext ? rootNode.context.cloneMap : null;
+							// A parent with only fixed children is composed as a deep-cloned leaf.
+							if (hasNested && cloneMap) {
+								for (const el of wrapper.querySelectorAll("*")) {
+									if (placed.has(cloneMap.get(el))) el.remove();
+								}
+							}
+							for (const [source, { anchorEdge, nested }] of placed) {
+								const clone = source.cloneNode(true);
+								cloneMap?.trackDeep(clone, source);
 								clone.style.setProperty("position", "absolute");
-								clone.style.setProperty("left", "0");
-								clone.style.setProperty("right", "0");
-								if (pf.anchorEdge === ANCHOR_BLOCK_END) {
+								if (!nested) {
+									clone.style.setProperty("left", "0");
+									clone.style.setProperty("right", "0");
+								}
+								if (anchorEdge === ANCHOR_BLOCK_END) {
 									clone.style.setProperty("top", "auto");
 									clone.style.setProperty("bottom", "0");
 								} else {
