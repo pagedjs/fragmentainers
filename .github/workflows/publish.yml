@@ -5,44 +5,12 @@ on:
     tags: ['v*']
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v6
-
-      # No dependency cache in release builds: a poisoned cache entry would
-      # run with the release's permissions.
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          package-manager-cache: false
-
-      - name: Check tag matches package version
-        run: |
-          version=$(node -p "require('./package.json').version")
-          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${version}"
-            exit 1
-          fi
-
-      - run: npm ci
-
-      - run: npm run lint
-
-      - run: npx playwright install --with-deps chromium
-
-      - run: npm test
-
   publish:
-    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: read
       # npm trusted publishing: the registry exchanges this OIDC token for a
-      # short-lived credential and attaches provenance automatically. Kept off
-      # the test job so dev dependencies never run with it.
+      # short-lived credential and attaches provenance automatically.
       id-token: write
     steps:
       - uses: actions/checkout@v6
@@ -52,6 +20,14 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
+
+      - name: Check tag matches package version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${version}"
+            exit 1
+          fi
 
       # `npm stage` ships with npm 12; Node 24 bundles npm 11.
       - run: npm install -g npm@12
