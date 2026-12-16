@@ -9,8 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # npm trusted publishing: the registry exchanges this OIDC token for a
-      # short-lived credential and attaches provenance automatically.
+      # Trusted publishing: npm exchanges the OIDC token for a publish credential.
       id-token: write
     steps:
       - uses: actions/checkout@v6
@@ -29,16 +28,23 @@ jobs:
             exit 1
           fi
 
-      # `npm stage` ships with npm 12; Node 24 bundles npm 11.
+      # `npm stage` needs npm 12; Node 24 bundles npm 11.
       - run: npm install -g npm@12
 
-      # Staged: the version stays private until a maintainer approves it with
-      # 2FA (`npm stage approve` or npmjs.com). Prereleases (0.1.0-beta.1) are
-      # tagged "next" so `npm install` never resolves to them.
+      # Prereleases go to their identifier's dist-tag: 0.6.0-alpha.1 → alpha.
       - name: Stage publish
         run: |
-          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
-            npm stage publish --tag next
-          else
+          version="${GITHUB_REF_NAME#v}"
+          if [[ "$version" != *-* ]]; then
             npm stage publish
+            exit 0
           fi
+          tag="${version#*-}"
+          tag="${tag%%.*}"
+          case "$tag" in
+            alpha|beta|rc) npm stage publish --tag "$tag" ;;
+            *)
+              echo "::error::Prerelease '${tag}' is not alpha, beta or rc"
+              exit 1
+              ;;
+          esac
