@@ -55,6 +55,40 @@ test.describe("Phase 4: Monolithic content", () => {
 		expect(result.pagesAtLeast3).toBe(true);
 	});
 
+	test("slices a nested image after ancestor padding on an empty page", async ({ page }) => {
+		const pages = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const root = document.createElement("div");
+			root.style.paddingTop = "30px";
+			root.innerHTML = '<div><img style="display:block;width:100px;height:300px"></div><div>After</div>';
+			const flow = new Fragmenter(root, { width: 300, height: 200, type: "page" });
+			const result = Array.from(flow, el => ({
+				image: !!el.querySelector("img"),
+				text: el.textContent.trim(),
+			}));
+			flow.destroy();
+			return result;
+		});
+
+		expect(pages).toEqual([{ image: true, text: "" }, { image: true, text: "After" }]);
+	});
+
+	test("pushes a nested image when a preceding sibling occupies the page", async ({ page }) => {
+		const pages = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const root = document.createElement("div");
+			root.style.paddingTop = "30px";
+			root.innerHTML = `<div style="height:50px">Before</div>
+				<div><img style="display:block;width:100px;height:150px"></div>`;
+			const flow = new Fragmenter(root, { width: 300, height: 200, type: "page" });
+			const result = Array.from(flow, el => !!el.querySelector("img"));
+			flow.destroy();
+			return result;
+		});
+
+		expect(pages).toEqual([false, true]);
+	});
+
 	test("slices monolithic at page boundary when it exceeds the page", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");

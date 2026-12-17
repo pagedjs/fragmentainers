@@ -713,14 +713,18 @@ export class BlockContainerAlgorithm {
 	}
 
 	#buildChildConstraint(remainingSpace, collapseAdj) {
+		const childOffset = this.#containerOffsetInFragmentainer + this.#blockOffset - collapseAdj;
+		// Leading insets can move nested boxes down an otherwise empty fragmentainer.
+		const contentStart = this.#hasContentAbove()
+			? this.#constraintSpace.fragmentainerContentStart
+			: childOffset;
 		return new ConstraintSpace({
 			availableInlineSize: this.#constraintSpace.availableInlineSize,
 			availableBlockSize: remainingSpace + collapseAdj,
 			fragmentainerBlockSize: this.#constraintSpace.fragmentainerBlockSize,
-			blockOffsetInFragmentainer:
-				this.#containerOffsetInFragmentainer + this.#blockOffset - collapseAdj,
+			blockOffsetInFragmentainer: childOffset,
 			fragmentationType: this.#constraintSpace.fragmentationType,
-			fragmentainerContentStart: this.#constraintSpace.fragmentainerContentStart,
+			fragmentainerContentStart: contentStart,
 		});
 	}
 

@@ -22,7 +22,7 @@ export class ConstraintSpace {
 	 * @param {number} [options.reservedBlockEnd] - Space reserved by handlers at the block end.
 	 * @param {string|null} [options.cssInlineSize]
 	 * @param {string|null} [options.cssBlockSize]
-	 * @param {number} [options.fragmentainerContentStart] - Earliest block offset at which content can start.
+	 * @param {number} [options.fragmentainerContentStart] - Block offset at which content can start after leading margins and insets.
 	 */
 	constructor({
 		availableInlineSize = 0,
@@ -47,11 +47,7 @@ export class ConstraintSpace {
 		this.reservedBlockEnd = reservedBlockEnd;
 		/** Body margin-block-start for first-page collapsing (0 on non-first pages). */
 		this.bodyMarginBlockStart = 0;
-		/**
-		 * Where content can start in this fragmentainer: the body margin the
-		 * first page carries, and 0 elsewhere. A box at this offset has
-		 * nothing above it, so a break before its first child is futile.
-		 */
+		// Leading margins and ancestor insets leave no content to break after.
 		this.fragmentainerContentStart = fragmentainerContentStart;
 		/** Original CSS inline size string (e.g. "65mm") for browser-native unit conversion. */
 		this.cssInlineSize = cssInlineSize;
