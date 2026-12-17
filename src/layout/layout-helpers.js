@@ -21,6 +21,17 @@ import { collapseMargins } from "./margin-collapsing.js";
 /** @import { LayoutNode } from "./layout-node-base.js" */
 /** @import { DOMLayoutNode } from "./layout-node.js" */
 
+const REPLACED_ELEMENTS = new Set(["img", "video", "canvas", "iframe", "embed", "object", "svg"]);
+
+/**
+ * Whether layout treats the element as a replaced box.
+ * @param {Element} element
+ * @returns {boolean}
+ */
+export function isReplacedElement(element) {
+	return REPLACED_ELEMENTS.has(element.tagName?.toLowerCase());
+}
+
 /**
  * Replaced elements, math roots, scroll containers and boxes with
  * `overflow: hidden` and an explicit block size have no internal break points.

@@ -1,3 +1,5 @@
+import { isReplacedElement } from "../layout/layout-helpers.js";
+
 // Inline item types (InlineItemsData.items[].type)
 export const INLINE_TEXT = "Text";
 export const INLINE_CONTROL = "Control";
@@ -72,7 +74,8 @@ export function collectInlineItems(nodes) {
 		if (display === "none") return;
 
 		const isInline = display === "inline";
-		const isAtomicInline = display === "inline-block" || display === "inline-table";
+		const isAtomicInline =
+			display === "inline-block" || display === "inline-table" || isReplacedElement(el);
 
 		// Native generated content: an empty inline still occupies a position
 		// in the text stream, so a split cannot copy it onto both pages.

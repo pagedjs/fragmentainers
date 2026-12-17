@@ -5,7 +5,7 @@ import {
 } from "../measurement/block-size.js";
 import { computedStyleMap, HAS_TYPED_OM } from "../styles/computed-style-map.js";
 import { typedLengthToPx } from "../styles/css-values.js";
-import { buildCumulativeHeights } from "./layout-helpers.js";
+import { buildCumulativeHeights, isReplacedElement } from "./layout-helpers.js";
 import { AnonymousBlockNode } from "./anonymous-block-node.js";
 import { LayoutNode } from "./layout-node-base.js";
 import { collectThroughMarginEnd } from "./margin-collapsing.js";
@@ -13,8 +13,6 @@ import { collectThroughMarginEnd } from "./margin-collapsing.js";
 // Box decoration break (node.boxDecorationBreak)
 export const BOX_DECORATION_SLICE = "slice";
 export const BOX_DECORATION_CLONE = "clone";
-
-const REPLACED_ELEMENTS = new Set(["img", "video", "canvas", "iframe", "embed", "object", "svg"]);
 
 const INLINE_DISPLAYS = new Set([
 	"inline",
@@ -203,7 +201,7 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	get isReplacedElement() {
-		return REPLACED_ELEMENTS.has(this.element.tagName?.toLowerCase());
+		return isReplacedElement(this.element);
 	}
 
 	get isScrollable() {

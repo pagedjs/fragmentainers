@@ -44,6 +44,39 @@ const WORDS = [
 ];
 
 test.describe("Anonymous inline fragmentation", () => {
+	test("keeps a leading inline image on the first fragment of a paragraph", async ({ page }) => {
+		const pages = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const root = document.createElement("div");
+			root.style.font = "16px/20px monospace";
+			root.innerHTML = '<img width="20" height="16">' + "word ".repeat(40);
+			const flow = new Fragmenter(root, { width: 160, height: 80, type: "page" });
+			const counts = Array.from(flow, el => el.querySelectorAll("img").length);
+			flow.destroy();
+			return counts;
+		});
+
+		expect(pages.length).toBeGreaterThan(1);
+		expect(pages[0]).toBe(1);
+		expect(pages.slice(1).every(count => count === 0)).toBe(true);
+	});
+
+	test("reserves the inline image height before a block caption", async ({ page }) => {
+		const pages = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const root = document.createElement("div");
+			root.style.font = "16px/20px monospace";
+			root.innerHTML = `<figure style="margin:0"><img width="80" height="80" style="vertical-align:top">
+				<figcaption>Caption</figcaption></figure><div>After</div>`;
+			const flow = new Fragmenter(root, { width: 160, height: 110, type: "page" });
+			const text = Array.from(flow, el => el.textContent.trim());
+			flow.destroy();
+			return text;
+		});
+
+		expect(pages).toEqual(["Caption", "After"]);
+	});
+
 	test("counts nested and mixed-metric inline runs as visual lines", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { measureLines } = await import("/src/measurement/line-box.js");

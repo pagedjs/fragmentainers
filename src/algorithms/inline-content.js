@@ -269,7 +269,12 @@ export class InlineContentAlgorithm {
 		const contentHeight = contentRect.height;
 		const measured = this.#node.measureLines();
 		const accurateLineHeight = measured.lineHeight > 0 ? measured.lineHeight : lineHeight;
-		this.#lineExtents = computeLineExtents(measured, lineHeight, this.#node.contentBoxExtent);
+		// Mixed content: the figure's height includes its caption, but the
+		// anonymous line's range covers only the image.
+		const loneAtomic =
+			inlineItems.items.length === 1 && inlineItems.items[0].type === INLINE_ATOMIC;
+		const extent = this.#node.contentBoxExtent ?? (loneAtomic ? contentHeight : null);
+		this.#lineExtents = computeLineExtents(measured, lineHeight, extent);
 		const totalLines =
 			measured.count > 0 ? measured.count : Math.round(contentHeight / accurateLineHeight);
 
