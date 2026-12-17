@@ -30,6 +30,14 @@ function cssPx(value) {
 	return typedLengthToPx(value) ?? 0;
 }
 
+function paddingPx(element, map, property) {
+	// Typed OM preserves percentages. The resolved style uses the containing block's inline size.
+	const px = typedLengthToPx(map.get(property));
+	if (px !== null) return px;
+	const resolved = getComputedStyle(element).getPropertyValue(property);
+	return resolved.endsWith("px") ? parseFloat(resolved) : 0;
+}
+
 function cssKeyword(value, fallback) {
 	if (!value) return fallback;
 	return typeof value.value === "string" ? value.value : value.toString();
@@ -125,8 +133,8 @@ export class DOMLayoutNode extends LayoutNode {
 		this.#boxSizing = cssKeyword(map.get("box-sizing"), "content-box");
 		this.#marginBlockStart = cssPx(map.get("margin-block-start"));
 		this.#marginBlockEnd = cssPx(map.get("margin-block-end"));
-		this.#paddingBlockStart = cssPx(map.get("padding-block-start"));
-		this.#paddingBlockEnd = cssPx(map.get("padding-block-end"));
+		this.#paddingBlockStart = paddingPx(this.element, map, "padding-block-start");
+		this.#paddingBlockEnd = paddingPx(this.element, map, "padding-block-end");
 		this.#borderBlockStart = cssBorderWidth(map, "block-start");
 		this.#borderBlockEnd = cssBorderWidth(map, "block-end");
 		return this.#styleMap;

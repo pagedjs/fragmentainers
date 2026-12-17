@@ -241,6 +241,21 @@ test.describe("DOMLayoutNode", () => {
 	});
 
 	test.describe("box model", () => {
+		test("resolves percentage block padding against the containing width", async ({ page }) => {
+			const padding = await page.evaluate(async () => {
+				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const container = document.createElement("div");
+				container.style.width = "400px";
+				container.innerHTML = '<div style="width:200px;padding-block:60% 5%"></div>';
+				document.body.appendChild(container);
+				const node = new DOMLayoutNode(container.firstElementChild);
+				const values = [node.paddingBlockStart, node.paddingBlockEnd];
+				container.remove();
+				return values;
+			});
+			expect(padding).toEqual([240, 20]);
+		});
+
 		test("returns margin, padding, and border block-start values", async ({ page }) => {
 			const result = await page.evaluate(async () => {
 				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
