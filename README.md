@@ -186,6 +186,7 @@ For page-based flows in Blink, `emulatePrintPixelRatio` defaults to `true`. When
 npm test                # unit/integration tests
 npm run lint            # eslint (separate from tests)
 npm run specs           # visual comparison tests
+npm run benchmark -- ../pagedjs-examples/moby-dick
 ```
 
 Set `FRAG_TEST_PORT` to override the Playwright server port when running multiple checkouts concurrently.

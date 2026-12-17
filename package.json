@@ -28,6 +28,7 @@
 	},
 	"scripts": {
 		"test": "playwright test --config test/playwright.config.js",
+		"benchmark": "node benchmark/run.js",
 		"lint": "eslint src/ test/ specs/ debug/",
 		"lint:fix": "eslint --fix src/ test/ specs/ debug/",
 		"serve": "serve .",

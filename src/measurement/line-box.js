@@ -82,26 +82,26 @@ function reduceRectsToLines(rects) {
 	if (rects.length === 0) return emptyLines();
 
 	const lines = [];
+	let maxAnchorBottom = -Infinity;
 	for (let i = 0; i < rects.length; i++) {
 		const rect = rects[i];
 		if (rect.width === 0 && rect.height === 0) continue;
-		// A Range that fully contains inline elements may return the element's
-		// fragment rects first and its descendant text rects afterwards. Match
-		// every existing visual line rather than assuming DOMRect order is also
-		// line order, or nested inline runs are counted twice.
-		const last = lines.length > 0 ? lines[lines.length - 1] : null;
-		const line =
-			last && sharesLine(rect, last)
+		// Nested inline rects can arrive out of order. Only rects above the
+		// lowest anchor edge can overlap a previously measured line.
+		let line;
+		if (rect.top < maxAnchorBottom) {
+			const last = lines[lines.length - 1];
+			line = sharesLine(rect, last)
 				? last
-				: lines.find(
-						(candidate) => sharesLine(rect, candidate) && overlapsInline(rect, candidate),
-					);
+				: lines.find(candidate => sharesLine(rect, candidate) && overlapsInline(rect, candidate));
+		}
 		if (line) {
 			line.top = Math.min(line.top, rect.top);
 			line.bottom = Math.max(line.bottom, rect.bottom);
 			line.inlineStart = Math.min(line.inlineStart, rect.left);
 			line.inlineEnd = Math.max(line.inlineEnd, rect.right);
 		} else {
+			maxAnchorBottom = Math.max(maxAnchorBottom, rect.bottom);
 			lines.push({
 				anchorTop: rect.top,
 				anchorBottom: rect.bottom,
@@ -317,33 +317,13 @@ function renderedRect(rects) {
 	return best;
 }
 
-function charTop(range, textNode, offset) {
+function charTop(range, textNode, offset, missing = Infinity) {
 	const safeEnd = Math.min(offset + 1, textNode.textContent.length);
 	if (offset >= safeEnd) return Infinity;
 	range.setStart(textNode, offset);
 	range.setEnd(textNode, safeEnd);
 	const rect = renderedRect(range.getClientRects());
-	return rect ? rect.top : Infinity;
-}
-
-/**
- * Visual line index of the character at `offset` (index into `lineTops`).
- * Snapping a rect-top to a known line-top eliminates sub-pixel drift.
- *
- * Returns -1 if the range has no rects, or `lineTops.length` if the
- * offset is past the end of the text node.
- */
-function lineIndexAtOffset(range, textNode, offset, lineTops) {
-	const safeEnd = Math.min(offset + 1, textNode.textContent.length);
-	if (offset >= safeEnd) return lineTops.length;
-	range.setStart(textNode, offset);
-	range.setEnd(textNode, safeEnd);
-	const rect = renderedRect(range.getClientRects());
-	if (!rect) return -1;
-	for (let i = lineTops.length - 1; i >= 0; i--) {
-		if (rect.top >= lineTops[i]) return i;
-	}
-	return 0;
+	return rect ? rect.top : missing;
 }
 
 /**
@@ -359,8 +339,8 @@ export function createMeasurer() {
 
 		/**
 		 * Flat textContent offset of the first character that renders on
-		 * `targetLineIndex`. Binary-searches against `lineTops` via
-		 * `lineIndexAtOffset`, so the comparison is integer-valued.
+		 * `targetLineIndex`. Binary-searches the text against the measured
+		 * top of that line.
 		 *
 		 * `getClientRects()` works for offscreen elements, so this works
 		 * for `content-measure`'s offscreen layout harness.
@@ -396,13 +376,14 @@ export function createMeasurer() {
 				return { item: textItems[low], local: index - textStarts[low] };
 			};
 
+			const targetTop = lineTops[targetLineIndex];
 			let lo = 0;
 			let hi = textLength;
 			while (lo < hi) {
 				const mid = (lo + hi) >>> 1;
 				const { item, local } = locate(mid);
-				const line = lineIndexAtOffset(range, item.domNode, local, lineTops);
-				if (line >= targetLineIndex) hi = mid;
+				// A character without a rect cannot start the target line.
+				if (charTop(range, item.domNode, local, -Infinity) >= targetTop) hi = mid;
 				else lo = mid + 1;
 			}
 			if (lo >= textLength) return textItems[textItems.length - 1].endOffset;

@@ -262,19 +262,17 @@ export class InlineContentAlgorithm {
 		const measurer = this.#node.measurer;
 		const lineHeight = this.#node.lineHeight || DEFAULT_OVERFLOW_THRESHOLD;
 
-		// The extent of the line boxes, measured across the inline content
-		// itself (a Range), so the containing block's own size never enters
-		// the line count.
-		const contentRect = this.#node.contentRect;
-		const contentHeight = contentRect.height;
 		const measured = this.#node.measureLines();
-		const accurateLineHeight = measured.lineHeight > 0 ? measured.lineHeight : lineHeight;
 		// Mixed content: the figure's height includes its caption, but the
 		// anonymous line's range covers only the image.
 		const loneAtomic =
 			inlineItems.items.length === 1 && inlineItems.items[0].type === INLINE_ATOMIC;
-		const extent = this.#node.contentBoxExtent ?? (loneAtomic ? contentHeight : null);
+		const boxExtent = this.#node.contentBoxExtent;
+		const needsRangeHeight = !measured.count || (loneAtomic && boxExtent == null);
+		const contentHeight = needsRangeHeight ? this.#node.contentRect.height : 0;
+		const extent = boxExtent ?? (loneAtomic ? contentHeight : null);
 		this.#lineExtents = computeLineExtents(measured, lineHeight, extent);
+		const accurateLineHeight = measured.lineHeight > 0 ? measured.lineHeight : lineHeight;
 		const totalLines =
 			measured.count > 0 ? measured.count : Math.round(contentHeight / accurateLineHeight);
 
@@ -299,12 +297,15 @@ export class InlineContentAlgorithm {
 			// FAST PATH — all remaining line boxes fit. Range bounds describe
 			// glyph ink, not the line-box extent, so the measured count above is
 			// still required even though no break offset needs to be found.
-			if (this.#remainingLines < 1) this.#remainingLines = 1;
+			this.#blockOffset = remainingHeight;
+			if (this.#remainingLines < 1) {
+				this.#remainingLines = 1;
+				this.#blockOffset = this.#lineExtent(this.#consumedLines);
+			}
 
 			for (let i = 0; i < this.#remainingLines; i++) {
 				this.#lineFragments.push(new Fragment(null, this.#lineExtent(this.#consumedLines + i)));
 			}
-			this.#blockOffset = this.#extentOf(this.#consumedLines, this.#remainingLines);
 
 			// Consume everything
 			this.#itemIndex = inlineItems.items.length;
@@ -380,7 +381,7 @@ export class InlineContentAlgorithm {
 			for (let i = linesToPlace; i < this.#remainingLines; i++) {
 				this.#lineFragments.push(new Fragment(null, this.#lineExtent(this.#consumedLines + i)));
 			}
-			this.#blockOffset = this.#extentOf(this.#consumedLines, this.#remainingLines);
+			this.#blockOffset = remainingHeight;
 			this.#itemIndex = inlineItems.items.length;
 			this.#textOffset = inlineItems.textContent.length;
 			return false;

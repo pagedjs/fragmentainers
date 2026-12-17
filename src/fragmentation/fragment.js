@@ -222,7 +222,7 @@ export class Fragment {
 	#buildChildren(el, inputBreakToken, cloneMap) {
 		// Grid rows and flex lines are anonymous: several child fragments can
 		// share this node, and each must take its own token.
-		const taken = new Set();
+		const taken = inputBreakToken ? new Set() : null;
 		for (const child of this.childFragments) {
 			if (!child.node) continue;
 			if (

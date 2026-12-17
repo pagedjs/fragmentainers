@@ -79,10 +79,11 @@ export function collectInlineItems(nodes) {
 
 		// Native generated content: an empty inline still occupies a position
 		// in the text stream, so a split cannot copy it onto both pages.
-		const hasGeneratedContent = el.childNodes.length === 0 && ["before", "after"].some((pseudo) => {
-			const content = getComputedStyle(el, `::${pseudo}`).content;
-			return content && content !== "none" && content !== "normal";
-		});
+		const hasGeneratedContent = !isAtomicInline && el.childNodes.length === 0 &&
+			["before", "after"].some((pseudo) => {
+				const content = getComputedStyle(el, `::${pseudo}`).content;
+				return content && content !== "none" && content !== "normal";
+			});
 		if (isAtomicInline || hasGeneratedContent) {
 			items.push({
 				type: INLINE_ATOMIC,
