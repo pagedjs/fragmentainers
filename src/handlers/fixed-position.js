@@ -48,6 +48,7 @@ class FixedPosition extends LayoutHandler {
 	#nested = [];
 	// Marked element → the marker value it had before, null when absent.
 	#marked = new Map();
+	#walk = { rootNode: null, children: null, nodes: [] };
 
 	resetRules() {
 		this.#positions = [];
@@ -57,6 +58,7 @@ class FixedPosition extends LayoutHandler {
 	destroy() {
 		this.#nested = [];
 		this.#marked.clear();
+		this.#walk = { rootNode: null, children: null, nodes: [] };
 	}
 
 	claim({ node }) {
@@ -130,6 +132,39 @@ class FixedPosition extends LayoutHandler {
 		return inline === "fixed";
 	}
 
+	/**
+	 * The fixed-position boxes in the layout tree, at any depth. A fixed box
+	 * is monolithic, so its own subtree is not searched. Disconnected nodes
+	 * (the segmented measurer's lookahead boundary) are skipped: their
+	 * children have not been styled yet.
+	 *
+	 * The walk visits every node, so it runs once per tree arrangement rather
+	 * than once per fragmentainer, which would make layout quadratic in the
+	 * source size. Only `setChildren` on the root re-arranges a live tree
+	 * (segment swaps, measurer reattach), and it always installs a new child
+	 * array; a rebuilt tree is a new root.
+	 *
+	 * @param {LayoutNode} rootNode
+	 * @returns {LayoutNode[]}
+	 */
+	#fixedNodes(rootNode) {
+		const children = rootNode.children;
+		if (this.#walk.rootNode === rootNode && this.#walk.children === children) {
+			return this.#walk.nodes;
+		}
+		const nodes = [];
+		const collect = (node) => {
+			for (const child of node.children) {
+				if (child.element && !child.element.isConnected) continue;
+				if (this.claim({ node: child })) nodes.push(child);
+				else collect(child);
+			}
+		};
+		collect(rootNode);
+		this.#walk = { rootNode, children, nodes };
+		return nodes;
+	}
+
 	beforeContentLayout({ rootNode, constraintSpace, layoutChild }) {
 		if (constraintSpace.fragmentationType !== FRAGMENTATION_PAGE) return null;
 
@@ -138,44 +173,32 @@ class FixedPosition extends LayoutHandler {
 		const placed = new Map();
 		let hasNested = false;
 
-		// Walk the full subtree — fixed elements can be at any depth.
-		// Don't recurse into fixed elements themselves (they're monolithic).
-		// Skip disconnected nodes (e.g. lookahead boundary nodes from the
-		// segmented measurer) — their children haven't been styled yet.
-		const collect = (node) => {
-			for (const child of node.children) {
-				if (child.element && !child.element.isConnected) continue;
-				if (this.claim({ node: child })) {
-					const fixedSpace = new ConstraintSpace({
-						availableInlineSize: constraintSpace.availableInlineSize,
-						availableBlockSize: constraintSpace.fragmentainerBlockSize,
-						fragmentainerBlockSize: constraintSpace.fragmentainerBlockSize,
-						fragmentationType: FRAGMENTATION_NONE,
-					});
+		for (const child of this.#fixedNodes(rootNode)) {
+			if (child.element && !child.element.isConnected) continue;
+			const fixedSpace = new ConstraintSpace({
+				availableInlineSize: constraintSpace.availableInlineSize,
+				availableBlockSize: constraintSpace.fragmentainerBlockSize,
+				fragmentainerBlockSize: constraintSpace.fragmentainerBlockSize,
+				fragmentationType: FRAGMENTATION_NONE,
+			});
 
-					const result = layoutChild(child, fixedSpace);
+			const result = layoutChild(child, fixedSpace);
 
-					let anchorEdge = ANCHOR_OVERLAY;
-					if (child.element) {
-						anchorEdge = classifyAnchorEdge(child.element);
-					}
-
-					const nested = child.element?.parentElement !== rootNode.element;
-					if (nested) hasNested = true;
-					placed.set(child.element, { anchorEdge, nested });
-
-					if (anchorEdge === ANCHOR_BLOCK_START) {
-						reservedBlockStart += result.fragment.blockSize;
-					} else if (anchorEdge === ANCHOR_BLOCK_END) {
-						reservedBlockEnd += result.fragment.blockSize;
-					}
-				} else {
-					collect(child);
-				}
+			let anchorEdge = ANCHOR_OVERLAY;
+			if (child.element) {
+				anchorEdge = classifyAnchorEdge(child.element);
 			}
-		};
 
-		collect(rootNode);
+			const nested = child.element?.parentElement !== rootNode.element;
+			if (nested) hasNested = true;
+			placed.set(child.element, { anchorEdge, nested });
+
+			if (anchorEdge === ANCHOR_BLOCK_START) {
+				reservedBlockStart += result.fragment.blockSize;
+			} else if (anchorEdge === ANCHOR_BLOCK_END) {
+				reservedBlockEnd += result.fragment.blockSize;
+			}
+		}
 		// A nested box in a detached segment repeats without a live layout node.
 		for (const source of this.#nested) {
 			if (!source.isConnected) {
