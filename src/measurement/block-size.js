@@ -1,4 +1,4 @@
-import { measureLines, getLineHeight } from "./line-box.js";
+import { measureLines, getLineHeight, measurementRange } from "./line-box.js";
 import { computedStyleMap } from "../styles/computed-style-map.js";
 import { typedLengthToPx } from "../styles/css-values.js";
 
@@ -74,7 +74,7 @@ export function measureCellIntrinsicBlockSize(element) {
 			if (BLOCK_DISPLAYS_FOR_INTRINSIC.has(childCs.display)) hasBlockChild = true;
 		} else if (child.nodeType === Node.TEXT_NODE && child.textContent.trim()) {
 			// Text outside any block child still contributes to the content span.
-			const range = document.createRange();
+			const range = measurementRange();
 			range.selectNodeContents(child);
 			const rect = range.getBoundingClientRect();
 			if (rect.height > 0) {

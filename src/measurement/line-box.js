@@ -21,6 +21,25 @@ import { INLINE_TEXT } from "./collect-inlines.js";
 
 let targetDevicePixelRatio = typeof devicePixelRatio !== "undefined" ? devicePixelRatio : 1;
 
+let sharedRange = null;
+
+/**
+ * The Range that one-shot measurements reuse. Blink updates every live Range
+ * in a document on each node removal there, and an unreferenced Range stays
+ * live until a major garbage collection. A Range per measurement therefore
+ * makes every DOM mutation — composition, releasing the measurer — cost time
+ * proportional to the measurements taken since the last collection, which
+ * grows with the length of the flow.
+ *
+ * The caller must finish reading the Range before measuring again.
+ *
+ * @returns {Range}
+ */
+export function measurementRange() {
+	sharedRange ??= document.createRange();
+	return sharedRange;
+}
+
 /**
  * Set the target device pixel ratio for line-height rounding.
  * At devicePixelRatio 1, line-height: normal values are floored
@@ -140,7 +159,7 @@ function reduceRectsToLines(rects) {
  * @returns {{ count: number, lineHeight: number, firstLineHeight: number, tops: number[] }}
  */
 export function measureLines(element) {
-	const range = document.createRange();
+	const range = measurementRange();
 	range.selectNodeContents(element);
 	return reduceRectsToLines(range.getClientRects());
 }
@@ -155,7 +174,7 @@ export function measureLines(element) {
  */
 export function measureLinesAcrossNodes(nodes) {
 	if (!nodes || nodes.length === 0) return emptyLines();
-	const range = document.createRange();
+	const range = measurementRange();
 	range.setStartBefore(nodes[0]);
 	range.setEndAfter(nodes[nodes.length - 1]);
 	return reduceRectsToLines(range.getClientRects());

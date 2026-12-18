@@ -3,6 +3,7 @@ import {
 	getLineHeight,
 	getSharedMeasurer,
 	measureLinesAcrossNodes,
+	measurementRange,
 } from "../measurement/line-box.js";
 import { LayoutNode } from "./layout-node-base.js";
 
@@ -100,7 +101,7 @@ export class AnonymousBlockNode extends LayoutNode {
 	get contentRect() {
 		const nodes = this.#childNodes;
 		if (nodes.length === 0) return { top: 0, height: 0 };
-		const range = document.createRange();
+		const range = measurementRange();
 		range.setStartBefore(nodes[0]);
 		range.setEndAfter(nodes[nodes.length - 1]);
 		return range.getBoundingClientRect();
