@@ -132,6 +132,9 @@ export class FragmentationContext extends Iterator {
 		}
 
 		if (fragment.isFirst) el.setAttribute("data-first", "");
+		if (fragment.isFirst && fragment.bodyMarginOffset !== null) {
+			el.style.marginBlockStart = `${fragment.bodyMarginOffset}px`;
+		}
 		if (fragment.isLast) el.setAttribute("data-last", "");
 
 		const prev = index > 0 ? this.#fragments[index - 1] : this.#previous;

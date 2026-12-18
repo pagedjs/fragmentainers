@@ -1201,12 +1201,20 @@ export class Fragmenter extends Iterator {
 			});
 		}
 
-		// First page: carry body margin for collapsing with first child. Copy
-		// first — a caller-supplied space may be reused for another run.
-		if (!this.#breakToken && this.#tree.marginBlockStart) {
+		// First page: carry the body margin. Copy first — a caller-supplied
+		// space may be reused for another run. CSS2 §8.3.1: block-start padding
+		// or border keeps it from collapsing with the first child's margin, so
+		// it is plain space above the body instead.
+		const bodyMargin = this.#tree.marginBlockStart;
+		if (!this.#breakToken && bodyMargin) {
 			constraintSpace = Object.assign(new ConstraintSpace(), constraintSpace);
-			constraintSpace.bodyMarginBlockStart = this.#tree.marginBlockStart;
-			constraintSpace.fragmentainerContentStart = this.#tree.marginBlockStart;
+			if (this.#tree.paddingBlockStart || this.#tree.borderBlockStart) {
+				constraintSpace.availableBlockSize -= bodyMargin;
+				constraintSpace.blockOffsetInFragmentainer += bodyMargin;
+			} else {
+				constraintSpace.bodyMarginBlockStart = bodyMargin;
+			}
+			constraintSpace.fragmentainerContentStart = bodyMargin;
 		}
 
 		for (const { handler } of this.#flowContext.handlers.getFlows()) {

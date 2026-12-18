@@ -403,6 +403,7 @@ export class BlockContainerAlgorithm {
 		const fragment = new Fragment(node, this.#blockOffset, this.#childFragments);
 		fragment.inlineSize = constraintSpace.availableInlineSize;
 		fragment.hasFixedBlockSize = this.#hasFixedBlockSize;
+		fragment.bodyMarginOffset = this.#margins.bodyMarginOffset;
 
 		if (selfBreak) {
 			// Overflow still continuing in parallel (§2.1) resumes alongside

@@ -168,6 +168,15 @@ export class MarginState {
 	#lastPlacedMarginEnd = 0;
 	/** Body/slot margin-block-start for first-page collapsing */
 	#bodyMarginBlockStart = 0;
+	/**
+	 * What the body margin adds above the first child's own collapsed margin,
+	 * or null before a first child on the first fragment is placed. The
+	 * rendered fragment-container is a layout-contained box, so the browser
+	 * draws its margin and the child's side by side instead of collapsing
+	 * them; the compositor gives the container only this remainder.
+	 * @type {number|null}
+	 */
+	bodyMarginOffset = null;
 
 	/**
 	 * @param {number} [bodyMarginBlockStart=0] - Body margin for first-page
@@ -238,8 +247,10 @@ export class MarginState {
 			// browser renders the collapsed margin inside the fragmentainer,
 			// so the engine must account for it.
 			const hasBodyMargin = this.#bodyMarginBlockStart > 0;
+			const childMargin = strut.resolve();
 			if (hasBodyMargin) strut.append(this.#bodyMarginBlockStart);
 			marginDelta = strut.resolve();
+			if (hasBodyMargin) this.bodyMarginOffset = marginDelta - childMargin;
 		} else if (!isFirstInLoop) {
 			// Adjacent siblings: collapse margins via strut
 			consumedPrevMarginEnd = this.#prevMarginEnd;

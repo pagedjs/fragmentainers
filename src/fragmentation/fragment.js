@@ -78,6 +78,12 @@ export class Fragment {
 		this.needsBlockClip = false;
 		/** CSS Fragmentation §5.3: each fragment occupies a slice of the specified block size. */
 		this.hasFixedBlockSize = false;
+		/**
+		 * First fragmentainer's root only: the block-start margin its container
+		 * renders so the body margin reads as collapsed with the first child's.
+		 * @type {number|null}
+		 */
+		this.bodyMarginOffset = null;
 	}
 
 	/**
