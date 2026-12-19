@@ -37,6 +37,23 @@ offscreen `<content-measure>` element at the available width. The browser
 wraps the text. The inline algorithm measures the lines to determine
 how many fit.
 
+### Writing modes
+
+Layout uses inline and block sizes, so vertical text runs through the same
+algorithms. [flowAxes()](../src/layout/flow-axes.js) converts the browser's
+rects into those sizes: in `vertical-rl` text, a line's block offset comes
+from the right edge of its rect.
+
+The writing mode set on `body` or `html` applies to the whole flow. Column and
+region flows use the writing mode of the page they're attached to.
+
+A vertical box inside horizontal text can't be split, so it moves to the next
+page whole. [WritingModes](../src/handlers/writing-modes.js) finds the
+elements that a rule gives `writing-mode`; every other node takes its
+parent's.
+
+The first page of an RTL or `vertical-rl` book is a left page.
+
 ## Layout
 
 Each layout algorithm implements `*layout()` as a generator. To lay out a child,

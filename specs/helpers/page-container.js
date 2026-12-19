@@ -161,8 +161,8 @@ export class PageContainer extends HTMLElement {
 				);
 			} else if (constraints.pageBoxSize) {
 				this.setPageBox(
-					constraints.pageBoxSize.inlineSize,
-					constraints.pageBoxSize.blockSize,
+					constraints.pageBoxSize.width,
+					constraints.pageBoxSize.height,
 					constraints.margins,
 				);
 			} else if (constraints.contentArea) {

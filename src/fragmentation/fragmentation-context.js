@@ -1,5 +1,6 @@
 import { locate } from "./locate.js";
 import { restoreComposedCounters } from "./counter-state.js";
+import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
 
 /** @import { HandlerRegistry } from "../handlers/registry.js" */
 /** @import { Fragment } from "./fragment.js" */
@@ -126,9 +127,12 @@ export class FragmentationContext extends Iterator {
 		el.fragmentIndex = this.#indexOffset + index;
 		el.constraints = fragment.constraints;
 		el.namedPage = fragment.constraints?.namedPage ?? null;
+		// Orthogonal boxes: their own margin-block-* runs along the other axis, so
+		// the override rules use this to pick the physical margin to truncate.
+		el.dataset.flowWritingMode = flowAxesOf(fragment).writingMode;
 		if (!fragment.constraints.pageBoxSize) {
-			el.style.width = `${contentArea.inlineSize}px`;
-			el.style.height = `${contentArea.blockSize}px`;
+			el.style.inlineSize = `${contentArea.inlineSize}px`;
+			el.style.blockSize = `${contentArea.blockSize}px`;
 		}
 
 		if (fragment.isFirst) el.setAttribute("data-first", "");
@@ -162,6 +166,18 @@ export class FragmentationContext extends Iterator {
 		this.#handlers?.afterCompose({ element: el, fragment });
 		return el;
 	}
+}
+
+/**
+ * The flow axes of the root fragment's flow, or the horizontal-tb axes when
+ * its node has no flow context.
+ *
+ * @param {Fragment} fragment
+ * @returns {import("../layout/flow-axes.js").FlowAxes}
+ */
+function flowAxesOf(fragment) {
+	const node = fragment.node;
+	return node?.hasContext ? node.context.axes : HORIZONTAL_AXES;
 }
 
 /**

@@ -1,0 +1,28 @@
+<!doctype html>
+<link rel="help" href="https://drafts.csswg.org/css-writing-modes-4/#block-flow" />
+<link rel="help" href="https://drafts.csswg.org/css-break-3/#breaking-rules" />
+<meta
+	name="description"
+	content="A vertical-rl paragraph splits between its vertical lines: each page holds as many whole 30px lines as fit its 280px block size, and the next page resumes at the first character of the following line."
+/>
+<style>
+	@page {
+		size: 300px 200px;
+		margin: 10px;
+	}
+	:root {
+		writing-mode: vertical-rl;
+		print-color-adjust: exact;
+	}
+	body {
+		margin: 0;
+	}
+	p {
+		margin: 0;
+		/* WenQuanYi Zen Hei, the Linux sans-serif for CJK, has no vertical advance. */
+		font: 20px/30px IPAGothic, sans-serif;
+		orphans: 1;
+		widows: 1;
+	}
+</style>
+<p>春夏秋冬山川海空雨雪風花鳥月星光森林木竹石田町村道橋門家窓本紙筆墨色音声歌詩書画茶酒米麦春夏秋冬山川海空雨雪風花鳥月星光森林木竹石田町村道橋門家窓本紙筆墨色音声歌詩書画茶酒米麦春夏秋冬山川海空雨雪風花鳥月星光森林木竹石田町村道橋門家窓本紙筆墨色音声歌詩書画茶酒米麦春夏秋冬山川海空雨雪風花鳥月星光森林木竹石田町村道橋門家窓本紙筆墨色音声歌詩書画茶酒米麦春夏秋冬</p>

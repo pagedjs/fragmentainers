@@ -4,6 +4,7 @@ import { StyleResolver } from "./style-resolver.js";
 import { EmulatePrintPixelRatio } from "./normalize.js";
 import { BodyRewriter } from "./body-rewriter.js";
 import { PseudoElements } from "./pseudo-elements.js";
+import { WritingModes } from "./writing-modes.js";
 
 /**
  * Built-in handler classes, in execution order. Frozen: `Fragmenter.handlers`
@@ -16,4 +17,5 @@ export const defaultHandlers = Object.freeze([
 	EmulatePrintPixelRatio,
 	BodyRewriter,
 	PseudoElements,
+	WritingModes,
 ]);

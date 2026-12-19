@@ -1,0 +1,62 @@
+<!doctype html>
+<style>
+	@page {
+		size: 300px 200px;
+		margin: 0;
+	}
+	body {
+		padding: 0;
+		margin: 0;
+	}
+	page-container {
+		--page-width: 300px;
+		--page-height: 200px;
+		--page-margin-top: 10px;
+		--page-margin-right: 10px;
+		--page-margin-bottom: 10px;
+		--page-margin-left: 10px;
+	}
+	:root {
+		print-color-adjust: exact;
+	}
+	page-container::part(body) {
+		writing-mode: vertical-rl;
+		inline-size: 100%;
+		block-size: 100%;
+		margin: 0;
+	}
+	.heading {
+		block-size: 40px;
+		background: black;
+	}
+	.multicol {
+		columns: 2;
+		column-gap: 20px;
+		column-fill: auto;
+	}
+	.block {
+		block-size: 100px;
+	}
+</style>
+<script type="module" src="/specs/helpers/page-container.js"></script>
+<page-container>
+	<div class="heading"></div>
+	<div class="multicol" style="block-size: 240px">
+		<div class="block" style="background: steelblue"></div>
+		<div class="block" style="background: seagreen"></div>
+		<div class="block" style="background: darkorange; block-size: 40px"></div>
+		<div class="block" style="background: darkorange; block-size: 60px"></div>
+		<div class="block" style="background: purple"></div>
+		<div class="block" style="background: goldenrod; block-size: 80px"></div>
+	</div>
+</page-container>
+<page-container>
+	<div class="multicol" style="block-size: 280px">
+		<div class="block" style="background: goldenrod; block-size: 20px"></div>
+		<div class="block" style="background: crimson"></div>
+		<div class="block" style="background: teal"></div>
+		<div class="block" style="background: olive; block-size: 60px"></div>
+		<div class="block" style="background: olive; block-size: 40px"></div>
+		<div class="block" style="background: navy"></div>
+	</div>
+</page-container>

@@ -1,0 +1,63 @@
+<!doctype html>
+<link rel="help" href="https://drafts.csswg.org/css-tables-3/#repeated-headers" />
+<link rel="help" href="https://drafts.csswg.org/css-writing-modes-4/#block-flow" />
+<meta
+	name="description"
+	content="A table in a vertical-rl flow stacks its rows right to left. Its header row repeats at the block start of every page, and four 50px body rows fit after the 40px header in each 280px page."
+/>
+<style>
+	@page {
+		size: 300px 200px;
+		margin: 10px;
+	}
+	:root {
+		writing-mode: vertical-rl;
+		print-color-adjust: exact;
+	}
+	body {
+		margin: 0;
+	}
+	table {
+		border-collapse: collapse;
+		border-spacing: 0;
+	}
+	tr {
+		break-inside: avoid;
+	}
+	td,
+	th {
+		padding: 0;
+		inline-size: 60px;
+	}
+	th {
+		block-size: 40px;
+		background: black;
+	}
+	th.b {
+		background: gray;
+	}
+	td {
+		block-size: 50px;
+	}
+	td.b {
+		inline-size: 100px;
+		background: lightblue;
+	}
+</style>
+<table>
+	<thead>
+		<tr><th></th><th class="b"></th></tr>
+	</thead>
+	<tbody>
+		<tr><td style="background: steelblue"></td><td class="b"></td></tr>
+		<tr><td style="background: seagreen"></td><td class="b"></td></tr>
+		<tr><td style="background: darkorange"></td><td class="b"></td></tr>
+		<tr><td style="background: purple"></td><td class="b"></td></tr>
+		<tr><td style="background: goldenrod"></td><td class="b"></td></tr>
+		<tr><td style="background: crimson"></td><td class="b"></td></tr>
+		<tr><td style="background: teal"></td><td class="b"></td></tr>
+		<tr><td style="background: olive"></td><td class="b"></td></tr>
+		<tr><td style="background: slateblue"></td><td class="b"></td></tr>
+		<tr><td style="background: sienna"></td><td class="b"></td></tr>
+	</tbody>
+</table>

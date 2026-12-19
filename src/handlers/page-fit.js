@@ -41,8 +41,11 @@ class PageFit extends LayoutHandler {
 				fragment.style.setProperty("position", "relative");
 				for (const pf of placed) {
 					const clone = pf.node.element.cloneNode(true);
-					clone.style.setProperty("width", "100%");
-					clone.style.setProperty("height", "100%");
+					// An inline `!important` width or height would outrank the logical sizes.
+					clone.style.removeProperty("width");
+					clone.style.removeProperty("height");
+					clone.style.setProperty("inline-size", "100%");
+					clone.style.setProperty("block-size", "100%");
 					clone.style.setProperty("object-fit", pf.fit);
 					clone.style.setProperty("position", "absolute");
 					clone.style.setProperty("inset", "0");

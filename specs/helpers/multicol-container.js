@@ -15,8 +15,8 @@ const STYLES = `
     gap: var(--column-gap, 0px);
   }
   ::slotted(*) {
-    width: var(--column-width);
-    height: var(--column-height);
+    inline-size: var(--column-width);
+    block-size: var(--column-height);
     overflow: hidden;
     flex-shrink: 0;
   }

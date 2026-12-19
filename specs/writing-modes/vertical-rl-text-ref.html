@@ -1,0 +1,43 @@
+<!doctype html>
+<style>
+	@page {
+		size: 300px 200px;
+		margin: 0;
+	}
+	body {
+		padding: 0;
+		margin: 0;
+	}
+	page-container {
+		--page-width: 300px;
+		--page-height: 200px;
+		--page-margin-top: 10px;
+		--page-margin-right: 10px;
+		--page-margin-bottom: 10px;
+		--page-margin-left: 10px;
+	}
+	:root {
+		print-color-adjust: exact;
+	}
+	page-container::part(body) {
+		writing-mode: vertical-rl;
+		inline-size: 100%;
+		block-size: 100%;
+		margin: 0;
+	}
+	p {
+		margin: 0;
+		/* WenQuanYi Zen Hei, the Linux sans-serif for CJK, has no vertical advance. */
+		font: 20px/30px IPAGothic, sans-serif;
+	}
+</style>
+<script type="module" src="/specs/helpers/page-container.js"></script>
+<page-container>
+	<p>春夏秋冬山川海空雨雪風花鳥月星光森林木竹石田町村道橋門家窓本紙筆墨色音声歌詩書画茶酒米麦春夏秋冬山川海空雨雪風花鳥月星光森林木竹石田町村道橋門家窓本紙筆墨色音声歌</p>
+</page-container>
+<page-container>
+	<p>詩書画茶酒米麦春夏秋冬山川海空雨雪風花鳥月星光森林木竹石田町村道橋門家窓本紙筆墨色音声歌詩書画茶酒米麦春夏秋冬山川海空雨雪風花鳥月星光森林木竹石田町村道橋門家窓本</p>
+</page-container>
+<page-container>
+	<p>紙筆墨色音声歌詩書画茶酒米麦春夏秋冬</p>
+</page-container>

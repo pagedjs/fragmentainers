@@ -60,9 +60,10 @@ test.describe("Phase 4: Monolithic content", () => {
 			const { Fragmenter } = await import("/src/index.js");
 			const root = document.createElement("div");
 			root.style.paddingTop = "30px";
-			root.innerHTML = '<div><img style="display:block;width:100px;height:300px"></div><div>After</div>';
+			root.innerHTML =
+				'<div><img style="display:block;width:100px;height:300px"></div><div>After</div>';
 			const flow = new Fragmenter(root, { width: 300, height: 200, type: "page" });
-			const result = Array.from(flow, el => ({
+			const result = Array.from(flow, (el) => ({
 				image: !!el.querySelector("img"),
 				text: el.textContent.trim(),
 			}));
@@ -70,7 +71,10 @@ test.describe("Phase 4: Monolithic content", () => {
 			return result;
 		});
 
-		expect(pages).toEqual([{ image: true, text: "" }, { image: true, text: "After" }]);
+		expect(pages).toEqual([
+			{ image: true, text: "" },
+			{ image: true, text: "After" },
+		]);
 	});
 
 	test("pushes a nested image when a preceding sibling occupies the page", async ({ page }) => {
@@ -81,7 +85,7 @@ test.describe("Phase 4: Monolithic content", () => {
 			root.innerHTML = `<div style="height:50px">Before</div>
 				<div><img style="display:block;width:100px;height:150px"></div>`;
 			const flow = new Fragmenter(root, { width: 300, height: 200, type: "page" });
-			const result = Array.from(flow, el => !!el.querySelector("img"));
+			const result = Array.from(flow, (el) => !!el.querySelector("img"));
 			flow.destroy();
 			return result;
 		});
@@ -244,6 +248,71 @@ test.describe("Phase 4: Monolithic content", () => {
 
 		expect(result.pageCount).toBe(1);
 		expect(result.p0ChildCount).toBe(2);
+	});
+
+	test("a box whose block flow direction differs from its parent's is monolithic", async ({
+		page,
+	}) => {
+		const result = await page.evaluate(async () => {
+			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { isMonolithic } = await import("/src/layout/layout-helpers.js");
+
+			const container = document.createElement("div");
+			container.style.cssText = "position:absolute;left:-9999px;width:600px";
+			container.innerHTML = `<div>
+        <div style="writing-mode:vertical-rl;height:150px">
+          <div style="writing-mode:vertical-lr;inline-size:50px"></div>
+        </div>
+      </div>`;
+			document.body.appendChild(container);
+
+			const vertical = new DOMLayoutNode(container.firstElementChild).children[0];
+			const out = {
+				perpendicular: isMonolithic(vertical),
+				reversed: isMonolithic(vertical.children[0]),
+			};
+			container.remove();
+			return out;
+		});
+
+		expect(result).toEqual({ perpendicular: true, reversed: true });
+	});
+
+	test("a row with a rotated header cell takes the header's height in the flow", async ({
+		page,
+	}) => {
+		const result = await page.evaluate(async () => {
+			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
+			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
+			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+
+			const container = document.createElement("div");
+			container.style.cssText = "position:absolute;left:-9999px;width:600px";
+			container.innerHTML = `<div>
+        <table style="border-collapse:collapse"><tr>
+          <th style="writing-mode:vertical-rl;height:120px;padding:0">Header</th>
+          <td style="padding:0">x</td>
+        </tr></table>
+        <div style="height:10px"></div>
+      </div>`;
+			document.body.appendChild(container);
+
+			const root = new DOMLayoutNode(container.firstElementChild);
+			const pages = createFragments(
+				root,
+				new ConstraintSpace({
+					availableInlineSize: 600,
+					availableBlockSize: 1000,
+					fragmentainerBlockSize: 1000,
+					fragmentationType: "page",
+				}),
+			);
+			const blockSizes = pages[0].childFragments.map((f) => f.blockSize);
+			container.remove();
+			return blockSizes;
+		});
+
+		expect(result).toEqual([120, 10]);
 	});
 
 	test("a monolithic element with block children is not fragmented", async ({ page }) => {

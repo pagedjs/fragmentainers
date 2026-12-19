@@ -8,6 +8,7 @@ import {
 	requiredPageSide,
 	isSideSpecificBreak,
 } from "../resolvers/page-resolver.js";
+import { RegionResolver } from "../resolvers/region-resolver.js";
 import { CounterState, declaresCounters, parseCounterDirective, walkFragmentTree } from "./counter-state.js";
 import { ConstraintSpace, FRAGMENTATION_COLUMN } from "./constraint-space.js";
 import { Fragment } from "./fragment.js";
@@ -29,7 +30,7 @@ const INLINE_COUNTERS = "[style*=counter i], style, link";
 /** @import { LayoutHandler } from "../handlers/handler.js" */
 /** @import { HandlerRegistry } from "../handlers/registry.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
-/** @import { RegionResolver } from "../resolvers/region-resolver.js" */
+/** @import { FlowAxes } from "../layout/flow-axes.js" */
 
 const MAX_ZERO_PROGRESS = 5;
 
@@ -82,6 +83,29 @@ export class LayoutPassLimitError extends Error {
 		this.handlers = Object.freeze([...handlers]);
 		this.elements = Object.freeze([...elements]);
 	}
+}
+
+/**
+ * The constraint space of a fixed-size flow. A missing dimension copies the
+ * other, so one size gives a square fragmentainer.
+ *
+ * @param {{ width?: number, height?: number, inlineSize?: number, blockSize?: number, type?: string }} options
+ * @param {FlowAxes} axes - The flow's principal axes
+ * @returns {ConstraintSpace}
+ */
+function fixedConstraintSpace({ width, height, inlineSize, blockSize, type }, axes) {
+	const physicalWidth = width || height;
+	const physicalHeight = height || width;
+	let inline = inlineSize || (axes.isVertical ? physicalHeight : physicalWidth);
+	let block = blockSize || (axes.isVertical ? physicalWidth : physicalHeight);
+	inline ||= block;
+	block ||= inline;
+	return new ConstraintSpace({
+		availableInlineSize: inline,
+		availableBlockSize: block,
+		fragmentainerBlockSize: block,
+		fragmentationType: type || FRAGMENTATION_COLUMN,
+	});
 }
 
 function hasPlacedContent(fragment) {
@@ -208,7 +232,9 @@ function findBlockAncestor(node, targetEl) {
  * Accepts options in priority order:
  * - `constraintSpace` — bypasses `@page` rules
  * - `resolver` — pre-configured PageResolver or RegionResolver
- * - `width` / `height` — fixed dimensions in CSS pixels
+ * - `width` / `height` / `inlineSize` / `blockSize` — a fixed fragmentainer
+ *   size in CSS pixels. `width` and `height` are physical; `inlineSize` and
+ *   `blockSize` follow the writing mode and override them on their axis.
  * - Otherwise, resolves `@page` rules from the content stylesheets,
  *   defaulting to US Letter.
  *
@@ -230,6 +256,7 @@ export class Fragmenter extends Iterator {
 	#styles;
 	#resolver;
 	#constraintSpace;
+	#fixedSize = false;
 	#options;
 	// Stepper state (initialized lazily on first next() call)
 	#tree = null;
@@ -280,8 +307,14 @@ export class Fragmenter extends Iterator {
 	 *   uses document.adoptedStyleSheets when non-empty, else document.styleSheets.
 	 * @param {ConstraintSpace} [options.constraintSpace] - Direct constraint space (bypasses `@page` rules)
 	 * @param {PageResolver|RegionResolver} [options.resolver] - Pre-configured resolver
-	 * @param {number} [options.width] - Container width in CSS px
-	 * @param {number} [options.height] - Container height in CSS px
+	 * @param {number} [options.width] - Fragmentainer width in CSS px, mapped
+	 *   onto the inline or block axis by the principal writing mode
+	 * @param {number} [options.height] - Fragmentainer height in CSS px, mapped
+	 *   the same way as `width`
+	 * @param {number} [options.inlineSize] - Fragmentainer inline size in CSS px;
+	 *   overrides the size `width`/`height` give that axis
+	 * @param {number} [options.blockSize] - Fragmentainer block size in CSS px;
+	 *   overrides the size `width`/`height` give that axis
 	 * @param {string} [options.type="column"] - Fixed-size fragmentation defaults to `"column"`.
 	 * @param {number} [options.devicePixelRatio] - Target device pixel ratio for line-height rounding.
 	 *   At 1, line-height: normal is floored to integers (matching print/PDF).
@@ -343,15 +376,10 @@ export class Fragmenter extends Iterator {
 			this.#resolver = null;
 		} else if (options.resolver) {
 			this.#resolver = options.resolver;
-		} else if (options.width || options.height) {
-			const w = options.width || options.height;
-			const h = options.height || options.width;
-			this.#constraintSpace = new ConstraintSpace({
-				availableInlineSize: w,
-				availableBlockSize: h,
-				fragmentainerBlockSize: h,
-				fragmentationType: options.type || FRAGMENTATION_COLUMN,
-			});
+		} else if (options.width || options.height || options.inlineSize || options.blockSize) {
+			// Resolved once the principal writing mode is read: width and
+			// height land on the logical axes it names.
+			this.#fixedSize = true;
 			this.#resolver = null;
 		}
 		this.#isPageBased = this.#resolver instanceof PageResolver;
@@ -1147,8 +1175,8 @@ export class Fragmenter extends Iterator {
 
 		// Check if a side-specific break requires a blank page before layout.
 		// Only resolvers that number page sides can answer this; a region
-		// resolver has no recto/verso.
-		if (this.#resolver?.isVerso) {
+		// resolver has no left or right page.
+		if (this.#resolver?.isLeftPage) {
 			let sideValue = resolveForcedBreakValue(this.#breakToken);
 			if (!isSideSpecificBreak(sideValue)) {
 				const nextBreakBefore = resolveNextPageBreakBefore(this.#tree, this.#breakToken);
@@ -1158,9 +1186,9 @@ export class Fragmenter extends Iterator {
 					sideValue = null;
 				}
 			}
-			const side = requiredPageSide(sideValue);
+			const side = requiredPageSide(sideValue, this.#resolver.pageProgression);
 			if (side !== null) {
-				const isLeft = this.#resolver.isVerso(this.#fragmentainerIndex);
+				const isLeft = this.#resolver.isLeftPage(this.#fragmentainerIndex);
 				const currentSide = isLeft ? "left" : "right";
 				if (currentSide !== side) {
 					// Wrong side — emit a blank page without running layout
@@ -1314,6 +1342,19 @@ export class Fragmenter extends Iterator {
 	}
 
 	/**
+	 * Map the flow's fragmentainer sizes through its principal axes, once
+	 * they are known: the resolver's rect and page-box reads, and the fixed
+	 * `width`/`height` options.
+	 */
+	#adoptFlowAxes() {
+		const { axes } = this.#flowContext;
+		if (this.#resolver instanceof PageResolver || this.#resolver instanceof RegionResolver) {
+			this.#resolver.axes = axes;
+		}
+		if (this.#fixedSize) this.#constraintSpace = fixedConstraintSpace(this.#options, axes);
+	}
+
+	/**
 	 * Internal sync initialization.
 	 */
 	#layout(forceUpdate = false) {
@@ -1355,7 +1396,8 @@ export class Fragmenter extends Iterator {
 			// For page-based flows, prepend UA defaults (body margin)
 			// so the slot matches the browser's body element.
 			this.#isPageBased =
-				this.#resolver instanceof PageResolver || (!this.#resolver && !this.#constraintSpace);
+				this.#resolver instanceof PageResolver ||
+				(!this.#resolver && !this.#constraintSpace && !this.#fixedSize);
 			const layoutStyles = this.#isPageBased ? [UA_DEFAULTS, ...styles] : styles;
 			// Set target devicePixelRatio before handlers init and measurement.
 			// Explicit option overrides window.devicePixelRatio.
@@ -1365,15 +1407,20 @@ export class Fragmenter extends Iterator {
 			this.#flowContext.handlers.init({ ...this.#options, isPageBased: this.#isPageBased });
 			this.#flowContext.cloneMap.clear();
 			// Auto-create resolver from @page rules in styles if neither set
-			if (!this.#resolver && !this.#constraintSpace) {
+			if (!this.#resolver && !this.#constraintSpace && !this.#fixedSize) {
 				this.#resolver = PageResolver.fromStyleSheets(styles);
 			}
 			// Read before setup moves the content into the measurer.
 			this.#inlineCounters = content.querySelector(INLINE_COUNTERS) !== null;
 			this.#counterStyles = null;
-			this.#measurer = new Measurer(content, layoutStyles, this.#flowContext);
+			this.#measurer = new Measurer(content, layoutStyles, this.#flowContext, {
+				inheritWritingMode: !this.#isPageBased,
+			});
 			this.#prepared = true;
-			const contentRoot = this.#measurer.setup(this.#seedConstraintSpace());
+			const contentRoot = this.#measurer.setup(() => {
+				this.#adoptFlowAxes();
+				return this.#seedConstraintSpace();
+			});
 
 			this.#tree = this.#rootNode(contentRoot);
 			this.#measureElement = { applyConstraintSpace: () => {} };
@@ -1390,6 +1437,11 @@ export class Fragmenter extends Iterator {
 			// measure, so the flow drives a NullMeasurer and composes nothing.
 			this.#tree = content;
 			this.#tree.context = this.#flowContext;
+			// No principal writing mode is read, so the resolver keeps the axes
+			// its caller gave it.
+			if (this.#fixedSize) {
+				this.#constraintSpace = fixedConstraintSpace(this.#options, this.#flowContext.axes);
+			}
 			this.#measurer = new NullMeasurer(content);
 			this.#measureElement = { applyConstraintSpace: () => {} };
 		}

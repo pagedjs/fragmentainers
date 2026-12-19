@@ -1,6 +1,10 @@
 import { DOMLayoutNode } from "../layout/layout-node.js";
 import { isForcedBreakValue } from "../fragmentation/tokens.js";
-import { compareSpecificity, selectorSpecificity, splitSelectorList } from "../styles/selector-utils.js";
+import {
+	compareSpecificity,
+	selectorSpecificity,
+	splitSelectorList,
+} from "../styles/selector-utils.js";
 import { walkSheets, wrappersActive } from "../styles/walk-rules.js";
 import { isPersistent } from "../markers.js";
 import { uaDisplay } from "../styles/ua-defaults.js";
@@ -116,7 +120,13 @@ function resolveDisplayValues(elements, styles) {
 		if (!d) return;
 		const imp = rule.style.getPropertyPriority("display") === "important";
 		for (const selector of splitSelectorList(rule.selectorText)) {
-			displayRules.push({ selector, spec: selectorSpecificity(selector), order: order++, display: d, imp });
+			displayRules.push({
+				selector,
+				spec: selectorSpecificity(selector),
+				order: order++,
+				display: d,
+				imp,
+			});
 		}
 	});
 
@@ -196,6 +206,7 @@ const SKIP_DISPLAYS = new Set(["table-column", "table-column-group", "none"]);
  * @param {DocumentFragment} content - Content to measure
  * @param {CSSStyleSheet[]} styles - Stylesheets applied during measurement
  * @param {import('../fragmentation/flow-context.js').FlowContext} [context] - Owning flow context
+ * @param {{ inheritWritingMode?: boolean }} [options] - Measurement options
  * @returns {Measurer} DOM measurement coordinator
  */
 export class Measurer {
@@ -219,6 +230,9 @@ export class Measurer {
 	#unsettled = null;
 
 	#context;
+	#inheritWritingMode;
+	/** @type {{ writingMode: string }} */
+	#slotBox;
 
 	/**
 	 * @param {DocumentFragment} content
@@ -227,11 +241,25 @@ export class Measurer {
 	 *   the owning flow's context; its handlers drive measurement hooks and
 	 *   every layout node created here carries it. Defaults to a context
 	 *   built from the handler catalog for flow-less callers.
+	 * @param {object} [options]
+	 * @param {boolean} [options.inheritWritingMode=false] - Take the principal
+	 *   writing mode and direction from the document the container is attached
+	 *   to, where a flow without page boxes places its fragmentainers. Page
+	 *   flows leave it off: their principal writing mode comes from the
+	 *   content's own body/html rules.
 	 */
-	constructor(content, styles, context = new FlowContext()) {
+	constructor(content, styles, context = new FlowContext(), { inheritWritingMode = false } = {}) {
 		this.#content = content;
 		this.#styles = styles;
 		this.#context = context;
+		this.#inheritWritingMode = inheritWritingMode;
+		// Parent box of the top-level nodes: the slot, whose computed writing
+		// mode is the principal one.
+		this.#slotBox = {
+			get writingMode() {
+				return context.principalWritingMode.writingMode;
+			},
+		};
 	}
 
 	get #handlers() {
@@ -239,7 +267,7 @@ export class Measurer {
 	}
 
 	#createNode(el) {
-		const node = new DOMLayoutNode(el);
+		const node = new DOMLayoutNode(el, this.#slotBox);
 		node.context = this.#context;
 		return node;
 	}
@@ -249,9 +277,13 @@ export class Measurer {
 	 * the content for layout. If multiple segments are detected, only the
 	 * first segment's content is measured.
 	 *
+	 * @param {(() => import('../fragmentation/constraint-space.js').ConstraintSpace|null)|null} [resolveConstraintSpace]
+	 *   called once the principal writing mode is known, for the space to
+	 *   measure against; it runs after that read so page sides and page
+	 *   geometry can depend on it
 	 * @returns {Element} the content root (slot element)
 	 */
-	setup(constraintSpace = null) {
+	setup(resolveConstraintSpace = null) {
 		// Walk CSS rules, then let handlers prepare the full source content.
 		// The PseudoElements handler contributes ::before/::after companion,
 		// relocation, and suppression rules via matchRule/appendRules.
@@ -280,20 +312,22 @@ export class Measurer {
 		const boundaries = findSegmentBoundaries(this.#breakProps);
 
 		if (boundaries.length <= 1) {
-			return this.#setupSingle(constraintSpace);
+			return this.#setupSingle(resolveConstraintSpace);
 		}
-		return this.#setupSegmented(boundaries, flowElements, constraintSpace);
+		return this.#setupSegmented(boundaries, flowElements, resolveConstraintSpace);
 	}
 
-	#setupSingle(constraintSpace) {
+	#setupSingle(resolveConstraintSpace) {
 		const measurer = this.#createMeasurer();
 		measurer.injectFragment(this.#content, this.#styles);
 		document.body.appendChild(measurer);
 
-		// Every write lands before the one reflow: the width (when known, so
-		// the browser never lays out at the contained 0px host size), which
-		// handlers with auxiliary measurers receive at the same time, then
-		// the handlers' DOM mutations.
+		// Every write lands before the one reflow: the host's principal writing
+		// mode, the width (when known, so the browser never lays out at the
+		// contained 0px host size), which handlers with auxiliary measurers
+		// receive at the same time, then the handlers' DOM mutations.
+		this.#readPrincipalWritingMode(measurer);
+		const constraintSpace = resolveConstraintSpace?.() ?? null;
 		if (constraintSpace) this.#applyConstraintSpace(measurer, constraintSpace);
 		const input = { root: measurer.contentRoot, segment: 0, pass: this.#context.layoutPass };
 		this.#handlers.beforeMeasurement(input);
@@ -307,7 +341,7 @@ export class Measurer {
 		return measurer.contentRoot;
 	}
 
-	#setupSegmented(boundaries, flowElements, constraintSpace) {
+	#setupSegmented(boundaries, flowElements, resolveConstraintSpace) {
 		this.#segments = [];
 		for (let i = 0; i < boundaries.length; i++) {
 			const start = boundaries[i];
@@ -340,6 +374,8 @@ export class Measurer {
 		const measurer = this.#createMeasurer();
 		measurer.setupEmpty(this.#styles);
 		document.body.appendChild(measurer);
+		this.#readPrincipalWritingMode(measurer);
+		const constraintSpace = resolveConstraintSpace?.() ?? null;
 		if (constraintSpace) this.#applyConstraintSpace(measurer, constraintSpace);
 
 		this.#measureElement = measurer;
@@ -363,16 +399,20 @@ export class Measurer {
 		if (
 			isForcedBreakValue(this.#breakProps[next.start].breakBefore) ||
 			isForcedBreakValue(this.#breakProps[first.end - 1].breakAfter)
-		) return false;
+		)
+			return false;
 		for (let i = first.start; i < first.end; i++) {
 			if (this.#breakProps[i].page !== null) return false;
 			const element = this.#flowElements[i];
 			const style = getComputedStyle(element);
 			if (
-				element.children.length > 0 || hasNonCollapsibleText(element.textContent) ||
-				element.getBoundingClientRect().height > 0 ||
-				parseFloat(style.marginTop) || parseFloat(style.marginBottom)
-			) return false;
+				element.children.length > 0 ||
+				hasNonCollapsibleText(element.textContent) ||
+				this.#context.axes.blockSize(element.getBoundingClientRect()) > 0 ||
+				parseFloat(style.marginBlockStart) ||
+				parseFloat(style.marginBlockEnd)
+			)
+				return false;
 		}
 		first.end = next.end;
 		this.#segments.splice(1, 1);
@@ -599,6 +639,7 @@ export class Measurer {
 		if (this.#segments) measurer.setupEmpty(this.#styles);
 		else measurer.injectFragment(this.#content, this.#styles);
 		document.body.appendChild(measurer);
+		measurer.applyPrincipalWritingMode(this.#context.principalWritingMode);
 		if (constraintSpace) this.#applyConstraintSpace(measurer, constraintSpace);
 		this.#measureElement = measurer;
 
@@ -623,6 +664,28 @@ export class Measurer {
 		if (!this.#measureElement) return;
 		this.#applyConstraintSpace(this.#measureElement, constraintSpace);
 		this.#settle();
+	}
+
+	/**
+	 * Read the principal writing mode off the slot, the body stand-in, and
+	 * hand it to the host and the flow context. It reads no geometry, so it
+	 * forces no layout before the setup reflow, but it does force a style
+	 * recalc.
+	 */
+	#readPrincipalWritingMode(measurer) {
+		if (this.#inheritWritingMode) measurer.inheritPrincipalWritingMode();
+		// Page flow with no rule or `dir` to set it: the slot computes the
+		// initial values under the host's `all: initial`.
+		const initial =
+			!this.#inheritWritingMode &&
+			!this.#context.writingModeRules &&
+			!measurer.contentRoot.hasAttribute("dir");
+		const style = initial ? null : getComputedStyle(measurer.contentRoot);
+		const principal = style
+			? { writingMode: style.writingMode, direction: style.direction }
+			: { writingMode: "horizontal-tb", direction: "ltr" };
+		this.#context.setPrincipalWritingMode(principal);
+		measurer.applyPrincipalWritingMode(principal);
 	}
 
 	#applyConstraintSpace(measurer, constraintSpace) {

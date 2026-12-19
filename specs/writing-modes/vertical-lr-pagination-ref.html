@@ -1,0 +1,51 @@
+<!doctype html>
+<style>
+	@page {
+		size: 300px 200px;
+		margin: 0;
+	}
+	body {
+		padding: 0;
+		margin: 0;
+	}
+	page-container {
+		--page-width: 300px;
+		--page-height: 200px;
+		--page-margin-top: 10px;
+		--page-margin-bottom: 30px;
+	}
+	page-container.left {
+		--page-margin-right: 20px;
+		--page-margin-left: 60px;
+	}
+	page-container.right {
+		--page-margin-right: 60px;
+		--page-margin-left: 10px;
+	}
+	:root {
+		print-color-adjust: exact;
+	}
+	page-container::part(body) {
+		writing-mode: vertical-lr;
+		inline-size: 100%;
+		block-size: 100%;
+		margin: 0;
+	}
+	.short {
+		inline-size: 80px;
+	}
+</style>
+<script type="module" src="/specs/helpers/page-container.js"></script>
+<page-container class="right">
+	<div style="block-size: 100px; background: steelblue"></div>
+	<div class="short" style="block-size: 100px; background: darkorange"></div>
+	<div style="block-size: 30px; background: seagreen"></div>
+</page-container>
+<page-container class="left">
+	<div style="block-size: 70px; background: seagreen"></div>
+	<div class="short" style="block-size: 100px; background: purple"></div>
+	<div style="block-size: 50px; background: goldenrod"></div>
+</page-container>
+<page-container class="right">
+	<div style="block-size: 50px; background: goldenrod"></div>
+</page-container>

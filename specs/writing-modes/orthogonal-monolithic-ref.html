@@ -1,0 +1,49 @@
+<!doctype html>
+<style>
+	@page {
+		size: 300px 300px;
+		margin: 0;
+	}
+	body {
+		padding: 0;
+		margin: 0;
+	}
+	page-container {
+		--page-width: 300px;
+		--page-height: 300px;
+		--page-margin-top: 10px;
+		--page-margin-right: 10px;
+		--page-margin-bottom: 10px;
+		--page-margin-left: 10px;
+	}
+	:root {
+		print-color-adjust: exact;
+	}
+	page-container::part(body) {
+		margin: 0;
+	}
+	.filler {
+		height: 100px;
+	}
+	.vertical {
+		display: flex;
+		flex-direction: row-reverse;
+		width: 120px;
+		height: 150px;
+	}
+	.vertical > div {
+		width: 40px;
+	}
+</style>
+<script type="module" src="/specs/helpers/page-container.js"></script>
+<page-container>
+	<div class="filler" style="background: steelblue"></div>
+	<div class="filler" style="background: seagreen"></div>
+</page-container>
+<page-container>
+	<div class="vertical">
+		<div style="background: darkorange"></div>
+		<div style="background: purple"></div>
+		<div style="background: goldenrod"></div>
+	</div>
+</page-container>

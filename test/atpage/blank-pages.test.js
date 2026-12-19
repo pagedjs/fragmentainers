@@ -205,7 +205,7 @@ test.describe("forcedBreakValue on tokens", () => {
 				],
 			});
 
-			const resolver = new PageResolver([], { inlineSize: 600, blockSize: 1000 });
+			const resolver = new PageResolver([], { width: 600, height: 1000 });
 			const pages = createFragments(root, resolver);
 
 			const forcedToken = pages[0].breakToken.childBreakTokens[0];
@@ -231,7 +231,7 @@ test.describe("forcedBreakValue on tokens", () => {
 				],
 			});
 
-			const resolver = new PageResolver([], { inlineSize: 600, blockSize: 1000 });
+			const resolver = new PageResolver([], { width: 600, height: 1000 });
 			const pages = createFragments(root, resolver);
 
 			const forcedToken = pages[0].breakToken.childBreakTokens[0];
@@ -256,7 +256,7 @@ test.describe("Blank page insertion", () => {
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const { blockNode } = await import("/test/fixtures/nodes.js");
 
-			const SIZE = { inlineSize: 600, blockSize: 1000 };
+			const SIZE = { width: 600, height: 1000 };
 			const root = blockNode({
 				children: [
 					blockNode({ debugName: "A", blockSize: 50 }),
@@ -285,7 +285,7 @@ test.describe("Blank page insertion", () => {
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const { blockNode } = await import("/test/fixtures/nodes.js");
 
-			const SIZE = { inlineSize: 600, blockSize: 1000 };
+			const SIZE = { width: 600, height: 1000 };
 			const root = blockNode({
 				children: [
 					blockNode({ debugName: "A", blockSize: 50 }),
@@ -314,7 +314,7 @@ test.describe("Blank page insertion", () => {
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const { blockNode } = await import("/test/fixtures/nodes.js");
 
-			const SIZE = { inlineSize: 600, blockSize: 1000 };
+			const SIZE = { width: 600, height: 1000 };
 			const root = blockNode({
 				children: [
 					blockNode({ debugName: "A", blockSize: 50 }),
@@ -336,7 +336,7 @@ test.describe("Blank page insertion", () => {
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const { blockNode } = await import("/test/fixtures/nodes.js");
 
-			const SIZE = { inlineSize: 600, blockSize: 1000 };
+			const SIZE = { width: 600, height: 1000 };
 			const root = blockNode({
 				children: [
 					blockNode({ debugName: "A", blockSize: 50 }),
@@ -357,13 +357,39 @@ test.describe("Blank page insertion", () => {
 		expect(result.page1Blank).toBe(false);
 	});
 
+	test("break-before: right and recto diverge in a right-to-left progression", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
+			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
+			const { flowAxes } = await import("/src/layout/flow-axes.js");
+			const { blockNode } = await import("/test/fixtures/nodes.js");
+
+			const SIZE = { width: 600, height: 1000 };
+			const run = (breakBefore) => {
+				const root = blockNode({
+					children: [
+						blockNode({ debugName: "A", blockSize: 50 }),
+						blockNode({ debugName: "B", blockSize: 50, breakBefore }),
+					],
+				});
+				const resolver = new PageResolver([], SIZE);
+				resolver.axes = flowAxes("horizontal-tb", "rtl");
+				return createFragments(root, resolver).map((p) => p.isBlank);
+			};
+			return { right: run("right"), recto: run("recto") };
+		});
+		// Page 1 is verso and on the right: `right` lands there, `recto` skips it.
+		expect(result.right).toEqual([false, false]);
+		expect(result.recto).toEqual([false, true, false]);
+	});
+
 	test("no blank page when already on correct side", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const { blockNode } = await import("/test/fixtures/nodes.js");
 
-			const SIZE = { inlineSize: 600, blockSize: 1000 };
+			const SIZE = { width: 600, height: 1000 };
 			const root = blockNode({
 				children: [
 					blockNode({ debugName: "A", blockSize: 50 }),
@@ -389,7 +415,7 @@ test.describe("Blank page insertion", () => {
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const { blockNode } = await import("/test/fixtures/nodes.js");
 
-			const SIZE = { inlineSize: 600, blockSize: 1000 };
+			const SIZE = { width: 600, height: 1000 };
 			const root = blockNode({
 				children: [
 					blockNode({ debugName: "A", blockSize: 50, breakAfter: "right" }),
@@ -411,7 +437,7 @@ test.describe("Blank page insertion", () => {
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const { blockNode } = await import("/test/fixtures/nodes.js");
 
-			const SIZE = { inlineSize: 600, blockSize: 1000 };
+			const SIZE = { width: 600, height: 1000 };
 			const root = blockNode({
 				children: [
 					blockNode({ debugName: "A", blockSize: 50 }),
@@ -441,7 +467,7 @@ test.describe("Blank page insertion", () => {
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const { blockNode } = await import("/test/fixtures/nodes.js");
 
-			const SIZE = { inlineSize: 600, blockSize: 1000 };
+			const SIZE = { width: 600, height: 1000 };
 			const root = blockNode({
 				children: [
 					blockNode({ debugName: "A", blockSize: 50 }),
@@ -473,7 +499,7 @@ test.describe("Blank page insertion", () => {
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const { blockNode } = await import("/test/fixtures/nodes.js");
 
-			const SIZE = { inlineSize: 600, blockSize: 1000 };
+			const SIZE = { width: 600, height: 1000 };
 			const root = blockNode({
 				children: [
 					blockNode({ debugName: "A", blockSize: 50 }),
@@ -502,7 +528,7 @@ test.describe(":blank pseudo-class matching", () => {
 
 			const resolver = new PageResolver(
 				[new PageRule({ pseudo: ["blank"], margin: { top: "100px" } })],
-				{ inlineSize: 600, blockSize: 1000 },
+				{ width: 600, height: 1000 },
 			);
 
 			const normal = resolver.resolve(0, null, null, false);
@@ -523,7 +549,7 @@ test.describe(":blank pseudo-class matching", () => {
 			const { PageRule, PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const resolver = new PageResolver(
 				[new PageRule({ pseudo: ["blank", "left"], margin: { top: "50px" } })],
-				{ inlineSize: 600, blockSize: 1000 },
+				{ width: 600, height: 1000 },
 			);
 			return {
 				blankLeft: resolver.resolve(1, null, null, true).margins.top,
@@ -542,7 +568,7 @@ test.describe(":blank pseudo-class matching", () => {
 
 			const resolver = new PageResolver(
 				[new PageRule({ pseudo: ["blank"], size: "400px 400px" })],
-				{ inlineSize: 600, blockSize: 1000 },
+				{ width: 600, height: 1000 },
 			);
 
 			const c = resolver.resolve(0, null, null, false);
@@ -567,7 +593,7 @@ test.describe("First page blank page edge case", () => {
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const { blockNode } = await import("/test/fixtures/nodes.js");
 
-			const SIZE = { inlineSize: 600, blockSize: 1000 };
+			const SIZE = { width: 600, height: 1000 };
 			const root = blockNode({
 				children: [
 					blockNode({ debugName: "A", blockSize: 50, breakBefore: "left" }),
@@ -596,7 +622,7 @@ test.describe("First page blank page edge case", () => {
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const { blockNode } = await import("/test/fixtures/nodes.js");
 
-			const SIZE = { inlineSize: 600, blockSize: 1000 };
+			const SIZE = { width: 600, height: 1000 };
 			const root = blockNode({
 				children: [
 					blockNode({ debugName: "A", blockSize: 50, breakBefore: "right" }),

@@ -9,5 +9,6 @@ export { BodyRewriter } from "./handlers/body-rewriter.js";
 export { PseudoElements, isPseudoElement } from "./handlers/pseudo-elements.js";
 export { PageFloat } from "./handlers/page-float.js";
 export { MutationSync } from "./handlers/mutation-sync.js";
+export { WritingModes } from "./handlers/writing-modes.js";
 export { markPersistent, markNativePseudo } from "./markers.js";
 export { FragPseudoElement, pseudoFor } from "./components/frag-pseudo.js";

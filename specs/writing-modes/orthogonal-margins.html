@@ -1,0 +1,45 @@
+<!doctype html>
+<link rel="help" href="https://drafts.csswg.org/css-writing-modes-4/#orthogonal-flows" />
+<link rel="help" href="https://drafts.csswg.org/css-break-3/#break-margins" />
+<meta
+	name="description"
+	content="A vertical-rl box inside a horizontal-tb flow takes its margins in the flow from its top and bottom sides. Pushed to the next page by an unforced break, its top margin is truncated, and its bottom margin still separates it from the following block."
+/>
+<style>
+	@page {
+		size: 300px 300px;
+		margin: 10px;
+	}
+	:root {
+		print-color-adjust: exact;
+	}
+	body {
+		margin: 0;
+	}
+	.filler {
+		height: 100px;
+	}
+	.vertical {
+		writing-mode: vertical-rl;
+		width: 120px;
+		height: 150px;
+		margin-top: 40px;
+		margin-right: 30px;
+		margin-bottom: 20px;
+		margin-left: 0;
+	}
+	.vertical > div {
+		block-size: 40px;
+	}
+	.after {
+		height: 60px;
+	}
+</style>
+<div class="filler" style="background: steelblue"></div>
+<div class="filler" style="background: seagreen"></div>
+<div class="vertical">
+	<div style="background: darkorange"></div>
+	<div style="background: purple"></div>
+	<div style="background: goldenrod"></div>
+</div>
+<div class="after" style="background: crimson"></div>

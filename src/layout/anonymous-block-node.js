@@ -6,6 +6,7 @@ import {
 	measurementRange,
 } from "../measurement/line-box.js";
 import { LayoutNode } from "./layout-node-base.js";
+import { HORIZONTAL_AXES } from "./flow-axes.js";
 
 /** @import { DOMLayoutNode } from "./layout-node.js" */
 
@@ -64,7 +65,9 @@ export class AnonymousBlockNode extends LayoutNode {
 	}
 
 	get whiteSpace() {
-		return this.#parentNode?.whiteSpace ?? (getComputedStyle(this.#parentElement).whiteSpace || "normal");
+		return (
+			this.#parentNode?.whiteSpace ?? (getComputedStyle(this.#parentElement).whiteSpace || "normal")
+		);
 	}
 
 	#parentIntegerProperty(name) {
@@ -85,22 +88,30 @@ export class AnonymousBlockNode extends LayoutNode {
 		// `line-height: normal` resolves via Range getClientRects (a forced
 		// layout); cache it like DOMLayoutNode since it's read repeatedly per pass.
 		if (this.#lineHeightCache === null) {
-			this.#lineHeightCache = this.#parentNode?.lineHeight ?? getLineHeight(this.#parentElement);
+			this.#lineHeightCache =
+				this.#parentNode?.lineHeight ?? getLineHeight(this.#parentElement, this.#axes);
 		}
 		return this.#lineHeightCache;
 	}
 
+	get #axes() {
+		return this.hasContext ? this.context.axes : HORIZONTAL_AXES;
+	}
+
 	get measurer() {
-		return getSharedMeasurer();
+		return getSharedMeasurer(this.#axes);
 	}
 
 	/**
-	 * Bounding rect of the anonymous block's inline content,
-	 * measured via a Range across the child nodes.
+	 * Bounding rect of the anonymous block's inline content, measured with a
+	 * Range across the child nodes. The rect is in physical coordinates, so
+	 * callers convert it with the flow's axes.
+	 *
+	 * @returns {DOMRectReadOnly|{top: number, right: number, bottom: number, left: number, width: number, height: number}}
 	 */
 	get contentRect() {
 		const nodes = this.#childNodes;
-		if (nodes.length === 0) return { top: 0, height: 0 };
+		if (nodes.length === 0) return { top: 0, right: 0, bottom: 0, left: 0, width: 0, height: 0 };
 		const range = measurementRange();
 		range.setStartBefore(nodes[0]);
 		range.setEndAfter(nodes[nodes.length - 1]);
@@ -132,11 +143,11 @@ export class AnonymousBlockNode extends LayoutNode {
 			parent.paddingBlockStart +
 			parent.borderBlockEnd +
 			parent.paddingBlockEnd;
-		const extent = element.getBoundingClientRect().height - insets;
+		const extent = this.#axes.blockSize(element.getBoundingClientRect()) - insets;
 		return extent > 0 ? extent : null;
 	}
 
 	measureLines() {
-		return measureLinesAcrossNodes(this.#childNodes);
+		return measureLinesAcrossNodes(this.#childNodes, this.#axes);
 	}
 }

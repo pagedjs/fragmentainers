@@ -19,8 +19,8 @@ test.describe("LayoutHandler.afterCompose", () => {
 						hasLast: element.hasAttribute("data-last"),
 							composeVisible: element.hasAttribute("data-compose"),
 							contentVisible: element.querySelector("span")?.textContent,
-							width: element.style.width,
-							height: element.style.height,
+							inlineSize: element.style.inlineSize,
+							blockSize: element.style.blockSize,
 							constraintBlockSize: element.constraints.contentArea.blockSize,
 					});
 					element.setAttribute("data-first-handler", "");
@@ -72,8 +72,8 @@ test.describe("LayoutHandler.afterCompose", () => {
 				hasLast: true,
 				composeVisible: true,
 				contentVisible: "composed",
-				width: "320px",
-				height: "480px",
+				inlineSize: "320px",
+				blockSize: "480px",
 				constraintBlockSize: 480,
 			},
 			{
@@ -97,8 +97,8 @@ test.describe("LayoutHandler.afterCompose", () => {
 					calls.push({
 							isBlankFragment: fragment.isBlank,
 							hasBlankAttribute: element.hasAttribute("data-blank-page"),
-							width: element.style.width,
-							height: element.style.height,
+							inlineSize: element.style.inlineSize,
+							blockSize: element.style.blockSize,
 							constraintBlockSize: element.constraints.contentArea.blockSize,
 						childCount: element.childNodes.length,
 					});
@@ -125,8 +125,8 @@ test.describe("LayoutHandler.afterCompose", () => {
 			{
 				isBlankFragment: true,
 				hasBlankAttribute: true,
-				width: "320px",
-				height: "480px",
+				inlineSize: "320px",
+				blockSize: "480px",
 				constraintBlockSize: 480,
 				childCount: 0,
 			},
@@ -158,7 +158,7 @@ test.describe("LayoutHandler.afterCompose", () => {
 				template.innerHTML = `<div style="height:50px;margin:0"></div>
 					<div style="height:50px;margin:0;break-before:right"></div>`;
 				layout = new Fragmenter(template.content, {
-					resolver: new PageResolver([], { inlineSize: 300, blockSize: 100 }),
+					resolver: new PageResolver([], { width: 300, height: 100 }),
 				});
 				const contextResult = layout.flow();
 				const context = Array.from(contextResult);

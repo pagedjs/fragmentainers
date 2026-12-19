@@ -56,12 +56,15 @@ function runGenerator(algorithm) {
 
 /**
  * Select the first matching algorithm in this order: multicol, flex,
- * grid, inline, table row, then block container.
+ * grid, inline, table row, then block container. An orthogonal flow root
+ * goes to the block container whatever its display, which places it as
+ * monolithic.
  *
  * @param {LayoutNode} node - Node to dispatch
  * @returns {typeof BlockContainerAlgorithm|typeof FlexAlgorithm|typeof GridAlgorithm|typeof InlineContentAlgorithm|typeof MulticolAlgorithm|typeof TableRowAlgorithm} Layout algorithm class
  */
 export function getLayoutAlgorithm(node) {
+	if (node.hasOrthogonalFlow) return BlockContainerAlgorithm;
 	if (node.isMulticolContainer) return MulticolAlgorithm;
 	if (node.isFlexContainer) return FlexAlgorithm;
 	if (node.isGridContainer) return GridAlgorithm;

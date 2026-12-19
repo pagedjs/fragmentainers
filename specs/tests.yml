@@ -55,3 +55,25 @@ at-page:
     type: print
   - name: widows-orphans
     type: print
+
+writing-modes:
+  - name: orthogonal-monolithic
+    type: print
+  - name: orthogonal-margins
+    type: print
+  - name: rtl-page-sides
+    type: print
+  - name: vertical-rl-pagination
+    type: print
+  - name: vertical-rl-text
+    type: print
+  - name: vertical-lr-pagination
+    type: print
+  - name: vertical-rl-orthogonal
+    type: print
+  - name: vertical-rl-table-header
+    type: print
+  - name: vertical-rl-multicol
+    type: print
+  - name: vertical-rl-columns
+    type: multicol

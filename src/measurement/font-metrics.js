@@ -12,6 +12,10 @@
  * accumulates to phantom overflow across a full page.
  */
 
+import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
+
+/** @import { FlowAxes } from "../layout/flow-axes.js" */
+
 const REFERENCE_SIZE = 100;
 
 class FontMetrics {
@@ -65,6 +69,7 @@ class FontMetrics {
 				"position:absolute",
 				"left:-9999px",
 				"top:-9999px",
+				"writing-mode:horizontal-tb",
 				"width:50px",
 				"visibility:hidden",
 				"line-height:normal",
@@ -77,7 +82,7 @@ class FontMetrics {
 			probe.textContent = "x x x x x x x x";
 			document.body.appendChild(probe);
 
-			const lineHeight = measureProbeLineHeight(probe);
+			const lineHeight = measureProbeLineHeight(probe, HORIZONTAL_AXES);
 			if (lineHeight > 0) {
 				ratio = lineHeight / REFERENCE_SIZE;
 			}
@@ -140,26 +145,26 @@ class FontMetrics {
 /**
  * Measure the rendered line-height of a probe element using
  * Range.getClientRects(). Returns the gap between the last two
- * distinct line-box tops, or 0 if fewer than 2 lines.
+ * distinct line-box block starts, or 0 if fewer than 2 lines.
  *
  * @param {Element} element — must be in the DOM with multiple lines
+ * @param {FlowAxes} axes — axes of the probe's writing mode
  * @returns {number} line-height in pixels, or 0
  */
-function measureProbeLineHeight(element) {
+function measureProbeLineHeight(element, axes) {
 	const range = document.createRange();
 	range.selectNodeContents(element);
 	const rects = range.getClientRects();
 	if (rects.length === 0) return 0;
 
-	const tops = [rects[0].top];
+	const starts = [axes.blockStart(rects[0])];
 	for (let i = 1; i < rects.length; i++) {
-		if (rects[i].top > tops[tops.length - 1] + 0.5) {
-			tops.push(rects[i].top);
-		}
+		const start = axes.blockStart(rects[i]);
+		if (start > starts[starts.length - 1] + 0.5) starts.push(start);
 	}
 
-	if (tops.length < 2) return 0;
-	return tops[tops.length - 1] - tops[tops.length - 2];
+	if (starts.length < 2) return 0;
+	return starts[starts.length - 1] - starts[starts.length - 2];
 }
 
 let shared;

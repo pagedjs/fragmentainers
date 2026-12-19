@@ -4,7 +4,7 @@ test.describe("PageResolver", () => {
 	test("returns default size when no rules", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
-			const DEFAULT_SIZE = { inlineSize: 816, blockSize: 1056 };
+			const DEFAULT_SIZE = { width: 816, height: 1056 };
 			const resolver = new PageResolver([], DEFAULT_SIZE);
 			const c = resolver.resolve(0, null, null);
 			return {
@@ -31,8 +31,8 @@ test.describe("PageResolver", () => {
 			const { PageRule, PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const M0 = { top: "0px", right: "0px", bottom: "0px", left: "0px" };
 			const resolver = new PageResolver([new PageRule({ size: "600px 800px", margin: M0 })], {
-				inlineSize: 816,
-				blockSize: 1056,
+				width: 816,
+				height: 1056,
 			});
 			const c = resolver.resolve(0, null, null);
 			return { inlineSize: c.contentArea.inlineSize, blockSize: c.contentArea.blockSize };
@@ -45,8 +45,8 @@ test.describe("PageResolver", () => {
 		const result = await page.evaluate(async () => {
 			const { PageRule, PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const resolver = new PageResolver([new PageRule({ size: "a4" })], {
-				inlineSize: 816,
-				blockSize: 1056,
+				width: 816,
+				height: 1056,
 			});
 			const c = resolver.resolve(0, null, null);
 			return { inlineSize: c.pageBoxSize.inlineSize, blockSize: c.pageBoxSize.blockSize };
@@ -59,8 +59,8 @@ test.describe("PageResolver", () => {
 		const result = await page.evaluate(async () => {
 			const { PageRule, PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const resolver = new PageResolver([new PageRule({ size: "letter landscape" })], {
-				inlineSize: 816,
-				blockSize: 1056,
+				width: 816,
+				height: 1056,
 			});
 			const c = resolver.resolve(0, null, null);
 			return { inlineSize: c.pageBoxSize.inlineSize, blockSize: c.pageBoxSize.blockSize };
@@ -72,7 +72,7 @@ test.describe("PageResolver", () => {
 	test("bare landscape rotates default", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { PageRule, PageResolver } = await import("/src/resolvers/page-resolver.js");
-			const DEFAULT_SIZE = { inlineSize: 816, blockSize: 1056 };
+			const DEFAULT_SIZE = { width: 816, height: 1056 };
 			const resolver = new PageResolver([new PageRule({ size: "landscape" })], DEFAULT_SIZE);
 			const c = resolver.resolve(0, null, null);
 			return { inlineSize: c.pageBoxSize.inlineSize, blockSize: c.pageBoxSize.blockSize };
@@ -86,7 +86,7 @@ test.describe("PageResolver", () => {
 			const { PageRule, PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const resolver = new PageResolver(
 				[new PageRule({ size: "800px 1000px", margin: { top: "50px", right: "40px", bottom: "50px", left: "40px" } })],
-				{ inlineSize: 816, blockSize: 1056 },
+				{ width: 816, height: 1056 },
 			);
 			const c = resolver.resolve(0, null, null);
 			return { inlineSize: c.contentArea.inlineSize, blockSize: c.contentArea.blockSize };
@@ -215,8 +215,8 @@ test.describe("PageResolver", () => {
 			const { PageRule, PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const em = { top: "2em", right: "2em", bottom: "2em", left: "2em" };
 			const resolver = new PageResolver([new PageRule({ size: "600px 800px", margin: em })], {
-				inlineSize: 816,
-				blockSize: 1056,
+				width: 816,
+				height: 1056,
 			});
 			return resolver.resolve(0, null, null).margins;
 		});
@@ -228,8 +228,8 @@ test.describe("PageResolver", () => {
 			const { PageRule, PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const pct = { top: "10%", right: "10%", bottom: "10%", left: "10%" };
 			const resolver = new PageResolver([new PageRule({ size: "600px 800px", margin: pct })], {
-				inlineSize: 816,
-				blockSize: 1056,
+				width: 816,
+				height: 1056,
 			});
 			return resolver.resolve(0, null, null).margins;
 		});
@@ -240,8 +240,8 @@ test.describe("PageResolver", () => {
 		const result = await page.evaluate(async () => {
 			const { PageRule, PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const resolver = new PageResolver([new PageRule({ size: "20em" })], {
-				inlineSize: 816,
-				blockSize: 1056,
+				width: 816,
+				height: 1056,
 			});
 			const c = resolver.resolve(0, null, null);
 			return { inlineSize: c.pageBoxSize.inlineSize, blockSize: c.pageBoxSize.blockSize };
@@ -258,7 +258,7 @@ test.describe("PageResolver", () => {
 					new PageRule({ size: "600px 800px", margin: M0 }),
 					new PageRule({ pseudo: ["first"], size: "400px 500px" }),
 				],
-				{ inlineSize: 816, blockSize: 1056 },
+				{ width: 816, height: 1056 },
 			);
 
 			const c0 = resolver.resolve(0, null, null);
@@ -281,7 +281,7 @@ test.describe("PageResolver", () => {
 					}),
 					new PageRule({ pseudo: ["left"], margin: { top: "0px", right: "0px", bottom: "0px", left: "100px" } }),
 				],
-				{ inlineSize: 816, blockSize: 1056 },
+				{ width: 816, height: 1056 },
 			);
 
 			const c0 = resolver.resolve(0, null, null);
@@ -307,7 +307,7 @@ test.describe("PageResolver", () => {
 			const M0 = { top: "0px", right: "0px", bottom: "0px", left: "0px" };
 			const resolver = new PageResolver(
 				[new PageRule({ size: "600px 800px", margin: M0 }), new PageRule({ name: "chapter", size: "500px 700px", margin: M0 })],
-				{ inlineSize: 816, blockSize: 1056 },
+				{ width: 816, height: 1056 },
 			);
 
 			const cNone = resolver.resolve(0, null, null);
@@ -337,7 +337,7 @@ test.describe("PageResolver", () => {
 					new PageRule({ name: "cover", size: "300px 300px", margin: M0 }),
 					new PageRule({ name: "cover", pseudo: ["first"], size: "400px 400px", margin: M0 }),
 				],
-				{ inlineSize: 816, blockSize: 1056 },
+				{ width: 816, height: 1056 },
 			);
 
 			const coverRoot = blockNode({ children: [blockNode({ page: "cover" })] });
@@ -357,7 +357,7 @@ test.describe("PageResolver", () => {
 					new PageRule({ size: "600px 800px", margin: { top: "10px", right: "10px", bottom: "10px", left: "10px" } }),
 					new PageRule({ name: "wide", margin: { left: "50px", right: "50px" } }),
 				],
-				{ inlineSize: 816, blockSize: 1056 },
+				{ width: 816, height: 1056 },
 			);
 
 			const wideRoot = blockNode({ children: [blockNode({ page: "wide" })] });
@@ -378,7 +378,7 @@ test.describe("PageResolver", () => {
 					new PageRule({ pseudo: ["right"], size: "200px 200px", margin: M0 }),
 					new PageRule({ pseudo: ["first"], size: "400px 400px", margin: M0 }),
 				],
-				{ inlineSize: 816, blockSize: 1056 },
+				{ width: 816, height: 1056 },
 			);
 			return resolver.resolve(0, null, null).contentArea.inlineSize;
 		});
@@ -395,7 +395,7 @@ test.describe("PageResolver", () => {
 					new PageRule({ pseudo: ["blank", "right"], size: "200px 200px", margin: M0 }),
 					new PageRule({ name: "cover", size: "400px 400px", margin: M0 }),
 				],
-				{ inlineSize: 816, blockSize: 1056 },
+				{ width: 816, height: 1056 },
 			);
 			const coverRoot = blockNode({ children: [blockNode({ page: "cover" })] });
 			return resolver.resolve(0, coverRoot, null, true).contentArea.inlineSize;
@@ -443,7 +443,7 @@ test.describe("PageResolver", () => {
 			const { PageRule, PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const resolver = new PageResolver(
 				[new PageRule({ pseudo: ["blank", "left"], size: "400px 400px" })],
-				{ inlineSize: 816, blockSize: 1056 },
+				{ width: 816, height: 1056 },
 			);
 			const blankLeft = resolver.resolve(1, null, null, true).contentArea.inlineSize;
 			const blankRight = resolver.resolve(0, null, null, true).contentArea.inlineSize;
@@ -464,7 +464,7 @@ test.describe("PageResolver", () => {
 					new PageRule({ size: "300px 300px", margin: M0 }),
 					new PageRule({ size: "500px 500px", margin: M0 }),
 				],
-				{ inlineSize: 816, blockSize: 1056 },
+				{ width: 816, height: 1056 },
 			);
 			return resolver.resolve(0, null, null).contentArea.inlineSize;
 		});
@@ -632,7 +632,7 @@ test.describe("PageResolver", () => {
 			const { PageRule, PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const resolver = new PageResolver(
 				[new PageRule({ size: "600px 800px", pageOrientation: "rotate-left" })],
-				{ inlineSize: 816, blockSize: 1056 },
+				{ width: 816, height: 1056 },
 			);
 			const c = resolver.resolve(0, null, null);
 			return { inlineSize: c.pageBoxSize.inlineSize, blockSize: c.pageBoxSize.blockSize };
@@ -646,7 +646,7 @@ test.describe("PageResolver", () => {
 			const { PageRule, PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const resolver = new PageResolver(
 				[new PageRule({ size: "600px 800px", margin: { top: "20px", right: "20px", bottom: "20px", left: "20px" } })],
-				{ inlineSize: 816, blockSize: 1056 },
+				{ width: 816, height: 1056 },
 			);
 
 			const c = resolver.resolve(0, null, null);
@@ -669,11 +669,18 @@ test.describe("PageResolver", () => {
 	test("isFirst, isVerso, isRecto flags", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
-			const DEFAULT_SIZE = { inlineSize: 816, blockSize: 1056 };
+			const { flowAxes } = await import("/src/layout/flow-axes.js");
+			const DEFAULT_SIZE = { width: 816, height: 1056 };
 			const resolver = new PageResolver([], DEFAULT_SIZE);
 
 			const c0 = resolver.resolve(0, null, null);
 			const c1 = resolver.resolve(1, null, null);
+			const firstPage = (writingMode, direction) => {
+				const paged = new PageResolver([], DEFAULT_SIZE);
+				paged.axes = flowAxes(writingMode, direction);
+				const c = paged.resolve(0, null, null);
+				return { recto: c.isRecto, left: c.isLeft };
+			};
 			return {
 				c0First: c0.isFirst,
 				c0Verso: c0.isVerso,
@@ -681,6 +688,8 @@ test.describe("PageResolver", () => {
 				c1First: c1.isFirst,
 				c1Verso: c1.isVerso,
 				c1Recto: c1.isRecto,
+				horizontalRtl: firstPage("horizontal-tb", "rtl"),
+				verticalRlLtr: firstPage("vertical-rl", "ltr"),
 			};
 		});
 		expect(result.c0First).toBe(true);
@@ -689,6 +698,9 @@ test.describe("PageResolver", () => {
 		expect(result.c1First).toBe(false);
 		expect(result.c1Verso).toBe(true);
 		expect(result.c1Recto).toBe(false);
+		// CSS Page 3 §3.3: a right-to-left progression starts on a left page.
+		expect(result.horizontalRtl).toEqual({ recto: true, left: true });
+		expect(result.verticalRlLtr).toEqual({ recto: true, left: true });
 	});
 });
 
@@ -696,7 +708,7 @@ test.describe("PageResolver constructor with plain objects", () => {
 	test("empty array falls back to default size", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
-			const DEFAULT_SIZE = { inlineSize: 816, blockSize: 1056 };
+			const DEFAULT_SIZE = { width: 816, height: 1056 };
 			const resolver = new PageResolver([], DEFAULT_SIZE);
 			const c = resolver.resolve(0, null, null);
 			return { contentArea: c.contentArea, margins: c.margins };
@@ -710,7 +722,7 @@ test.describe("PageResolver constructor with plain objects", () => {
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const resolver = new PageResolver(
 				[{ size: "A4" }],
-				{ inlineSize: 816, blockSize: 1056 },
+				{ width: 816, height: 1056 },
 			);
 			const c = resolver.resolve(0, null, null);
 			return { inlineSize: c.pageBoxSize.inlineSize, blockSize: c.pageBoxSize.blockSize };
@@ -727,7 +739,7 @@ test.describe("PageResolver constructor with plain objects", () => {
 					{ size: "210mm 297mm" },
 					{ name: "chapter", size: "148mm 210mm" },
 				],
-				{ inlineSize: 816, blockSize: 1056 },
+				{ width: 816, height: 1056 },
 			);
 			const rootNode = { children: [{ page: "chapter", children: [] }] };
 			const c = resolver.resolve(0, rootNode, null);
@@ -821,7 +833,7 @@ test.describe("PageResolver constructor with plain objects", () => {
 				margins: c.margins,
 			};
 		});
-		expect(result.pageBoxSize).toEqual({ inlineSize: 794, blockSize: 1123 });
+		expect(result.pageBoxSize).toEqual({ width: 794, height: 1123, inlineSize: 794, blockSize: 1123 });
 		// 10mm at 96 DPI ≈ 37.795 → rounds to 38
 		expect(result.margins).toEqual({ top: 38, right: 38, bottom: 38, left: 38 });
 	});
@@ -834,15 +846,15 @@ test.describe("PageResolver constructor with plain objects", () => {
 					new PageRule({ size: "600px 800px" }),
 					{ name: "chapter", size: "400px 500px" },
 				],
-				{ inlineSize: 816, blockSize: 1056 },
+				{ width: 816, height: 1056 },
 			);
 			const universal = resolver.resolve(0, null, null).pageBoxSize;
 			const rootNode = { children: [{ page: "chapter", children: [] }] };
 			const named = resolver.resolve(0, rootNode, null).pageBoxSize;
 			return { universal, named };
 		});
-		expect(result.universal).toEqual({ inlineSize: 600, blockSize: 800 });
-		expect(result.named).toEqual({ inlineSize: 400, blockSize: 500 });
+		expect(result.universal).toEqual({ width: 600, height: 800, inlineSize: 600, blockSize: 800 });
+		expect(result.named).toEqual({ width: 400, height: 500, inlineSize: 400, blockSize: 500 });
 	});
 
 	test("parity: fromStyleSheets vs plain objects produce identical PageConstraints", async ({ page }) => {
@@ -1451,7 +1463,7 @@ test.describe("createFragments with PageResolver", () => {
 			const { PageRule, PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const { blockNode } = await import("/test/fixtures/nodes.js");
 
-			const DEFAULT_SIZE = { inlineSize: 600, blockSize: 1000 };
+			const DEFAULT_SIZE = { width: 600, height: 1000 };
 			const M0 = { top: "0px", right: "0px", bottom: "0px", left: "0px" };
 			const resolver = new PageResolver([new PageRule({ size: "600px 1000px", margin: M0 })], DEFAULT_SIZE);
 
@@ -1480,7 +1492,7 @@ test.describe("createFragments with PageResolver", () => {
 			const M0 = { top: "0px", right: "0px", bottom: "0px", left: "0px" };
 				const resolver = new PageResolver(
 				[new PageRule({ size: "600px 200px", margin: M0 }), new PageRule({ name: "wide", size: "800px 200px", margin: M0 })],
-				{ inlineSize: 600, blockSize: 200 },
+				{ width: 600, height: 200 },
 			);
 
 			const root = blockNode({

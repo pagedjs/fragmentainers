@@ -1,0 +1,46 @@
+<!doctype html>
+<link rel="help" href="https://drafts.csswg.org/css-writing-modes-4/#orthogonal-flows" />
+<link rel="help" href="https://drafts.csswg.org/css-break-3/#break-margins" />
+<meta
+	name="description"
+	content="A horizontal-tb box inside a vertical-rl flow is monolithic and takes its block size in the flow from its width and its flow margins from its right and left sides. It does not fit after two fillers, moves whole to page 2 with its right margin truncated, and its left margin separates it from the following block."
+/>
+<style>
+	@page {
+		size: 300px 200px;
+		margin: 10px;
+	}
+	:root {
+		writing-mode: vertical-rl;
+		print-color-adjust: exact;
+	}
+	body {
+		margin: 0;
+	}
+	.filler {
+		block-size: 100px;
+	}
+	.horizontal {
+		writing-mode: horizontal-tb;
+		width: 120px;
+		height: 150px;
+		margin-top: 0;
+		margin-right: 20px;
+		margin-bottom: 0;
+		margin-left: 10px;
+	}
+	.horizontal > div {
+		block-size: 40px;
+	}
+	.after {
+		block-size: 60px;
+	}
+</style>
+<div class="filler" style="background: steelblue"></div>
+<div class="filler" style="background: seagreen"></div>
+<div class="horizontal">
+	<div style="background: darkorange"></div>
+	<div style="background: purple"></div>
+	<div style="background: goldenrod"></div>
+</div>
+<div class="after" style="background: crimson"></div>

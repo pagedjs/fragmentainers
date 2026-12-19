@@ -18,6 +18,9 @@
 
 import { computedStyleMap } from "../styles/computed-style-map.js";
 import { INLINE_TEXT } from "./collect-inlines.js";
+import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
+
+/** @import { FlowAxes } from "../layout/flow-axes.js" */
 
 let targetDevicePixelRatio = typeof devicePixelRatio !== "undefined" ? devicePixelRatio : 1;
 
@@ -67,41 +70,60 @@ export function getTargetDevicePixelRatio() {
 /**
  * Whether a rect belongs to the same line as a cluster anchored on the
  * line's first rect. Rects on one visual line (main text plus `<sub>`,
- * `<sup>`, `<small>` or smaller font-size runs) overlap vertically; a rect
- * on the next line does not. Majority overlap (more than half the shorter
- * box) tolerates baseline shifts without merging adjacent lines.
+ * `<sup>`, `<small>` or smaller font-size runs) overlap in the block axis; a
+ * rect on the next line does not. Majority overlap (more than half the
+ * shorter box) tolerates baseline shifts without merging adjacent lines.
  */
-function sharesLine(top, bottom, line) {
-	const overlap = Math.min(bottom, line.anchorBottom) - Math.max(top, line.anchorTop);
-	const minHeight = Math.min(bottom - top, line.anchorBottom - line.anchorTop);
-	return minHeight > 0 && overlap > minHeight / 2;
+function sharesLine(start, end, line) {
+	const overlap = Math.min(end, line.anchorBlockEnd) - Math.max(start, line.anchorBlockStart);
+	const minExtent = Math.min(end - start, line.anchorBlockEnd - line.anchorBlockStart);
+	return minExtent > 0 && overlap > minExtent / 2;
 }
 
-function overlapsInline(left, right, line) {
-	return Math.min(right, line.inlineEnd) > Math.max(left, line.inlineStart);
+function overlapsInline(lineLeft, lineRight, line) {
+	return Math.min(lineRight, line.lineRight) > Math.max(lineLeft, line.lineLeft);
 }
 
 function emptyLines() {
-	return { count: 0, lineHeight: 0, firstLineHeight: 0, tops: [], inkTops: [], inkHeights: [] };
+	return {
+		count: 0,
+		lineHeight: 0,
+		firstLineHeight: 0,
+		blockStarts: [],
+		inkBlockStarts: [],
+		inkBlockSizes: [],
+	};
 }
 
 /**
- * Reduce a DOMRectList to per-line tops. getClientRects() can return several
- * rects for one visual line when it mixes inline metrics, so rects are
- * clustered into lines by vertical overlap rather than treating every
- * distinct top as a new line.
- *
- * `tops` lets callers read exact line positions rather than extrapolating
- * from a single lineHeight — extrapolation accumulates sub-pixel drift
- * across many lines. Line-height is taken from the gap between the last
- * two tops to avoid first-line distortion from ::before pseudo-elements
- * or mixed metrics.
+ * @typedef {object} MeasuredLines
+ * @property {number} count
+ * @property {number} lineHeight - Gap between the last two line starts
+ * @property {number} firstLineHeight - Block extent of the first line's anchor
+ * @property {number[]} blockStarts - Anchor block-start offset of each line
+ * @property {number[]} inkBlockStarts - Ink block-start offset of each line
+ * @property {number[]} inkBlockSizes - Ink block extent of each line
  */
-function reduceRectsToLines(rects) {
+
+/**
+ * Reduce a DOMRectList to per-line block starts. getClientRects() can return
+ * several rects for one visual line when it mixes inline metrics, so rects
+ * are clustered into lines by block-axis overlap rather than treating every
+ * distinct block start as a new line.
+ *
+ * `blockStarts` lets callers read exact line positions rather than
+ * extrapolating from a single lineHeight — extrapolation accumulates
+ * sub-pixel drift across many lines. Line-height is taken from the gap
+ * between the last two block starts to avoid first-line distortion from
+ * ::before pseudo-elements or mixed metrics.
+ *
+ * @returns {MeasuredLines}
+ */
+function reduceRectsToLines(rects, axes) {
 	if (rects.length === 0) return emptyLines();
 
 	const lines = [];
-	let maxAnchorBottom = -Infinity;
+	let maxAnchorBlockEnd = -Infinity;
 	// DOMRect fields are accessor calls into Blink: read each one once.
 	for (let i = 0; i < rects.length; i++) {
 		const rect = rects[i];
@@ -109,56 +131,61 @@ function reduceRectsToLines(rects) {
 		const height = rect.height;
 		if (width === 0 && height === 0) continue;
 		const top = rect.top;
-		const bottom = top + height;
 		const left = rect.left;
-		const right = left + width;
-		// Nested inline rects can arrive out of order. Only rects above the
-		// lowest anchor edge can overlap a previously measured line.
+		const box = { top, left, width, height, bottom: top + height, right: left + width };
+		const blockStart = axes.blockStart(box);
+		const blockEnd = axes.blockEnd(box);
+		const lineLeft = axes.lineLeft(box);
+		const lineRight = axes.lineRight(box);
+		// Nested inline rects can arrive out of order. Only rects before the
+		// furthest anchor block-end can overlap a previously measured line.
 		let line;
-		if (top < maxAnchorBottom) {
+		if (blockStart < maxAnchorBlockEnd) {
 			const last = lines[lines.length - 1];
-			line = sharesLine(top, bottom, last)
+			line = sharesLine(blockStart, blockEnd, last)
 				? last
 				: lines.find(
-					(candidate) =>
-						sharesLine(top, bottom, candidate) && overlapsInline(left, right, candidate),
-				);
+						(candidate) =>
+							sharesLine(blockStart, blockEnd, candidate) &&
+							overlapsInline(lineLeft, lineRight, candidate),
+					);
 		}
 		if (line) {
-			if (top < line.top) line.top = top;
-			if (bottom > line.bottom) line.bottom = bottom;
-			if (left < line.inlineStart) line.inlineStart = left;
-			if (right > line.inlineEnd) line.inlineEnd = right;
+			if (blockStart < line.blockStart) line.blockStart = blockStart;
+			if (blockEnd > line.blockEnd) line.blockEnd = blockEnd;
+			if (lineLeft < line.lineLeft) line.lineLeft = lineLeft;
+			if (lineRight > line.lineRight) line.lineRight = lineRight;
 		} else {
-			if (bottom > maxAnchorBottom) maxAnchorBottom = bottom;
+			if (blockEnd > maxAnchorBlockEnd) maxAnchorBlockEnd = blockEnd;
 			lines.push({
-				anchorTop: top,
-				anchorBottom: bottom,
-				top,
-				bottom,
-				inlineStart: left,
-				inlineEnd: right,
+				anchorBlockStart: blockStart,
+				anchorBlockEnd: blockEnd,
+				blockStart,
+				blockEnd,
+				lineLeft,
+				lineRight,
 			});
 		}
 	}
 
 	if (lines.length === 0) return emptyLines();
 
-	lines.sort((a, b) => a.anchorTop - b.anchorTop);
-	const tops = lines.map((line) => line.anchorTop);
-	const lineHeight = tops.length >= 2 ? tops[tops.length - 1] - tops[tops.length - 2] : 0;
-	const firstLineHeight = lines[0].anchorBottom - lines[0].anchorTop;
+	lines.sort((a, b) => a.anchorBlockStart - b.anchorBlockStart);
+	const blockStarts = lines.map((line) => line.anchorBlockStart);
+	const last = blockStarts.length - 1;
+	const lineHeight = blockStarts.length >= 2 ? blockStarts[last] - blockStarts[last - 1] : 0;
+	const firstLineHeight = lines[0].anchorBlockEnd - lines[0].anchorBlockStart;
 	return {
 		count: lines.length,
 		lineHeight,
 		firstLineHeight,
-		tops,
-		// Ink geometry per line, anchored on the topmost rect of the line
-		// rather than the first one in DOMRect order: a line that mixes an
+		blockStarts,
+		// Ink geometry per line, anchored on the block-start-most rect of the
+		// line rather than the first one in DOMRect order: a line that mixes an
 		// atomic inline with text reports the atomic's edge, which is the
 		// edge closest to the line box.
-		inkTops: lines.map((line) => line.top),
-		inkHeights: lines.map((line) => line.bottom - line.top),
+		inkBlockStarts: lines.map((line) => line.blockStart),
+		inkBlockSizes: lines.map((line) => line.blockEnd - line.blockStart),
 	};
 }
 
@@ -166,12 +193,13 @@ function reduceRectsToLines(rects) {
  * Measure rendered line boxes inside an element.
  *
  * @param {Element} element
- * @returns {{ count: number, lineHeight: number, firstLineHeight: number, tops: number[] }}
+ * @param {FlowAxes} [axes] - Axes of the flow the element is laid out in
+ * @returns {MeasuredLines}
  */
-export function measureLines(element) {
+export function measureLines(element, axes = HORIZONTAL_AXES) {
 	const range = measurementRange();
 	range.selectNodeContents(element);
-	return reduceRectsToLines(range.getClientRects());
+	return reduceRectsToLines(range.getClientRects(), axes);
 }
 
 /**
@@ -180,14 +208,15 @@ export function measureLines(element) {
  * element (CSS 2.1 §9.2.1.1).
  *
  * @param {Node[]} nodes - the anonymous block's inline child nodes
- * @returns {{ count: number, lineHeight: number, firstLineHeight: number, tops: number[] }}
+ * @param {FlowAxes} [axes] - Axes of the flow the nodes are laid out in
+ * @returns {MeasuredLines}
  */
-export function measureLinesAcrossNodes(nodes) {
+export function measureLinesAcrossNodes(nodes, axes = HORIZONTAL_AXES) {
 	if (!nodes || nodes.length === 0) return emptyLines();
 	const range = measurementRange();
 	range.setStartBefore(nodes[0]);
 	range.setEndAfter(nodes[nodes.length - 1]);
-	return reduceRectsToLines(range.getClientRects());
+	return reduceRectsToLines(range.getClientRects(), axes);
 }
 
 // Sub-pixel slack. Layout snaps line positions to 1/64 px, and a computed
@@ -248,15 +277,15 @@ function liftShortLines(advances, strut) {
  * stretched flex or grid item, a table cell, a block-level pseudo-element and
  * anything else that inflates the box, without enumerating them.
  *
- * @param {{ inkTops: number[], inkHeights: number[] }} measured - measureLines() result
+ * @param {{ inkBlockStarts: number[], inkBlockSizes: number[] }} measured - measureLines() result
  * @param {number} lineHeight - the block's computed line-height (the strut)
  * @param {number|null} [totalExtent] - content-box extent of the block holding
  *   these lines, when known; null extrapolates the last line instead.
  * @returns {number[]}
  */
 export function computeLineExtents(measured, lineHeight, totalExtent = null) {
-	const tops = measured?.inkTops ?? [];
-	const count = tops.length;
+	const starts = measured?.inkBlockStarts ?? [];
+	const count = starts.length;
 	if (count === 0) return [];
 
 	const strut = lineHeight > 0 ? lineHeight : 0;
@@ -267,13 +296,13 @@ export function computeLineExtents(measured, lineHeight, totalExtent = null) {
 	// measured off a line that carries something taller than the font.
 	let strutFloor = strut;
 	for (let i = 0; i < count - 1; i++) {
-		const advance = Math.max(0, tops[i + 1] - tops[i]);
+		const advance = Math.max(0, starts[i + 1] - starts[i]);
 		advances[i] = advance;
 		spanned += advance;
 		if (advance < strutFloor) strutFloor = advance;
 	}
 
-	const lastInk = measured.inkHeights?.[count - 1] ?? 0;
+	const lastInk = measured.inkBlockSizes?.[count - 1] ?? 0;
 	const ceiling = Math.max(strutFloor, lastInk) + strut + EXTENT_TOLERANCE;
 	if (totalExtent > 0 && totalExtent - spanned <= ceiling) {
 		advances[count - 1] = totalExtent - spanned;
@@ -290,10 +319,11 @@ export function computeLineExtents(measured, lineHeight, totalExtent = null) {
  * Count the number of rendered line boxes in an element.
  *
  * @param {Element} element
+ * @param {FlowAxes} [axes] - Axes of the flow the element is laid out in
  * @returns {number}
  */
-export function countLines(element) {
-	return measureLines(element).count;
+export function countLines(element, axes = HORIZONTAL_AXES) {
+	return measureLines(element, axes).count;
 }
 
 /**
@@ -304,11 +334,12 @@ export function countLines(element) {
  * At DPR 1, the result is floored to match browser behavior.
  *
  * @param {Element} element
+ * @param {FlowAxes} [axes] - Axes of the flow the element is laid out in
  * @returns {number} line height in pixels
  */
-export function getLineHeight(element) {
+export function getLineHeight(element, axes = HORIZONTAL_AXES) {
 	const map = computedStyleMap(element);
-	return resolveLineHeight(element, (property) => map.get(property));
+	return resolveLineHeight(element, (property) => map.get(property), axes);
 }
 
 /**
@@ -319,15 +350,16 @@ export function getLineHeight(element) {
  * @param {function(string): (CSSStyleValue|null|undefined)} read - Returns the
  *   element's computed value for a property; lets a caller that already holds
  *   the element's style map (or a cache over it) skip building another
+ * @param {FlowAxes} [axes] - Axes of the flow the element is laid out in
  * @returns {number} line height in pixels
  */
-export function resolveLineHeight(element, read) {
+export function resolveLineHeight(element, read, axes = HORIZONTAL_AXES) {
 	const lh = read("line-height");
 
 	// "normal" returns a keyword (no .unit property).
 	// Measure the actual rendered line gap from the element itself.
 	if (!lh || !lh.unit) {
-		const measured = measureLines(element);
+		const measured = measureLines(element, axes);
 		const raw =
 			measured.lineHeight > 0
 				? measured.lineHeight
@@ -348,53 +380,61 @@ export function resolveLineHeight(element, read) {
 /**
  * Pick the rect a glyph actually renders at. `getClientRects()` on a
  * single-char range at a soft-wrap boundary can emit a leading
- * zero-width rect on the previous line; the rect with the largest top
- * is the one the glyph is drawn at.
+ * zero-width rect on the previous line; the rect furthest along the block
+ * axis is the one the glyph is drawn at.
  */
-function renderedRect(rects) {
+function renderedRect(rects, axes) {
 	if (rects.length === 0) return null;
 	let best = rects[0];
 	for (let i = 1; i < rects.length; i++) {
-		if (rects[i].top > best.top) best = rects[i];
+		if (axes.blockStart(rects[i]) > axes.blockStart(best)) best = rects[i];
 	}
 	return best;
 }
 
-function charTop(range, textNode, offset, missing = Infinity) {
+function charBlockStart(range, axes, textNode, offset, missing = Infinity) {
 	const safeEnd = Math.min(offset + 1, textNode.textContent.length);
 	if (offset >= safeEnd) return Infinity;
 	range.setStart(textNode, offset);
 	range.setEnd(textNode, safeEnd);
-	const rect = renderedRect(range.getClientRects());
-	return rect ? rect.top : missing;
+	const rect = renderedRect(range.getClientRects(), axes);
+	return rect ? axes.blockStart(rect) : missing;
 }
+
+/**
+ * @typedef {object} InlineOffsetMeasurer
+ * @property {(textNode: Text, offset: number) => number} charBlockStart
+ *   Block-start offset of the glyph at `offset`, Infinity past the end.
+ * @property {(items: object[], lineBlockStarts: number[], targetLineIndex: number) => (number|null)} offsetAtLine
+ */
 
 /**
  * Create an inline offset measurer that reuses a DOM Range.
  *
- * @returns {{charTop: function(Text, number): number, offsetAtLine: function(Object[], number[], number): (number|null)}} Inline offset measurement helpers
+ * @param {FlowAxes} [axes] - Axes of the flow the measured text is laid out in
+ * @returns {InlineOffsetMeasurer} Inline offset measurement helpers
  */
-export function createMeasurer() {
+export function createMeasurer(axes = HORIZONTAL_AXES) {
 	const range = document.createRange();
 
 	return {
-		charTop: (textNode, offset) => charTop(range, textNode, offset),
+		charBlockStart: (textNode, offset) => charBlockStart(range, axes, textNode, offset),
 
 		/**
 		 * Flat textContent offset of the first character that renders on
 		 * `targetLineIndex`. Binary-searches the text against the measured
-		 * line tops.
+		 * block start of that line.
 		 *
 		 * `getClientRects()` works for offscreen elements, so this works
 		 * for `content-measure`'s offscreen layout harness.
 		 *
 		 * @param {Object[]} items - InlineItemsData.items
-		 * @param {number[]} lineTops - measureLines(element).tops
-		 * @param {number} targetLineIndex - index into lineTops (>= 1)
+		 * @param {number[]} lineBlockStarts - measureLines(element).blockStarts
+		 * @param {number} targetLineIndex - index into lineBlockStarts (>= 1)
 		 * @returns {number|null}
 		 */
-		offsetAtLine(items, lineTops, targetLineIndex) {
-			if (targetLineIndex <= 0 || targetLineIndex >= lineTops.length) return null;
+		offsetAtLine(items, lineBlockStarts, targetLineIndex) {
+			if (targetLineIndex <= 0 || targetLineIndex >= lineBlockStarts.length) return null;
 
 			const textItems = items.filter((it) => it.type === INLINE_TEXT);
 			if (textItems.length === 0) return null;
@@ -421,16 +461,17 @@ export function createMeasurer() {
 
 			// The search needs a test that turns true once, at the line start. A
 			// raised or lowered run (`<sup>`, `<sub>`) anchoring the target line
-			// leaves the rest of that line above `lineTops[target]`, so the
-			// threshold sits halfway between the two line tops. A character with
+			// leaves the rest of that line before `lineBlockStarts[target]`, so the
+			// threshold sits halfway between the two line starts. A character with
 			// no rect (collapsed white space, a `pre-line` newline) takes the line
 			// of the nearest rendered character before it.
-			const threshold = (lineTops[targetLineIndex - 1] + lineTops[targetLineIndex]) / 2;
+			const threshold =
+				(lineBlockStarts[targetLineIndex - 1] + lineBlockStarts[targetLineIndex]) / 2;
 			const onTargetLine = (index) => {
 				for (let i = index; i >= 0; i--) {
 					const { item, local } = locate(i);
-					const top = charTop(range, item.domNode, local, null);
-					if (top !== null) return top > threshold;
+					const start = charBlockStart(range, axes, item.domNode, local, null);
+					if (start !== null) return start > threshold;
 				}
 				return false;
 			};
@@ -449,14 +490,20 @@ export function createMeasurer() {
 	};
 }
 
-let sharedMeasurer = null;
+const SHARED_MEASURERS = new Map();
 
 /**
- * Return the shared inline offset measurer, creating it on first use.
+ * Return the shared inline offset measurer for a set of axes, creating it on
+ * first use.
  *
- * @returns {{charTop: function(Text, number): number, offsetAtLine: function(Object[], number[], number): (number|null)}} Shared inline offset measurement helpers
+ * @param {FlowAxes} [axes] - Axes of the flow the measured text is laid out in
+ * @returns {InlineOffsetMeasurer} Shared inline offset measurement helpers
  */
-export function getSharedMeasurer() {
-	if (!sharedMeasurer) sharedMeasurer = createMeasurer();
-	return sharedMeasurer;
+export function getSharedMeasurer(axes = HORIZONTAL_AXES) {
+	let measurer = SHARED_MEASURERS.get(axes);
+	if (!measurer) {
+		measurer = createMeasurer(axes);
+		SHARED_MEASURERS.set(axes, measurer);
+	}
+	return measurer;
 }

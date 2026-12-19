@@ -558,4 +558,25 @@ test.describe("Inline content layout (browser)", () => {
 		expect(result.lineCount).toBe(2);
 		expect(result.breakToken).toBe(null);
 	});
+
+	test("measures vertical-rl lines along the block axis", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { measureLines } = await import("/src/measurement/line-box.js");
+			const { flowAxes } = await import("/src/layout/flow-axes.js");
+
+			const container = document.createElement("div");
+			container.style.cssText = "position: absolute; left: -9999px; top: 0;";
+			container.innerHTML =
+				'<p style="writing-mode: vertical-rl; font: 16px monospace; line-height: 20px; margin: 0">a<br>b<br>c</p>';
+			document.body.appendChild(container);
+
+			const measured = measureLines(container.firstElementChild, flowAxes("vertical-rl"));
+			container.remove();
+			return { count: measured.count, blockStarts: measured.blockStarts };
+		});
+
+		expect(result.count).toBe(3);
+		expect(result.blockStarts[1]).toBeGreaterThan(result.blockStarts[0]);
+		expect(result.blockStarts[2]).toBeGreaterThan(result.blockStarts[1]);
+	});
 });

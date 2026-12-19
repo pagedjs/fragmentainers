@@ -123,7 +123,7 @@ test.describe("Anonymous inline fragmentation", () => {
 					count: measured.count,
 					lineHeight: measured.lineHeight,
 					referenceLineCount: referenceTops.size,
-					tops: measured.tops,
+					tops: measured.blockStarts,
 				};
 			}
 			host.remove();

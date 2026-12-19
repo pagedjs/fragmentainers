@@ -2,10 +2,9 @@
  * Multicol processor — replaces CSS column layout with
  * the library's fragmentation engine output.
  */
-import { ConstraintSpace } from "../../src/index.js";
-import { createFragments } from "../../src/layout.js";
-import { DOMLayoutNode } from "../../src/layout/layout-node.js";
-import { FRAGMENTATION_COLUMN } from "../../src/fragmentation/constraint-space.js";
+import { Fragmenter } from "../../src/index.js";
+import { ContentParser } from "../../debug/content-parser.js";
+import "../../src/components/fragment-container.js";
 import "./multicol-container.js";
 
 /**
@@ -26,25 +25,30 @@ export function findMulticolContainers(root) {
 }
 
 /**
- * Replace a single multicol container's content with fragmented columns.
+ * Replace a single multicol container's content with fragmented columns,
+ * laid out by a fixed-size column flow.
+ *
+ * @param {HTMLElement} container - Element with CSS columns; its children
+ *   move into the flow and its column styles are reset.
+ * @returns {Promise<void>} Resolves once the columns are appended.
  */
 export async function multicol(container) {
 	const style = getComputedStyle(container);
+	// The flow's writing mode is the principal one, read off the body.
+	const vertical = getComputedStyle(document.body).writingMode !== "horizontal-tb";
 
-	const totalWidth = container.clientWidth;
-	const totalHeight = container.clientHeight;
+	const totalInlineSize = vertical ? container.clientHeight : container.clientWidth;
+	const totalBlockSize = vertical ? container.clientWidth : container.clientHeight;
 	const columnCount = parseInt(style.columnCount) || 1;
 	const columnGap = style.columnGap === "normal" ? 0 : parseFloat(style.columnGap) || 0;
 
-	const columnWidth = (totalWidth - (columnCount - 1) * columnGap) / columnCount;
+	const columnInlineSize = (totalInlineSize - (columnCount - 1) * columnGap) / columnCount;
 
-	if (columnWidth <= 0 || totalHeight <= 0) return;
+	if (columnInlineSize <= 0 || totalBlockSize <= 0) return;
 
-	const wrapper = document.createElement("div");
-	wrapper.style.width = `${columnWidth}px`;
-
+	const content = document.createDocumentFragment();
 	while (container.firstChild) {
-		wrapper.appendChild(container.firstChild);
+		content.appendChild(container.firstChild);
 	}
 
 	container.style.columns = "auto";
@@ -53,28 +57,18 @@ export async function multicol(container) {
 	container.style.columnFill = "initial";
 	container.style.columnGap = "0";
 
-	container.appendChild(wrapper);
-
-	const tree = new DOMLayoutNode(wrapper);
-	const fragments = createFragments(
-		tree,
-		new ConstraintSpace({
-			availableInlineSize: columnWidth,
-			availableBlockSize: totalHeight,
-			fragmentainerBlockSize: totalHeight,
-			fragmentationType: FRAGMENTATION_COLUMN,
-		}),
-	);
-
-	container.innerHTML = "";
+	const flow = new Fragmenter(content, {
+		inlineSize: columnInlineSize,
+		blockSize: totalBlockSize,
+		styles: ContentParser.collectDocumentStyles(),
+	});
+	await flow.preload();
 
 	const mc = document.createElement("multicol-container");
-	mc.setColumns(columnWidth, totalHeight, columnGap);
-
-	for (let i = 0; i < fragments.length; i++) {
+	mc.setColumns(columnInlineSize, totalBlockSize, columnGap);
+	for (const fragmentainer of flow) {
 		const colEl = document.createElement("div");
-		const prevBT = i > 0 ? fragments[i - 1].breakToken : null;
-		colEl.appendChild(fragments[i].build(prevBT));
+		colEl.appendChild(fragmentainer);
 		mc.appendChild(colEl);
 	}
 
