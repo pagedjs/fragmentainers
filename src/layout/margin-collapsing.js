@@ -179,11 +179,25 @@ export class MarginState {
 	bodyMarginOffset = null;
 
 	/**
+	 * False for a flow of flex items: each establishes an independent
+	 * formatting context, so sibling margins add up and nothing collapses
+	 * through an item (CSS Flexbox §3).
+	 */
+	#collapses = true;
+
+	/**
 	 * @param {number} [bodyMarginBlockStart=0] - Body margin for first-page
 	 *   collapsing. Collapses with the first child's margin per CSS2 §8.3.1.
+	 * @param {boolean} [collapses=true] - Whether the children's margins collapse
 	 */
-	constructor(bodyMarginBlockStart = 0) {
+	constructor(bodyMarginBlockStart = 0, collapses = true) {
 		this.#bodyMarginBlockStart = bodyMarginBlockStart;
+		this.#collapses = collapses;
+	}
+
+	/** @returns {boolean} Whether the children's margins collapse */
+	get collapses() {
+		return this.#collapses;
 	}
 
 	/**
@@ -216,7 +230,7 @@ export class MarginState {
 		isFirstFragment,
 		isForcedBreak = false,
 	}) {
-		const throughMargins = collectThroughMargins(child);
+		const throughMargins = this.#collapses ? collectThroughMargins(child) : [];
 
 		// Build strut with child's own margin + all through-collapsed margins
 		const strut = new MarginStrut();
@@ -254,8 +268,12 @@ export class MarginState {
 		} else if (!isFirstInLoop) {
 			// Adjacent siblings: collapse margins via strut
 			consumedPrevMarginEnd = this.#prevMarginEnd;
-			strut.append(this.#prevMarginEnd);
-			marginDelta = strut.resolve();
+			if (this.#collapses) {
+				strut.append(this.#prevMarginEnd);
+				marginDelta = strut.resolve();
+			} else {
+				marginDelta = this.#prevMarginEnd + strut.resolve();
+			}
 			this.#prevMarginEnd = 0; // consumed by collapsing
 		} else if (isForcedBreak) {
 			// Continuation first child after a Class A (forced) break.
@@ -307,7 +325,8 @@ export class MarginState {
 		// when the parent has no block-end border/padding. Only applies when
 		// the child completed (no break token) — broken elements don't emit
 		// trailing margins.
-		const throughMarginEnd = !childBroke ? (child.collapsedMarginBlockEnd || 0) : 0;
+		const throughMarginEnd =
+			!childBroke && this.#collapses ? (child.collapsedMarginBlockEnd || 0) : 0;
 
 		if (selfCollapsing) {
 			// CSS2 §8.3.1 §3.4/§3.5: the box occupies no space; its block-start

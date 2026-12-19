@@ -28,6 +28,21 @@ export class FlowThreadNode extends LayoutNode {
 		return this.#node.children;
 	}
 
+	get isFlowThread() {
+		return true;
+	}
+
+	// Flex items establish independent formatting contexts: their margins do
+	// not collapse with each other (CSS Flexbox §3).
+	get collapsesChildMargins() {
+		return !this.#node.isFlexContainer;
+	}
+
+	// Column flex: the row gap separates items stacked in the block direction.
+	get childGapBlock() {
+		return this.#node.isFlexContainer ? (this.#node.rowGap ?? 0) : 0;
+	}
+
 	get debugName() {
 		return `[flow-thread:${this.#node.debugName}]`;
 	}

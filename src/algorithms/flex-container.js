@@ -83,6 +83,7 @@ export class FlexAlgorithm {
 	}
 
 	*layoutRowLines(flexLines) {
+		const rowGap = this.#node.rowGap ?? 0;
 		for (let lineIdx = this.#startLine; lineIdx < flexLines.length; lineIdx++) {
 			const lineItems = flexLines[lineIdx];
 
@@ -106,17 +107,20 @@ export class FlexAlgorithm {
 				break;
 			}
 
-			// Class A break between flex lines: if next line doesn't fit, bail
+			if (lineIdx + 1 >= flexLines.length) break;
+
+			// Class A break between flex lines: if next line doesn't fit, bail.
+			// The gutter is dropped at the break (CSS Box Alignment §8).
 			if (
 				this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE &&
-				lineIdx + 1 < flexLines.length &&
-				this.#blockOffset >=
+				this.#blockOffset + rowGap >=
 					this.#constraintSpace.fragmentainerBlockSize -
 						this.#constraintSpace.blockOffsetInFragmentainer
 			) {
 				this.#containerBreakToken = this.#buildContainerBreakTokenForLine(lineIdx + 1, []);
 				break;
 			}
+			this.#blockOffset += rowGap;
 		}
 	}
 
@@ -134,13 +138,16 @@ export class FlexAlgorithm {
 			const item = lineItems[i];
 			const itemBreakToken = findChildBreakToken(lineBreakToken, item);
 			const effectiveItemBreakToken = itemBreakToken?.isBreakBefore ? null : itemBreakToken;
+			// Margins adjoining a break are truncated (CSS Fragmentation §5.2):
+			// a resumed item has no start margin.
+			const marginStart = effectiveItemBreakToken ? 0 : item.marginBlockStart || 0;
 
 			const itemConstraint = new ConstraintSpace({
 				availableInlineSize: item.inlineSize ?? itemInlineSize,
-				availableBlockSize: this.#constraintSpace.availableBlockSize - blockOffset,
+				availableBlockSize: this.#constraintSpace.availableBlockSize - blockOffset - marginStart,
 				fragmentainerBlockSize: this.#constraintSpace.fragmentainerBlockSize,
 				blockOffsetInFragmentainer:
-					this.#constraintSpace.blockOffsetInFragmentainer + blockOffset,
+					this.#constraintSpace.blockOffsetInFragmentainer + blockOffset + marginStart,
 				fragmentationType: this.#constraintSpace.fragmentationType,
 			});
 
@@ -152,7 +159,11 @@ export class FlexAlgorithm {
 			);
 
 			itemFragments.push(result.fragment);
-			maxItemBlockSize = Math.max(maxItemBlockSize, result.fragment.blockSize);
+			const marginEnd = result.breakToken ? 0 : item.marginBlockEnd || 0;
+			maxItemBlockSize = Math.max(
+				maxItemBlockSize,
+				marginStart + result.fragment.blockSize + marginEnd,
+			);
 
 			if (result.breakToken) {
 				itemBreakTokens.push(result.breakToken);

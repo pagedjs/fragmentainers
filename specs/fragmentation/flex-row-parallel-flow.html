@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8" />
+<link rel="help" href="https://drafts.csswg.org/css-break-3/#parallel-flows" />
+<meta
+	name="description"
+	content="Items on a flex line are parallel flows. An item that ends before the break keeps its place on the continuation, and the following flex line is placed after the continued item."
+/>
+<style>
+	@page {
+		size: 420px 300px;
+		margin: 20px;
+	}
+	body {
+		margin: 0;
+		font: 14px/20px Georgia, serif;
+	}
+	h3 {
+		margin: 0 0 10px;
+	}
+	.entry {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 16px;
+	}
+	.entry > * {
+		box-sizing: border-box;
+	}
+	aside {
+		width: 100px;
+		color: #666;
+	}
+	.text {
+		width: 264px;
+	}
+	footer {
+		width: 100%;
+		border-top: 1px solid #999;
+	}
+	p {
+		margin: 0 0 10px;
+	}
+</style>
+<h3>Chapter 1</h3>
+<div class="entry">
+	<aside>Loomings</aside>
+	<div class="text">
+		<p>
+			Call me Ishmael. Some years ago—never mind how long precisely—having little or no money in my
+			purse, and nothing particular to interest me on shore, I thought I would sail about a little
+			and see the watery part of the world.
+		</p>
+		<p>
+			It is a way I have of driving off the spleen and regulating the circulation. Whenever I find
+			myself growing grim about the mouth; whenever it is a damp, drizzly
+			November in my soul, I account it high time to get to sea as soon as I can.
+		</p>
+	</div>
+	<footer>The footer is a second flex line.</footer>
+</div>

@@ -73,6 +73,7 @@ export class GridAlgorithm {
 	}
 
 	*layoutRows(gridRows) {
+		const rowGap = this.#node.rowGap ?? 0;
 		for (let rowIdx = this.#startRow; rowIdx < gridRows.length; rowIdx++) {
 			const rowItems = gridRows[rowIdx];
 
@@ -97,17 +98,20 @@ export class GridAlgorithm {
 				break;
 			}
 
-			// Class A break between grid rows: if next row doesn't fit, bail
+			if (rowIdx + 1 >= gridRows.length) break;
+
+			// Class A break between grid rows: if next row doesn't fit, bail.
+			// The gutter is dropped at the break (CSS Box Alignment §8).
 			if (
 				this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE &&
-				rowIdx + 1 < gridRows.length &&
-				this.#blockOffset >=
+				this.#blockOffset + rowGap >=
 					this.#constraintSpace.fragmentainerBlockSize -
 						this.#constraintSpace.blockOffsetInFragmentainer
 			) {
 				this.#buildContainerBreakToken(rowIdx + 1);
 				break;
 			}
+			this.#blockOffset += rowGap;
 		}
 	}
 
@@ -125,13 +129,16 @@ export class GridAlgorithm {
 			const item = rowItems[i];
 			const itemBreakToken = findChildBreakToken(rowBreakToken, item);
 			const effectiveItemBreakToken = itemBreakToken?.isBreakBefore ? null : itemBreakToken;
+			// Margins adjoining a break are truncated (CSS Fragmentation §5.2):
+			// a resumed item has no start margin.
+			const marginStart = effectiveItemBreakToken ? 0 : item.marginBlockStart || 0;
 
 			const itemConstraint = new ConstraintSpace({
 				availableInlineSize: itemInlineSize,
-				availableBlockSize: this.#constraintSpace.availableBlockSize - blockOffset,
+				availableBlockSize: this.#constraintSpace.availableBlockSize - blockOffset - marginStart,
 				fragmentainerBlockSize: this.#constraintSpace.fragmentainerBlockSize,
 				blockOffsetInFragmentainer:
-					this.#constraintSpace.blockOffsetInFragmentainer + blockOffset,
+					this.#constraintSpace.blockOffsetInFragmentainer + blockOffset + marginStart,
 				fragmentationType: this.#constraintSpace.fragmentationType,
 			});
 
@@ -143,7 +150,11 @@ export class GridAlgorithm {
 			);
 
 			itemFragments.push(result.fragment);
-			maxItemBlockSize = Math.max(maxItemBlockSize, result.fragment.blockSize);
+			const marginEnd = result.breakToken ? 0 : item.marginBlockEnd || 0;
+			maxItemBlockSize = Math.max(
+				maxItemBlockSize,
+				marginStart + result.fragment.blockSize + marginEnd,
+			);
 
 			if (result.breakToken) {
 				itemBreakTokens.push(result.breakToken);

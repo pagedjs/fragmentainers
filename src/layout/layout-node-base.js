@@ -235,8 +235,35 @@ export class LayoutNode {
 	get columnGap() {
 		return null;
 	}
+	/** @returns {number|null} */
+	get rowGap() {
+		return null;
+	}
 	get columnFill() {
 		return "balance";
+	}
+	/**
+	 * Whether this is an anonymous flow thread standing in for a container's
+	 * children, with no box of its own.
+	 * @returns {boolean}
+	 */
+	get isFlowThread() {
+		return false;
+	}
+	/**
+	 * Whether adjoining margins of this node's in-flow children collapse
+	 * (CSS2 §8.3.1). False for a flow of flex items.
+	 * @returns {boolean}
+	 */
+	get collapsesChildMargins() {
+		return true;
+	}
+	/**
+	 * Gutter between adjacent in-flow children in the block direction.
+	 * @returns {number}
+	 */
+	get childGapBlock() {
+		return 0;
 	}
 	/** @returns {{items: object[], textContent: string}|null} */
 	get inlineItemsData() {

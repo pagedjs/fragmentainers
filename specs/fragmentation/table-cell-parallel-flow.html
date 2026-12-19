@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset="utf-8" />
+<link rel="help" href="https://drafts.csswg.org/css-break-3/#parallel-flows" />
+<meta
+	name="description"
+	content="Cells of a table row are parallel flows. A cell that ends before the break continues as an empty cell that keeps its column while the longer cell resumes beside it."
+/>
+<style>
+	@page {
+		size: 420px 300px;
+		margin: 20px;
+	}
+	body {
+		margin: 0;
+		font: 14px/20px Georgia, serif;
+	}
+	table {
+		width: 100%;
+		border-collapse: collapse;
+	}
+	td {
+		border: 1px solid #999;
+		padding: 4px 8px;
+		vertical-align: top;
+	}
+	td:first-child {
+		width: 30%;
+	}
+</style>
+<table>
+	<tr>
+		<td>Ishmael</td>
+		<td>
+			The narrator, a schoolmaster who goes to sea whenever he finds himself growing grim about the
+			mouth.
+		</td>
+	</tr>
+	<tr>
+		<td>Queequeg</td>
+		<td>
+			<p>
+				A harpooneer from Rokovoko, an island far away to the West and South. It is not down in any
+				map; true places never are.
+			</p>
+			<p>
+				He shares a bed with Ishmael at the Spouter-Inn, signs aboard the Pequod with his mark and has
+				a coffin built for himself when he falls ill.
+			</p>
+			<p>The coffin is later caulked and pitched to serve as the ship’s life-buoy.</p>
+		</td>
+	</tr>
+	<tr>
+		<td>Starbuck</td>
+		<td>The chief mate, a Quaker from Nantucket.</td>
+	</tr>
+</table>

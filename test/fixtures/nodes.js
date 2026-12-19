@@ -40,6 +40,7 @@ const DEFAULTS = {
 	columnCount: null,
 	columnWidth: null,
 	columnGap: null,
+	rowGap: null,
 	columnFill: "balance",
 	inlineItemsData: null,
 	page: null,

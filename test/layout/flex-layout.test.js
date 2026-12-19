@@ -1,4 +1,5 @@
 import { test, expect } from "../browser-fixture.js";
+import { layoutContainer } from "../fixtures/layout-container.js";
 
 test.describe("layoutFlexContainer", () => {
 	test("dispatches flex nodes to the flex algorithm", async ({ page }) => {
@@ -443,5 +444,102 @@ test.describe("layoutFlexContainer", () => {
 		expect(result.tallSlice).toBe(60);
 		expect(result.shortSlice).toBe(0);
 		expect(result.resolvedDone).toBe(true);
+	});
+
+	test("item margins add to the line's block size", async ({ page }) => {
+		const result = await layoutContainer(page, 400, `
+			<div style="display:flex;flex-wrap:wrap">
+				<div style="height:100px;width:600px;margin:10px 0 20px"></div>
+				<div style="height:80px;width:600px;margin:5px 0 0"></div>
+			</div>
+		`);
+
+		expect(result.firstPageChildSizes).toEqual([130, 85]);
+		expect(result.blockSizes).toEqual([215]);
+	});
+
+	test("a broken item drops the margins adjoining the break", async ({ page }) => {
+		const result = await layoutContainer(page, 100, `
+			<div style="display:flex;flex-wrap:wrap">
+				<div style="height:150px;width:600px;margin:10px 0 20px"></div>
+			</div>
+		`);
+
+		// 10px start margin + 90px of the item, then its last 60px + 20px end margin
+		expect(result.blockSizes).toEqual([100, 80]);
+		expect(result.done).toBe(true);
+	});
+
+	test("an end margin pushes the next line to the following fragmentainer", async ({ page }) => {
+		const result = await layoutContainer(page, 100, `
+			<div style="display:flex;flex-wrap:wrap">
+				<div style="height:60px;width:600px;margin:0 0 40px"></div>
+				<div style="height:20px;break-inside:avoid;width:600px"></div>
+			</div>
+		`);
+
+		expect(result.firstPageChildSizes).toHaveLength(1);
+		expect(result.blockSizes).toEqual([100, 20]);
+	});
+
+	test("row-gap separates lines", async ({ page }) => {
+		const result = await layoutContainer(page, 400, `
+			<div style="display:flex;flex-wrap:wrap;row-gap:30px">
+				<div style="height:100px;width:600px"></div>
+				<div style="height:80px;width:600px"></div>
+			</div>
+		`);
+
+		expect(result.blockSizes).toEqual([210]);
+		expect(result.nativeBlockSize).toBe(result.blockSizes[0]);
+	});
+
+	test("row-gap is dropped where the container breaks between lines", async ({ page }) => {
+		const result = await layoutContainer(page, 100, `
+			<div style="display:flex;flex-wrap:wrap;row-gap:50px">
+				<div style="height:60px;width:600px"></div>
+				<div style="height:60px;width:600px"></div>
+			</div>
+		`);
+
+		// 60px + the 50px gap leaves no room: the second line starts the next page
+		expect(result.blockSizes).toEqual([60, 60]);
+		expect(result.done).toBe(true);
+	});
+
+	test("column flex item margins do not collapse", async ({ page }) => {
+		const result = await layoutContainer(page, 400, `
+			<div style="display:flex;flex-direction:column">
+				<div style="height:100px;margin:10px 0 20px"></div>
+				<div style="height:80px;margin:30px 0 0"></div>
+			</div>
+		`);
+
+		expect(result.blockSizes).toEqual([240]);
+		expect(result.nativeBlockSize).toBe(result.blockSizes[0]);
+	});
+
+	test("column flex row-gap separates items", async ({ page }) => {
+		const result = await layoutContainer(page, 400, `
+			<div style="display:flex;flex-direction:column;row-gap:30px">
+				<div style="height:100px"></div>
+				<div style="height:80px"></div>
+			</div>
+		`);
+
+		expect(result.blockSizes).toEqual([210]);
+		expect(result.nativeBlockSize).toBe(result.blockSizes[0]);
+	});
+
+	test("column flex does not collapse a child's margin through its item", async ({ page }) => {
+		const result = await layoutContainer(page, 400, `
+			<div style="display:flex;flex-direction:column">
+				<div><p style="height:50px;margin:20px 0"></p></div>
+				<div><p style="height:50px;margin:20px 0"></p></div>
+			</div>
+		`);
+
+		expect(result.blockSizes).toEqual([180]);
+		expect(result.nativeBlockSize).toBe(result.blockSizes[0]);
 	});
 });

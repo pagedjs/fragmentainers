@@ -11,6 +11,14 @@ css-page:
 fragmentation:
   - name: border-padding-overflow
     type: print
+  - name: flex-row-parallel-flow
+    type: print
+  - name: grid-row-parallel-flow
+    type: print
+  - name: table-cell-parallel-flow
+    type: print
+  - name: table-header-avoid-row
+    type: print
 
 at-page:
   - name: awesome

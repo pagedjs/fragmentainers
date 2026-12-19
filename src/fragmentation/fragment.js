@@ -237,6 +237,12 @@ export class Fragment {
 				continue;
 			}
 			const childInputBT = findChildBreakToken(inputBreakToken, child.node, taken);
+			if (child.node === this.node) {
+				// Anonymous grid row or flex line: it has no box, so its items are
+				// children of this container's clone.
+				child.#buildChildren(el, childInputBT, cloneMap);
+				continue;
+			}
 			child.#buildInto(childInputBT, el, cloneMap);
 		}
 	}

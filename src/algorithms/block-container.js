@@ -76,6 +76,7 @@ export class BlockContainerAlgorithm {
 
 	// Derived from #node/#constraintSpace during #setup, used in layoutChildren + #finalize
 	#tableSpacing = 0;
+	#childGap = 0;
 	#containerOffsetInFragmentainer = 0;
 	#cachedBlockSizeLimits = null;
 
@@ -608,7 +609,11 @@ export class BlockContainerAlgorithm {
 			this.#blockOffset += this.#tableSpacing;
 		}
 
-		this.#margins = new MarginState(constraintSpace.bodyMarginBlockStart || 0);
+		this.#margins = new MarginState(
+			constraintSpace.bodyMarginBlockStart || 0,
+			node.collapsesChildMargins !== false,
+		);
+		this.#childGap = node.childGapBlock || 0;
 
 		this.#containerOffsetInFragmentainer = constraintSpace.blockOffsetInFragmentainer;
 
@@ -1005,6 +1010,7 @@ export class BlockContainerAlgorithm {
 				!result.breakToken &&
 				!effectiveChildBreakToken &&
 				collapsedThrough === 0 &&
+				this.#margins.collapses &&
 				!child.establishesBlockFormattingContext &&
 				isSelfCollapsing(child, result.fragment.blockSize);
 			// A child at its block-end is complete as far as this flow goes:
@@ -1021,6 +1027,11 @@ export class BlockContainerAlgorithm {
 			// Table border-spacing: gap between adjacent rows/sections.
 			if (this.#tableSpacing > 0 && nextChild) {
 				this.#blockOffset += this.#tableSpacing;
+			}
+
+			// Column flex row gap: gutter between adjacent items.
+			if (this.#childGap > 0 && nextChild) {
+				this.#blockOffset += this.#childGap;
 			}
 
 			if (result.breakToken && !childBroke) {

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+	<meta charset="utf-8" />
+	<style>
+		@page {
+			size: 420px 300px;
+			margin: 0;
+		}
+		body {
+			padding: 0;
+			margin: 0;
+		}
+		page-container {
+			--page-width: 420px;
+			--page-height: 300px;
+			--page-margin-top: 20px;
+			--page-margin-right: 20px;
+			--page-margin-bottom: 20px;
+			--page-margin-left: 20px;
+		}
+		/* Test styles */
+		page-container::part(body) {
+			margin: 0px;
+			font: 14px/20px Georgia, serif;
+		}
+		h3 {
+			margin: 0 0 10px;
+		}
+		.entry {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 0 16px;
+		}
+		.entry > * {
+			box-sizing: border-box;
+		}
+		aside {
+			width: 100px;
+			color: #666;
+		}
+		.text {
+			width: 264px;
+		}
+		footer {
+			width: 100%;
+			border-top: 1px solid #999;
+		}
+		p {
+			margin: 0 0 10px;
+		}
+	</style>
+	<script type="module" src="/specs/helpers/page-container.js"></script>
+	<page-container>
+		<h3>Chapter 1</h3>
+		<div class="entry" data-split-to>
+			<aside>Loomings</aside>
+			<div class="text" data-split-to>
+				<p>
+					Call me Ishmael. Some years ago—never mind how long precisely—having little or no money in my
+					purse, and nothing particular to interest me on shore, I thought I would sail about a little
+					and see the watery part of the world.
+				</p>
+				<p data-split-to>
+					It is a way I have of driving off the spleen and regulating the circulation. Whenever I find
+					myself growing grim about the mouth; whenever it is a damp, drizzly
+				</p>
+			</div>
+		</div>
+	</page-container>
+	<page-container>
+		<div class="entry" data-split-from>
+			<aside data-split-from data-past-block-end></aside>
+			<div class="text" data-split-from>
+				<p data-split-from>November in my soul, I account it high time to get to sea as soon as I can.</p>
+			</div>
+			<footer>The footer is a second flex line.</footer>
+		</div>
+	</page-container>
+</html>

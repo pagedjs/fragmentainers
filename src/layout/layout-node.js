@@ -365,6 +365,11 @@ export class DOMLayoutNode extends LayoutNode {
 		return v && v.unit ? v.value : null;
 	}
 
+	get rowGap() {
+		const v = this.#style("row-gap");
+		return v && v.unit === "px" ? v.value : null;
+	}
+
 	get columnFill() {
 		return cssKeyword(this.#style("column-fill"), "balance");
 	}

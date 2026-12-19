@@ -1,4 +1,5 @@
 import { test, expect } from "../browser-fixture.js";
+import { layoutContainer } from "../fixtures/layout-container.js";
 
 test.describe("layoutGridContainer", () => {
 	test("dispatches grid nodes to the grid algorithm", async ({ page }) => {
@@ -349,5 +350,66 @@ test.describe("layoutGridContainer", () => {
 		// item emits nothing — no re-lay of already-rendered content.
 		expect(result.p1TallSlice).toBe(60);
 		expect(result.p1ShortSlice).toBe(0);
+	});
+
+	test("item margins add to the row's block size", async ({ page }) => {
+		const result = await layoutContainer(page, 400, `
+			<div style="display:grid">
+				<div style="height:100px;grid-row-start:1;margin:10px 0 20px"></div>
+				<div style="height:80px;grid-row-start:2;margin:5px 0 0"></div>
+			</div>
+		`);
+
+		expect(result.firstPageChildSizes).toEqual([130, 85]);
+		expect(result.blockSizes).toEqual([215]);
+	});
+
+	test("a broken item drops the margins adjoining the break", async ({ page }) => {
+		const result = await layoutContainer(page, 100, `
+			<div style="display:grid">
+				<div style="height:150px;grid-row-start:1;margin:10px 0 20px"></div>
+			</div>
+		`);
+
+		// 10px start margin + 90px of the item, then its last 60px + 20px end margin
+		expect(result.blockSizes).toEqual([100, 80]);
+		expect(result.done).toBe(true);
+	});
+
+	test("an end margin pushes the next row to the following fragmentainer", async ({ page }) => {
+		const result = await layoutContainer(page, 100, `
+			<div style="display:grid">
+				<div style="height:60px;grid-row-start:1;margin:0 0 40px"></div>
+				<div style="height:20px;break-inside:avoid;grid-row-start:2"></div>
+			</div>
+		`);
+
+		expect(result.firstPageChildSizes).toHaveLength(1);
+		expect(result.blockSizes).toEqual([100, 20]);
+	});
+
+	test("row-gap separates rows", async ({ page }) => {
+		const result = await layoutContainer(page, 400, `
+			<div style="display:grid;row-gap:30px">
+				<div style="height:100px;grid-row-start:1"></div>
+				<div style="height:80px;grid-row-start:2"></div>
+			</div>
+		`);
+
+		expect(result.blockSizes).toEqual([210]);
+		expect(result.nativeBlockSize).toBe(result.blockSizes[0]);
+	});
+
+	test("row-gap is dropped where the container breaks between rows", async ({ page }) => {
+		const result = await layoutContainer(page, 100, `
+			<div style="display:grid;row-gap:50px">
+				<div style="height:60px;grid-row-start:1"></div>
+				<div style="height:60px;grid-row-start:2"></div>
+			</div>
+		`);
+
+		// 60px + the 50px gap leaves no room: the second row starts the next page
+		expect(result.blockSizes).toEqual([60, 60]);
+		expect(result.done).toBe(true);
 	});
 });

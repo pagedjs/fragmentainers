@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+	<meta charset="utf-8" />
+	<style>
+		@page {
+			size: 420px 300px;
+			margin: 0;
+		}
+		body {
+			padding: 0;
+			margin: 0;
+		}
+		page-container {
+			--page-width: 420px;
+			--page-height: 300px;
+			--page-margin-top: 20px;
+			--page-margin-right: 20px;
+			--page-margin-bottom: 20px;
+			--page-margin-left: 20px;
+		}
+		/* Test styles */
+		page-container::part(body) {
+			margin: 0px;
+			font: 14px/20px Georgia, serif;
+		}
+		table {
+			width: 100%;
+			border-collapse: collapse;
+		}
+		th,
+		td {
+			border: 1px solid #999;
+			padding: 4px 8px;
+			text-align: left;
+		}
+		thead {
+			background: #eee;
+		}
+		tr.keep {
+			break-inside: avoid;
+		}
+	</style>
+	<script type="module" src="/specs/helpers/page-container.js"></script>
+	<page-container>
+		<table data-split-to>
+			<thead>
+				<tr><th>No.</th><th>Title</th><th>Page</th></tr>
+			</thead>
+			<tbody data-split-to>
+				<tr><td>1</td><td>Chapter 1</td><td>10</td></tr>
+				<tr><td>2</td><td>Chapter 2</td><td>17</td></tr>
+				<tr><td>3</td><td>Chapter 3</td><td>24</td></tr>
+				<tr><td>4</td><td>Chapter 4</td><td>31</td></tr>
+				<tr><td>5</td><td>Chapter 5</td><td>38</td></tr>
+				<tr><td>6</td><td>Chapter 6</td><td>45</td></tr>
+			</tbody>
+		</table>
+	</page-container>
+	<page-container>
+		<table data-split-from data-split-to>
+			<thead data-repeated>
+				<tr><th>No.</th><th>Title</th><th>Page</th></tr>
+			</thead>
+			<tbody data-split-from data-split-to>
+				<tr class="keep">
+					<td>7</td>
+					<td>Chapter 7<br />The Chapel<br />Marble tablets to the lost</td>
+					<td>52</td>
+				</tr>
+				<tr><td>8</td><td>Chapter 8</td><td>59</td></tr>
+				<tr><td>9</td><td>Chapter 9</td><td>66</td></tr>
+				<tr><td>10</td><td>Chapter 10</td><td>73</td></tr>
+				<tr><td>11</td><td>Chapter 11</td><td>80</td></tr>
+				<tr><td>12</td><td>Chapter 12</td><td>87</td></tr>
+			</tbody>
+		</table>
+	</page-container>
+	<page-container>
+		<table data-split-from>
+			<thead data-repeated>
+				<tr><th>No.</th><th>Title</th><th>Page</th></tr>
+			</thead>
+			<tbody data-split-from>
+				<tr><td>13</td><td>Chapter 13</td><td>94</td></tr>
+				<tr><td>14</td><td>Chapter 14</td><td>101</td></tr>
+			</tbody>
+		</table>
+	</page-container>
+</html>

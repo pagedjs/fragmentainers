@@ -271,6 +271,9 @@ export class InlineBreakToken extends BreakToken {
  * node. `taken` records the tokens already matched in one pass so the second
  * sibling does not resume from the first one's token.
  *
+ * Flow thread: the thread's fragment is folded into its container's, so the
+ * container's fragments are looked up among the thread token's children.
+ *
  * @param {BlockBreakToken|null} parentBreakToken - Parent continuation token
  * @param {LayoutNode} childNode - Child to resume
  * @param {Set<BreakToken>|null} [taken] - Tokens already matched in this pass
@@ -279,6 +282,11 @@ export class InlineBreakToken extends BreakToken {
 export function findChildBreakToken(parentBreakToken, childNode, taken = null) {
 	if (!parentBreakToken) return null;
 	for (const token of parentBreakToken.childBreakTokens) {
+		if (token.node?.isFlowThread && token.node !== childNode) {
+			const nested = findChildBreakToken(token, childNode, taken);
+			if (nested) return nested;
+			continue;
+		}
 		if (token.node !== childNode || taken?.has(token)) continue;
 		taken?.add(token);
 		return token;
