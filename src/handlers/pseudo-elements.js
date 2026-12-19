@@ -7,6 +7,7 @@ import { contentRendersAsText, parseContentValue } from "../styles/css-values.js
 import "../components/frag-pseudo.js";
 
 const PSEUDO_TAG = "FRAG-PSEUDO";
+const PSEUDOS = ["before", "after"];
 // Parses candidate selectors: querySelector throws on one it cannot match.
 const HOST_PROBE = document.createDocumentFragment();
 
@@ -51,13 +52,23 @@ export class PseudoElements extends LayoutHandler {
 	#rules = [];
 	#hasPseudoRules = false;
 	/**
-	 * Selectors of the elements the processed rules give `::before` or
-	 * `::after` content, or null when one cannot be resolved and every
-	 * element is checked.
+	 * Selectors of the elements the processed rules give `::before` and
+	 * `::after` content, per pseudo, or null when one cannot be resolved and
+	 * every element is checked.
 	 *
-	 * @type {Set<string>|null}
+	 * @type {{ before: Set<string>, after: Set<string> }|null}
 	 */
-	#hosts = new Set();
+	#hosts = { before: new Set(), after: new Set() };
+	/**
+	 * Per pseudo, whether a processed rule declares content that relocates
+	 * (anything but strings and `attr()`). Without one the relocation rules
+	 * all compute to `none`, so their read is skipped.
+	 *
+	 * @type {{ before: boolean, after: boolean }}
+	 */
+	#relocating = { before: false, after: false };
+	/** @type {{ before: string|null, after: string|null }|null} */
+	#hostSelectors = null;
 	/** @type {Element[]} */
 	#synthetics = [];
 	/** @type {Array<{ el: Element, attribute: string }>} */
@@ -66,7 +77,9 @@ export class PseudoElements extends LayoutHandler {
 	resetRules() {
 		this.#rules = [];
 		this.#hasPseudoRules = false;
-		this.#hosts = new Set();
+		this.#hosts = { before: new Set(), after: new Set() };
+		this.#relocating = { before: false, after: false };
+		this.#hostSelectors = null;
 	}
 
 	matchRule({ rule, wrappers }) {
@@ -92,7 +105,10 @@ export class PseudoElements extends LayoutHandler {
 
 			const base = sel.replace(/::(before|after)\s*$/, "").trim();
 			const fragSel = `${base} > frag-pseudo[data-pseudo="${pseudo}"]`;
-			if (generatesContent(content)) this.#addHost(base || "*");
+			if (generatesContent(content)) {
+				this.#addHost(pseudo, base || "*");
+				if (!contentIsStringOnly) this.#relocating[pseudo] = true;
+			}
 
 			styleSelectors.push(fragSel);
 
@@ -157,20 +173,25 @@ export class PseudoElements extends LayoutHandler {
 			const resolved = splitSelectorList(rule.selectorText).map((sel) =>
 				sel.replaceAll("&", `:is(${parent})`),
 			);
-			if (generatesContent(rule.style.getPropertyValue("content").trim())) {
+			const content = rule.style.getPropertyValue("content").trim();
+			if (generatesContent(content)) {
+				const relocates = !contentRendersAsText(content);
 				for (const sel of resolved) {
-					if (extractPseudo(sel)) this.#addHost(sel.replace(/::(before|after)\s*$/, "").trim() || "*");
+					const pseudo = extractPseudo(sel);
+					if (!pseudo) continue;
+					this.#addHost(pseudo, sel.replace(/::(before|after)\s*$/, "").trim() || "*");
+					if (relocates) this.#relocating[pseudo] = true;
 				}
 			}
 			if (rule.cssRules.length > 0) this.#addNestedHosts(rule.cssRules, resolved.join(", "));
 		}
 	}
 
-	#addHost(selector) {
+	#addHost(pseudo, selector) {
 		if (!this.#hosts) return;
 		try {
 			HOST_PROBE.querySelector(selector);
-			this.#hosts.add(selector);
+			this.#hosts[pseudo].add(selector);
 		} catch {
 			// Unqueryable (e.g. `::part()` in the base): check every element.
 			this.#hosts = null;
@@ -192,19 +213,21 @@ export class PseudoElements extends LayoutHandler {
 	beforeMeasurement({ root: contentRoot }) {
 		// Without a rule giving ::before/::after content only UA pseudos (`q`
 		// quotes) can generate content, and those are left native.
-		if (this.#hosts?.size === 0) return;
+		this.#hostSelectors ??= this.#resolveHostSelectors();
+		if (!this.#hostSelectors.before && !this.#hostSelectors.after) return;
 
 		// Reads, then writes, then the one read those writes make necessary.
 		// Interleaving them per element costs a style recalc per element; in
 		// passes the whole root costs two.
-		const hosts = this.#hosts ? [...this.#hosts].join(", ") : "*";
 		const pending = [];
-		for (const el of contentRoot.querySelectorAll(hosts)) {
-			if (el.tagName === PSEUDO_TAG) continue;
-			const before = pendingPseudo(el, "before");
-			if (before) pending.push(before);
-			const after = pendingPseudo(el, "after");
-			if (after) pending.push(after);
+		for (const which of PSEUDOS) {
+			const selector = this.#hostSelectors[which];
+			if (!selector) continue;
+			for (const el of contentRoot.querySelectorAll(selector)) {
+				if (el.tagName === PSEUDO_TAG) continue;
+				const entry = pendingPseudo(el, which);
+				if (entry) pending.push(entry);
+			}
 		}
 		if (pending.length === 0) return;
 
@@ -227,6 +250,7 @@ export class PseudoElements extends LayoutHandler {
 		// An empty string still relocates — `var(--x, "")` fills in on a
 		// later layout pass once the custom property resolves.
 		for (const entry of pending) {
+			if (!this.#relocating[entry.which]) continue;
 			const relocated = getComputedStyle(entry.synthetic, "::" + entry.which).content;
 			entry.relocates = relocated !== "" && relocated !== "none" && relocated !== "normal";
 		}
@@ -236,6 +260,25 @@ export class PseudoElements extends LayoutHandler {
 			if (!entry.el.hasAttribute(attribute)) this.#resolved.push({ el: entry.el, attribute });
 			materializePseudo(entry);
 		}
+	}
+
+	/**
+	 * The selector of the elements whose `::before` or `::after` is read.
+	 * A `q` host of either pseudo is read for both: its UA quotes generate
+	 * content no processed rule accounts for.
+	 *
+	 * @returns {{ before: string|null, after: string|null }}
+	 */
+	#resolveHostSelectors() {
+		if (!this.#hosts) return { before: "*", after: "*" };
+		const selectors = {};
+		for (const which of PSEUDOS) {
+			const own = [...this.#hosts[which]];
+			const other = this.#hosts[which === "before" ? "after" : "before"];
+			if (other.size > 0) own.push(`q:is(${[...other].join(", ")})`);
+			selectors[which] = own.length > 0 ? own.join(", ") : null;
+		}
+		return selectors;
 	}
 
 	restoreContent() {
@@ -261,14 +304,15 @@ export class PseudoElements extends LayoutHandler {
  * @returns {{ el: Element, which: string, text: string, display: string }|null}
  */
 function pendingPseudo(el, which) {
+	// Already materialized (an earlier arrangement) or native: decided
+	// without the style read.
+	const candidate = which === "before" ? el.firstElementChild : el.lastElementChild;
+	if (candidate?.tagName === PSEUDO_TAG && candidate.dataset.pseudo === which) return null;
+	if (hasNativePseudo(el, which)) return null;
+
 	const pseudoStyle = getComputedStyle(el, "::" + which);
 	const content = pseudoStyle.content;
 	if (!content || content === "none" || content === "normal") return null;
-
-	const candidate = which === "before" ? el.firstElementChild : el.lastElementChild;
-	if (candidate?.tagName === PSEUDO_TAG && candidate.dataset.pseudo === which) return null;
-
-	if (hasNativePseudo(el, which)) return null;
 
 	return { el, which, text: parseContentValue(content).text, display: pseudoStyle.display };
 }

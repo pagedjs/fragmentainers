@@ -92,26 +92,28 @@ test.describe("PseudoElements selector lists", () => {
 	});
 });
 
-// Which elements beforeMeasurement reads a pseudo style for, and which it
-// materializes, for `css` applied to `html`.
-async function inspectPseudoHosts(page, { css, html }) {
+async function inspectPseudoHosts(page, fixture) {
 	return page.evaluate(
-		async ({ css: sourceCSS, html: sourceHTML }) => {
+		async ({ css, html }) => {
 			const { PseudoElements } = await import("/src/handlers/pseudo-elements.js");
 			const style = document.createElement("style");
-			style.textContent = sourceCSS;
+			style.textContent = css;
 			document.head.appendChild(style);
 			const handler = new PseudoElements();
 			handler.resetRules();
 			for (const rule of style.sheet.cssRules) handler.matchRule({ rule, wrappers: [] });
 
 			const root = document.createElement("div");
-			root.innerHTML = sourceHTML;
+			root.innerHTML = html;
 			document.body.appendChild(root);
-			const read = new Set();
+			const hosts = new Set();
+			const reads = [];
 			const original = window.getComputedStyle;
 			window.getComputedStyle = function (element, pseudo) {
-				if (pseudo && element.id) read.add(element.id);
+				if (pseudo) {
+					if (element.id) hosts.add(element.id);
+					reads.push(`${element.id || element.localName}${pseudo}`);
+				}
 				return original.apply(this, arguments);
 			};
 			try {
@@ -126,19 +128,19 @@ async function inspectPseudoHosts(page, { css, html }) {
 			handler.restoreContent();
 			root.remove();
 			style.remove();
-			return { read: [...read].sort(), materialized: materialized.sort() };
+			return { hosts: [...hosts].sort(), reads: reads.sort(), materialized: materialized.sort() };
 		},
-		{ css, html },
+		fixture,
 	);
 }
 
 test.describe("PseudoElements host selection", () => {
-	test("reads no element when no rule gives a pseudo content", async ({ page }) => {
+	test("skips pseudo styles when no rule sets content", async ({ page }) => {
 		const result = await inspectPseudoHosts(page, {
 			css: "*, *::before, *::after { box-sizing: border-box; }",
 			html: "<p id=\"a\"></p><p id=\"b\"></p>",
 		});
-		expect(result).toEqual({ read: [], materialized: [] });
+		expect(result).toEqual({ hosts: [], reads: [], materialized: [] });
 	});
 
 	test("reads only the elements a content rule targets", async ({ page }) => {
@@ -146,7 +148,7 @@ test.describe("PseudoElements host selection", () => {
 			css: "*::before { box-sizing: border-box; } .note::before { content: \"x\"; }",
 			html: "<p id=\"plain\"></p><p id=\"note\" class=\"note\"></p>",
 		});
-		expect(result).toEqual({ read: ["note"], materialized: ["note::before"] });
+		expect(result).toMatchObject({ hosts: ["note"], materialized: ["note::before"] });
 	});
 
 	test("finds the host of a nested ::after rule", async ({ page }) => {
@@ -154,7 +156,7 @@ test.describe("PseudoElements host selection", () => {
 			css: ".box { & .tag::after { content: \"n\"; } @media screen { &::before { content: \"m\"; } } }",
 			html: "<div id=\"box\" class=\"box\"><span id=\"tag\" class=\"tag\"></span></div><span id=\"other\" class=\"tag\"></span>",
 		});
-		expect(result).toEqual({ read: ["box", "tag"], materialized: ["box::before", "tag::after"] });
+		expect(result).toMatchObject({ hosts: ["box", "tag"], materialized: ["box::before", "tag::after"] });
 	});
 
 	test("reads every element when a nested selector quotes an ampersand", async ({ page }) => {
@@ -162,7 +164,41 @@ test.describe("PseudoElements host selection", () => {
 			css: ".box { &[title=\"&\"]::before { content: \"q\"; } }",
 			html: "<div id=\"box\" class=\"box\" title=\"&amp;\"></div><p id=\"plain\"></p>",
 		});
-		expect(result).toEqual({ read: ["box", "plain"], materialized: ["box::before"] });
+		expect(result).toMatchObject({ hosts: ["box", "plain"], materialized: ["box::before"] });
+	});
+});
+
+test.describe("PseudoElements style reads", () => {
+	test("reads only the pseudo a rule targets", async ({ page }) => {
+		const { reads } = await inspectPseudoHosts(page, {
+			css: ".ln::before { content: attr(data-line); } .end::after { content: \".\"; }",
+			html: "<span id=\"ln\" class=\"ln\" data-line=\"1\"></span><span id=\"end\" class=\"end\"></span>",
+		});
+		expect(reads).toEqual(["end::after", "ln::before"]);
+	});
+
+	test("reads the relocated pseudo only for content that is not plain text", async ({ page }) => {
+		const { reads } = await inspectPseudoHosts(page, {
+			css: ".n::before { content: counter(item); } .t::after { content: \"t\"; }",
+			html: "<span id=\"n\" class=\"n\"></span><span id=\"t\" class=\"t\"></span>",
+		});
+		expect(reads).toEqual(["frag-pseudo::before", "n::before", "t::after"]);
+	});
+
+	test("reads both pseudos of a q host for its UA quotes", async ({ page }) => {
+		const { reads } = await inspectPseudoHosts(page, {
+			css: ".x::before { content: \"a\"; }",
+			html: "<q id=\"quote\" class=\"x\"></q><span id=\"span\" class=\"x\"></span>",
+		});
+		expect(reads).toEqual(["quote::after", "quote::before", "span::before"]);
+	});
+
+	test("skips already materialized pseudos", async ({ page }) => {
+		const { reads } = await inspectPseudoHosts(page, {
+			css: ".x::before { content: \"a\"; }",
+			html: "<span id=\"host\" class=\"x\"><frag-pseudo data-pseudo=\"before\">a</frag-pseudo></span>",
+		});
+		expect(reads).toEqual([]);
 	});
 });
 
