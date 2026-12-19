@@ -126,14 +126,13 @@ export class AnonymousBlockNode extends LayoutNode {
 		if (!this.#parentNode?.isInlineFormattingContext) return null;
 		const element = this.#parentElement;
 		if (!element || typeof element.getBoundingClientRect !== "function") return null;
-		const style = getComputedStyle(element);
-		const rect = element.getBoundingClientRect();
+		const parent = this.#parentNode;
 		const insets =
-			parseFloat(style.borderTopWidth) +
-			parseFloat(style.paddingTop) +
-			parseFloat(style.borderBottomWidth) +
-			parseFloat(style.paddingBottom);
-		const extent = rect.height - (Number.isFinite(insets) ? insets : 0);
+			parent.borderBlockStart +
+			parent.paddingBlockStart +
+			parent.borderBlockEnd +
+			parent.paddingBlockEnd;
+		const extent = element.getBoundingClientRect().height - insets;
 		return extent > 0 ? extent : null;
 	}
 
