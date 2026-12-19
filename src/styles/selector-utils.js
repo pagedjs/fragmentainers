@@ -1,4 +1,8 @@
-const WHITESPACE_RE = /\s/;
+// CSS Syntax 3 §4.2: white space is space, tab and newline (LF, CR and FF
+// before preprocessing).
+function isWhitespace(ch) {
+	return ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f";
+}
 
 export const STRUCTURAL_PSEUDO_RE =
 	/:(nth-child|nth-of-type|nth-last-child|nth-last-of-type|first-child|last-child|first-of-type|last-of-type|only-child|only-of-type)\b(\([^)]*\))?/g;
@@ -79,13 +83,13 @@ export function tokenizeSelector(selector) {
 		}
 		if (ch === "(") { depth++; buf += ch; i++; continue; }
 		if (ch === "[") { bracket++; buf += ch; i++; continue; }
-		if (WHITESPACE_RE.test(ch)) {
+		if (isWhitespace(ch)) {
 			let j = i + 1;
-			while (j < selector.length && WHITESPACE_RE.test(selector[j])) j++;
+			while (j < selector.length && isWhitespace(selector[j])) j++;
 			const next = j < selector.length ? selector[j] : "";
 			if (next === ">" || next === "+" || next === "~") {
 				let k = j + 1;
-				while (k < selector.length && WHITESPACE_RE.test(selector[k])) k++;
+				while (k < selector.length && isWhitespace(selector[k])) k++;
 				flush(next);
 				i = k;
 				continue;
@@ -101,7 +105,7 @@ export function tokenizeSelector(selector) {
 		}
 		if (ch === ">" || ch === "+" || ch === "~") {
 			let k = i + 1;
-			while (k < selector.length && WHITESPACE_RE.test(selector[k])) k++;
+			while (k < selector.length && isWhitespace(selector[k])) k++;
 			flush(ch);
 			i = k;
 			continue;

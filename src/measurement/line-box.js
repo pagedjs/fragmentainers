@@ -308,7 +308,21 @@ export function countLines(element) {
  */
 export function getLineHeight(element) {
 	const map = computedStyleMap(element);
-	const lh = map.get("line-height");
+	return resolveLineHeight(element, (property) => map.get(property));
+}
+
+/**
+ * Resolve an element's line height in pixels from its computed values, as
+ * `getLineHeight` does.
+ *
+ * @param {Element} element - Measured for `line-height: normal`
+ * @param {function(string): (CSSStyleValue|null|undefined)} read - Returns the
+ *   element's computed value for a property; lets a caller that already holds
+ *   the element's style map (or a cache over it) skip building another
+ * @returns {number} line height in pixels
+ */
+export function resolveLineHeight(element, read) {
+	const lh = read("line-height");
 
 	// "normal" returns a keyword (no .unit property).
 	// Measure the actual rendered line gap from the element itself.
@@ -317,14 +331,14 @@ export function getLineHeight(element) {
 		const raw =
 			measured.lineHeight > 0
 				? measured.lineHeight
-				: measured.firstLineHeight || map.get("font-size")?.value || 16;
+				: measured.firstLineHeight || read("font-size")?.value || 16;
 		return targetDevicePixelRatio === 1 ? Math.floor(raw) : raw;
 	}
 
 	// Unitless line-height (e.g. 1.3) — computedStyleMap returns unit "number".
 	// Multiply by font-size to resolve to px.
 	if (lh.unit === "number") {
-		const fs = map.get("font-size");
+		const fs = read("font-size");
 		return lh.value * (fs && fs.unit ? fs.value : 16);
 	}
 

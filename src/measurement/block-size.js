@@ -54,12 +54,35 @@ export function measureCellIntrinsicBlockSize(element) {
 	const insetStart = parsePx(cs.paddingTop) + parsePx(cs.borderTopWidth);
 	const insetEnd = parsePx(cs.paddingBottom) + parsePx(cs.borderBottomWidth);
 	const insets = insetStart + insetEnd;
+	const contentHeight = measureCellContentBlockSize(element, () => getLineHeight(element));
 
-	let contentHeight = 0;
+	// getComputedStyle returns the USED height for table cells (row-stretched).
+	// computedStyleMap returns the computed value — distinguishes explicit
+	// lengths from `auto`, so it's safe to use for detecting authored height.
+	const styleMap = computedStyleMap(element);
+	const explicit = typedLengthToPx(styleMap.get("height")) ?? 0;
+	const minHeight = parsePx(cs.minHeight);
+	return Math.max(contentHeight + insets, explicit, minHeight);
+}
+
+/**
+ * Height of a table cell's in-flow content, excluding its padding and
+ * border: the margin-box span of its block-level children, or its line
+ * count times its line height when it has none.
+ *
+ * @param {Element} element - The cell
+ * @param {function(): number} lineHeight - Returns the cell's line height;
+ *   called only when the content has fewer than two lines to measure it from
+ * @param {boolean} [inlineOnly=false] - The cell's content is all
+ *   inline-level, so no child can be block-level and the per-child style
+ *   reads are skipped
+ * @returns {number}
+ */
+export function measureCellContentBlockSize(element, lineHeight, inlineOnly = false) {
 	let spanTop = Infinity;
 	let spanBottom = -Infinity;
 	let hasBlockChild = false;
-	for (const child of element.childNodes) {
+	for (const child of inlineOnly ? [] : element.childNodes) {
 		if (child.nodeType === Node.ELEMENT_NODE) {
 			const childCs = getComputedStyle(child);
 			if (childCs.display === "none") continue;
@@ -84,22 +107,8 @@ export function measureCellIntrinsicBlockSize(element) {
 		}
 	}
 
-	if (hasBlockChild && spanTop !== Infinity) {
-		contentHeight = spanBottom - spanTop;
-	} else if (!hasBlockChild) {
-		const measured = measureLines(element);
-		if (measured.count > 0) {
-			const lineHeight =
-				(measured.lineHeight > 0 ? measured.lineHeight : 0) || getLineHeight(element);
-			contentHeight = measured.count * lineHeight;
-		}
-	}
-
-	// getComputedStyle returns the USED height for table cells (row-stretched).
-	// computedStyleMap returns the computed value — distinguishes explicit
-	// lengths from `auto`, so it's safe to use for detecting authored height.
-	const styleMap = computedStyleMap(element);
-	const explicit = typedLengthToPx(styleMap.get("height")) ?? 0;
-	const minHeight = parsePx(cs.minHeight);
-	return Math.max(contentHeight + insets, explicit, minHeight);
+	if (hasBlockChild) return spanTop === Infinity ? 0 : spanBottom - spanTop;
+	const measured = measureLines(element);
+	if (measured.count === 0) return 0;
+	return measured.count * ((measured.lineHeight > 0 ? measured.lineHeight : 0) || lineHeight());
 }

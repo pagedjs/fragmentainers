@@ -85,7 +85,7 @@ export class AnonymousBlockNode extends LayoutNode {
 		// `line-height: normal` resolves via Range getClientRects (a forced
 		// layout); cache it like DOMLayoutNode since it's read repeatedly per pass.
 		if (this.#lineHeightCache === null) {
-			this.#lineHeightCache = getLineHeight(this.#parentElement);
+			this.#lineHeightCache = this.#parentNode?.lineHeight ?? getLineHeight(this.#parentElement);
 		}
 		return this.#lineHeightCache;
 	}

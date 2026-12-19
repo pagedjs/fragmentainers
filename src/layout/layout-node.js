@@ -1,8 +1,9 @@
 import {
 	measureElementBlockSize,
 	measureElementInlineSize,
-	measureCellIntrinsicBlockSize,
+	measureCellContentBlockSize,
 } from "../measurement/block-size.js";
+import { resolveLineHeight } from "../measurement/line-box.js";
 import { computedStyleMap, HAS_TYPED_OM } from "../styles/computed-style-map.js";
 import { hasNonCollapsibleText, typedLengthToPx } from "../styles/css-values.js";
 import { buildCumulativeHeights, isReplacedElement } from "./layout-helpers.js";
@@ -214,6 +215,7 @@ export class DOMLayoutNode extends LayoutNode {
 			return true;
 		}
 		const contain = cssKeyword(this.#style("contain"), "none");
+		if (contain === "none") return false;
 		if (/\b(layout|content|strict|paint)\b/.test(contain)) return true;
 		return false;
 	}
@@ -489,6 +491,16 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	/**
+	 * Computed line height in px, as `getLineHeight` resolves it, read from
+	 * this node's style map.
+	 *
+	 * @returns {number}
+	 */
+	get lineHeight() {
+		return resolveLineHeight(this.element, (property) => this.#style(property));
+	}
+
+	/**
 	 * Flatten `display: contents` so `isInlineFormattingContext` and `children`
 	 * can share one display read per element. Uses the same cache rules as
 	 * `#style()` until the children are built.
@@ -615,7 +627,21 @@ export class DOMLayoutNode extends LayoutNode {
 	get intrinsicBlockSize() {
 		if (!this.isTableCell) return this.blockSize;
 		if (this.#intrinsicBlockSizeCache !== null) return this.#intrinsicBlockSizeCache;
-		this.#intrinsicBlockSizeCache = measureCellIntrinsicBlockSize(this.element);
+		const contentHeight = measureCellContentBlockSize(
+			this.element,
+			() => this.lineHeight,
+			this.isInlineFormattingContext,
+		);
+		const insets =
+			this.paddingBlockStart +
+			this.paddingBlockEnd +
+			this.borderBlockStart +
+			this.borderBlockEnd;
+		// The computed `height`, not the resolved one: getComputedStyle reports a
+		// cell's row-stretched used height.
+		const specified = typedLengthToPx(this.#style("height")) ?? 0;
+		const min = typedLengthToPx(this.#style("min-height")) ?? 0;
+		this.#intrinsicBlockSizeCache = Math.max(contentHeight + insets, specified, min);
 		return this.#intrinsicBlockSizeCache;
 	}
 

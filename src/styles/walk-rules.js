@@ -16,7 +16,8 @@ export function walkRules(ruleList, visitor, wrappers = []) {
 		// Rules with selectorText (CSSStyleRule, CSSPageRule) are leaves,
 		// as are rules without cssRules (CSSFontFaceRule, etc.).
 		if (rule.selectorText === undefined && rule.cssRules) {
-			const preamble = rule.cssText.substring(0, rule.cssText.indexOf("{")).trim();
+			const cssText = rule.cssText;
+			const preamble = cssText.substring(0, cssText.indexOf("{")).trim();
 			walkRules(rule.cssRules, visitor, [...wrappers, preamble]);
 		} else {
 			visitor(rule, wrappers);
