@@ -92,6 +92,80 @@ test.describe("PseudoElements selector lists", () => {
 	});
 });
 
+// Which elements beforeMeasurement reads a pseudo style for, and which it
+// materializes, for `css` applied to `html`.
+async function inspectPseudoHosts(page, { css, html }) {
+	return page.evaluate(
+		async ({ css: sourceCSS, html: sourceHTML }) => {
+			const { PseudoElements } = await import("/src/handlers/pseudo-elements.js");
+			const style = document.createElement("style");
+			style.textContent = sourceCSS;
+			document.head.appendChild(style);
+			const handler = new PseudoElements();
+			handler.resetRules();
+			for (const rule of style.sheet.cssRules) handler.matchRule({ rule, wrappers: [] });
+
+			const root = document.createElement("div");
+			root.innerHTML = sourceHTML;
+			document.body.appendChild(root);
+			const read = new Set();
+			const original = window.getComputedStyle;
+			window.getComputedStyle = function (element, pseudo) {
+				if (pseudo && element.id) read.add(element.id);
+				return original.apply(this, arguments);
+			};
+			try {
+				handler.beforeMeasurement({ root });
+			} finally {
+				window.getComputedStyle = original;
+			}
+			const materialized = Array.from(
+				root.querySelectorAll("frag-pseudo"),
+				(synthetic) => `${synthetic.parentElement.id}::${synthetic.dataset.pseudo}`,
+			);
+			handler.restoreContent();
+			root.remove();
+			style.remove();
+			return { read: [...read].sort(), materialized: materialized.sort() };
+		},
+		{ css, html },
+	);
+}
+
+test.describe("PseudoElements host selection", () => {
+	test("reads no element when no rule gives a pseudo content", async ({ page }) => {
+		const result = await inspectPseudoHosts(page, {
+			css: "*, *::before, *::after { box-sizing: border-box; }",
+			html: "<p id=\"a\"></p><p id=\"b\"></p>",
+		});
+		expect(result).toEqual({ read: [], materialized: [] });
+	});
+
+	test("reads only the elements a content rule targets", async ({ page }) => {
+		const result = await inspectPseudoHosts(page, {
+			css: "*::before { box-sizing: border-box; } .note::before { content: \"x\"; }",
+			html: "<p id=\"plain\"></p><p id=\"note\" class=\"note\"></p>",
+		});
+		expect(result).toEqual({ read: ["note"], materialized: ["note::before"] });
+	});
+
+	test("finds the host of a nested ::after rule", async ({ page }) => {
+		const result = await inspectPseudoHosts(page, {
+			css: ".box { & .tag::after { content: \"n\"; } @media screen { &::before { content: \"m\"; } } }",
+			html: "<div id=\"box\" class=\"box\"><span id=\"tag\" class=\"tag\"></span></div><span id=\"other\" class=\"tag\"></span>",
+		});
+		expect(result).toEqual({ read: ["box", "tag"], materialized: ["box::before", "tag::after"] });
+	});
+
+	test("reads every element when a nested selector quotes an ampersand", async ({ page }) => {
+		const result = await inspectPseudoHosts(page, {
+			css: ".box { &[title=\"&\"]::before { content: \"q\"; } }",
+			html: "<div id=\"box\" class=\"box\" title=\"&amp;\"></div><p id=\"plain\"></p>",
+		});
+		expect(result).toEqual({ read: ["box", "plain"], materialized: ["box::before"] });
+	});
+});
+
 test.describe("PseudoElements content classification", () => {
 	test("renders var content once and re-resolves an inline custom property", async ({ page }) => {
 		const result = await inspectMaterializedPseudo(page, {
@@ -407,6 +481,8 @@ test.describe("native pseudo preservation", () => {
 			markNativePseudo(el, "after");
 
 			const handler = new PseudoElements();
+			handler.resetRules();
+			handler.matchRule({ rule: style.sheet.cssRules[0], wrappers: [] });
 			handler.beforeMeasurement({ root: root });
 
 			const hasMaterializedPseudo = el.querySelector("frag-pseudo") !== null;

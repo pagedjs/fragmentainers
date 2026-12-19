@@ -7,6 +7,8 @@ import { contentRendersAsText, parseContentValue } from "../styles/css-values.js
 import "../components/frag-pseudo.js";
 
 const PSEUDO_TAG = "FRAG-PSEUDO";
+// Parses candidate selectors: querySelector throws on one it cannot match.
+const HOST_PROBE = document.createDocumentFragment();
 
 /**
  * Check whether an element is a materialized pseudo element.
@@ -20,6 +22,11 @@ export function isPseudoElement(element) {
 function extractPseudo(selector) {
 	const match = selector.match(/::(before|after)\s*$/);
 	return match ? match[1] : null;
+}
+
+// A declared `content` other than none/normal can generate a box.
+function generatesContent(content) {
+	return content.length > 0 && content !== "none" && content !== "normal";
 }
 
 function wrapRule(ruleText, wrappers) {
@@ -43,6 +50,14 @@ function wrapRule(ruleText, wrappers) {
 export class PseudoElements extends LayoutHandler {
 	#rules = [];
 	#hasPseudoRules = false;
+	/**
+	 * Selectors of the elements the processed rules give `::before` or
+	 * `::after` content, or null when one cannot be resolved and every
+	 * element is checked.
+	 *
+	 * @type {Set<string>|null}
+	 */
+	#hosts = new Set();
 	/** @type {Element[]} */
 	#synthetics = [];
 	/** @type {Array<{ el: Element, attribute: string }>} */
@@ -51,9 +66,14 @@ export class PseudoElements extends LayoutHandler {
 	resetRules() {
 		this.#rules = [];
 		this.#hasPseudoRules = false;
+		this.#hosts = new Set();
 	}
 
 	matchRule({ rule, wrappers }) {
+		// The rule walk stops at style rules, so nested rules are read here.
+		if (rule instanceof CSSStyleRule && rule.cssRules.length > 0) {
+			this.#addNestedHosts(rule.cssRules, rule.selectorText);
+		}
 		if (!/::(before|after)/.test(rule.selectorText)) return;
 
 		const selectors = splitSelectorList(rule.selectorText);
@@ -72,6 +92,7 @@ export class PseudoElements extends LayoutHandler {
 
 			const base = sel.replace(/::(before|after)\s*$/, "").trim();
 			const fragSel = `${base} > frag-pseudo[data-pseudo="${pseudo}"]`;
+			if (generatesContent(content)) this.#addHost(base || "*");
 
 			styleSelectors.push(fragSel);
 
@@ -112,6 +133,50 @@ export class PseudoElements extends LayoutHandler {
 		}
 	}
 
+	/**
+	 * Add the hosts of the content-generating ::before/::after rules nested in
+	 * a style rule. Chromium serializes every nested selector with an explicit
+	 * `&`, which stands for the parent's selector list.
+	 *
+	 * @param {CSSRuleList} rules
+	 * @param {string} parent - The enclosing style rule's resolved selector list
+	 */
+	#addNestedHosts(rules, parent) {
+		for (const rule of rules) {
+			if (!this.#hosts) return;
+			if (!(rule instanceof CSSStyleRule)) {
+				// Conditional groups (@media, @supports, …) keep the parent.
+				if (rule.cssRules) this.#addNestedHosts(rule.cssRules, parent);
+				continue;
+			}
+			// A quoted `&` is text, not the nesting selector.
+			if (/["']/.test(rule.selectorText)) {
+				this.#hosts = null;
+				return;
+			}
+			const resolved = splitSelectorList(rule.selectorText).map((sel) =>
+				sel.replaceAll("&", `:is(${parent})`),
+			);
+			if (generatesContent(rule.style.getPropertyValue("content").trim())) {
+				for (const sel of resolved) {
+					if (extractPseudo(sel)) this.#addHost(sel.replace(/::(before|after)\s*$/, "").trim() || "*");
+				}
+			}
+			if (rule.cssRules.length > 0) this.#addNestedHosts(rule.cssRules, resolved.join(", "));
+		}
+	}
+
+	#addHost(selector) {
+		if (!this.#hosts) return;
+		try {
+			HOST_PROBE.querySelector(selector);
+			this.#hosts.add(selector);
+		} catch {
+			// Unqueryable (e.g. `::part()` in the base): check every element.
+			this.#hosts = null;
+		}
+	}
+
 	appendRules({ rules }) {
 		if (!this.#hasPseudoRules) return;
 		for (const rule of this.#rules) {
@@ -125,11 +190,16 @@ export class PseudoElements extends LayoutHandler {
 	}
 
 	beforeMeasurement({ root: contentRoot }) {
+		// Without a rule giving ::before/::after content only UA pseudos (`q`
+		// quotes) can generate content, and those are left native.
+		if (this.#hosts?.size === 0) return;
+
 		// Reads, then writes, then the one read those writes make necessary.
 		// Interleaving them per element costs a style recalc per element; in
 		// passes the whole root costs two.
+		const hosts = this.#hosts ? [...this.#hosts].join(", ") : "*";
 		const pending = [];
-		for (const el of contentRoot.querySelectorAll("*")) {
+		for (const el of contentRoot.querySelectorAll(hosts)) {
 			if (el.tagName === PSEUDO_TAG) continue;
 			const before = pendingPseudo(el, "before");
 			if (before) pending.push(before);
