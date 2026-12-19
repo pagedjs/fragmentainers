@@ -1644,13 +1644,12 @@ export class Fragmenter extends Iterator {
 		// An owned sheet keeps the UA layer in a static sheet of its own.
 		const withUaLayer = !!this.#styleSheet && !this.#ownsStyleSheet;
 		const text = buildCompositeText(
-			this.#contentStyles,
 			this.#flowContext.handlers.getAdoptedSheets(),
 			this.#flowContext.handlers.getInjectedSheet(),
 			{ isPageBased: this.#isPageBased, withUaLayer },
 		);
-		// A segment that added no refs and no normalization rules leaves the
-		// text as it was; reinstalling it would only cost the layout.
+		// A segment that added no normalization rules leaves the text as it
+		// was; reinstalling it would only cost the layout.
 		if (text === this.#compositeText && this.#compositeRuleIndex != null) return;
 		this.#compositeText = text;
 		if (!this.#styleSheet) {
@@ -1663,9 +1662,8 @@ export class Fragmenter extends Iterator {
 			}
 			document.adoptedStyleSheets.push(this.#styleSheet);
 		}
-		// Replace the previously-installed composite rule rather than appending,
-		// so segment re-installs refresh the data-refs without duplicating rules
-		// (also bounds the rule count across segments rather than growing it).
+		// Replace the previously-installed composite rule so a reinstall never
+		// duplicates rules.
 		if (
 			this.#compositeRuleIndex != null &&
 			this.#compositeRuleIndex < this.#styleSheet.cssRules.length

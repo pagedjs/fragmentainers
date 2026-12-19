@@ -1,9 +1,5 @@
 import { test, expect } from "../browser-fixture.js";
 
-// HND-3: a forced break splits measurement into segments. Advancing to the next
-// segment re-stamps handler data-refs, so the composite handler sheet must be
-// reinstalled — replacing the prior composite rule, not appending a stale
-// duplicate. This guards the reinstall path against re-growing the sheet.
 test.describe("Segment sheet reinstall (HND-3)", () => {
 	test("replays a sibling match captured across a forced-break segment boundary", async ({
 		page,
@@ -39,52 +35,45 @@ test.describe("Segment sheet reinstall (HND-3)", () => {
 		expect(result.color).toBe("rgb(255, 0, 0)");
 	});
 
-	test("re-installs the composite sheet without duplicating it across segments", async ({
-		page,
-	}) => {
-		const result = await page.evaluate(async () => {
-			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+	test("replaces the composite rule when a handler sheet changes", async ({ page }) => {
+		const scopes = await page.evaluate(async () => {
+			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
 
-			// Forced-break elements must be direct children of the content so the
-			// measurer splits them into segments. The break on the second paragraph
-			// makes the flow advance to a second segment and reinstall the sheet.
-			const frag = document.createDocumentFragment();
-			const p1 = document.createElement("p");
-			p1.textContent = "first";
-			const p2 = document.createElement("p");
-			p2.textContent = "second";
-			p2.style.breakBefore = "page";
-			frag.append(p1, p2);
+			class SegmentStyle extends LayoutHandler {
+				sheet = new CSSStyleSheet();
 
-			const flow = new Fragmenter(frag, { width: 400, height: 600 });
-			const pages = [];
-			for (const el of flow) {
-				pages.push(el);
-				if (pages.length >= 4) break;
-			}
-
-			// Count the composite @scope rule in each adopted sheet — a correct
-			// reinstall replaces it, so no sheet should hold more than one.
-			let maxScopePerSheet = 0;
-			let sheetsWithScope = 0;
-			for (const sheet of document.adoptedStyleSheets) {
-				let count = 0;
-				for (const rule of sheet.cssRules) {
-					if (rule.cssText.startsWith("@scope (fragment-container)")) count++;
+				afterMeasurement({ segment }) {
+					this.sheet.replaceSync(`.segment${segment} { color: red; }`);
 				}
-				if (count > 0) sheetsWithScope++;
-				maxScopePerSheet = Math.max(maxScopePerSheet, count);
+
+				getAdoptedSheets() {
+					return [this.sheet];
+				}
 			}
 
-			const out = { pageCount: pages.length, maxScopePerSheet, sheetsWithScope };
-			flow.destroy();
-			return out;
+			const template = document.createElement("template");
+			template.innerHTML = '<p>first</p><p style="break-before: page">second</p>';
+			const handlers = Fragmenter.handlers;
+			Fragmenter.handlers = [...handlers, SegmentStyle];
+			let flow;
+			try {
+				flow = new Fragmenter(template.content, { width: 400, height: 600 });
+				return Array.from(flow, () => {
+					const rules = document.adoptedStyleSheets.flatMap((sheet) => [...sheet.cssRules]);
+					return rules
+						.map((rule) => rule.cssText)
+						.filter((text) => text.startsWith("@scope (fragment-container)"));
+				});
+			} finally {
+				Fragmenter.handlers = handlers;
+				flow?.destroy();
+			}
 		});
 
-		// The forced break produced a second segment/page.
-		expect(result.pageCount).toBeGreaterThanOrEqual(2);
-		// The handler sheet was installed and reinstalled without duplication.
-		expect(result.sheetsWithScope).toBeGreaterThanOrEqual(1);
-		expect(result.maxScopePerSheet).toBe(1);
+		expect(scopes).toEqual([
+			[expect.stringContaining(".segment0")],
+			[expect.stringContaining(".segment1")],
+		]);
+		expect(scopes[1][0]).not.toContain(".segment0");
 	});
 });

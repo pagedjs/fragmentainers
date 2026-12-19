@@ -579,6 +579,74 @@ test.describe("native pseudo preservation", () => {
 	});
 });
 
+test.describe("PseudoElements through a flow", () => {
+	test("styles a split list's ::before by source position", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync(`
+				body { margin: 0 }
+				ul { margin: 0; padding: 0; list-style: none }
+				li { height: 40px; margin: 0 }
+				li::before { content: "x"; color: rgb(0, 0, 0) }
+				li:nth-child(odd)::before { content: counter(list-item); color: rgb(255, 0, 0) }
+			`);
+			const template = document.createElement("template");
+			template.innerHTML = "<ul><li>1</li><li>2</li><li>3</li><li>4</li></ul>";
+			const flow = new Fragmenter(template.content, { width: 300, height: 120, styles: [sheet] });
+			const pages = [...flow];
+			document.body.append(...pages);
+			const read = pages.map((el) =>
+				[...el.querySelectorAll("li")].map((li) => {
+					const synthetic = li.querySelector(':scope > frag-pseudo[data-pseudo="before"]');
+					return {
+						item: li.lastChild.textContent,
+						color: getComputedStyle(synthetic).color,
+						relocated: getComputedStyle(synthetic, "::before").content,
+						native: getComputedStyle(li, "::before").content,
+					};
+				}),
+			);
+			for (const el of pages) el.remove();
+			flow.destroy();
+			return read;
+		});
+		const odd = { color: "rgb(255, 0, 0)", relocated: "counter(list-item)", native: "none" };
+		const even = { color: "rgb(0, 0, 0)", relocated: "none", native: "none" };
+		expect(result).toEqual([
+			[{ item: "1", ...odd }, { item: "2", ...even }, { item: "3", ...odd }],
+			[{ item: "4", ...even }],
+		]);
+	});
+
+	test("renders a nested ::before once, styled by its rule", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync(`
+				.box { &::before { content: "N"; color: rgb(0, 128, 0) } }
+			`);
+			const template = document.createElement("template");
+			template.innerHTML = '<p class="box">Text</p>';
+			const flow = new Fragmenter(template.content, { width: 300, height: 400, styles: [sheet] });
+			const el = flow.next().value;
+			document.body.appendChild(el);
+			const box = el.querySelector(".box");
+			const synthetics = box.querySelectorAll('frag-pseudo[data-pseudo="before"]');
+			const read = {
+				synthetics: synthetics.length,
+				text: synthetics[0]?.textContent,
+				color: synthetics[0] && getComputedStyle(synthetics[0]).color,
+				native: getComputedStyle(box, "::before").content,
+			};
+			el.remove();
+			flow.destroy();
+			return read;
+		});
+		expect(result).toEqual({ synthetics: 1, text: "N", color: "rgb(0, 128, 0)", native: "none" });
+	});
+});
+
 test.describe("registry rule injection", () => {
 	test("skips invalid rules instead of throwing", async ({ page }) => {
 		const count = await page.evaluate(async () => {

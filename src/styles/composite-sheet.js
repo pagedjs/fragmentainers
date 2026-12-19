@@ -1,6 +1,5 @@
 import { OVERRIDES_TEXT } from "./overrides.js";
-import { UA_DEFAULTS, UA_DEFAULTS_HOST_TEXT } from "./ua-defaults.js";
-import { emitNeutralizationCss } from "./neutralize-structural-pseudos.js";
+import { UA_DEFAULTS_HOST_TEXT } from "./ua-defaults.js";
 
 function sheetText(sheet) {
 	if (!sheet) return "";
@@ -20,18 +19,16 @@ function sheetText(sheet) {
  *
  *   `@layer { UA defaults }`             — lowest priority, page-based flows only
  *   body-rewriter rules                  — unlayered, normal
- *   neutralize structural-pseudo rules   — unlayered, !important
- *   StyleResolver per-element overrides  — unlayered, !important
+ *   handler sheets                       — unlayered
  *   OVERRIDES                            — unlayered, !important, last
  *
  * Source order within `!important` rules decides cascade tiebreaks; OVERRIDES
- * sits last so split-edge neutralization wins over StyleResolver replays.
+ * sits last so split-edge rules win over handler sheets.
  *
- * @param {{ sheets: CSSStyleSheet[] }} contentStyles
  * @param {CSSStyleSheet[]} handlerSheets — per-flow sheets from
- *   handlers.getAdoptedSheets() (StyleResolver, EmulatePrintPixelRatio)
+ *   handlers.getAdoptedSheets() (EmulatePrintPixelRatio)
  * @param {CSSStyleSheet|null} injectedSheet — handler-rule sheet appended
- *   by registry.processRules(); included verbatim, not neutralized
+ *   by registry.processRules(); included verbatim
  * @param {{ isPageBased?: boolean, withUaLayer?: boolean }} [options] — `isPageBased`
  *   mirrors the flag the flow measured with. The UA body margin is only
  *   restated for page-based flows, matching the measurement sheet; emitting it
@@ -41,22 +38,14 @@ function sheetText(sheet) {
  * @returns {string}
  */
 export function buildCompositeText(
-	contentStyles,
 	handlerSheets,
 	injectedSheet,
 	{ isPageBased = true, withUaLayer = true } = {},
 ) {
-	const authorSheets = (contentStyles?.sheets ?? []).filter(
-		(s) => s !== UA_DEFAULTS && s !== injectedSheet,
-	);
-
 	const parts = isPageBased && withUaLayer ? [uaLayerText()] : [];
 
 	const injectedText = sheetText(injectedSheet);
 	if (injectedText) parts.push(injectedText);
-
-	const neutralizeText = emitNeutralizationCss(authorSheets);
-	if (neutralizeText) parts.push(neutralizeText);
 
 	for (const sheet of handlerSheets ?? []) {
 		const text = sheetText(sheet);
@@ -81,21 +70,4 @@ function uaLayerText() {
  */
 export function buildUaLayerText() {
 	return `@scope (fragment-container) {\n${uaLayerText()}\n}`;
-}
-
-/**
- * Build the composite scoped stylesheet as a fresh CSSStyleSheet.
- * Convenience wrapper around `buildCompositeText` for callers that
- * don't already own a sheet.
- *
- * @param {{ sheets: CSSStyleSheet[] }} contentStyles - Author styles
- * @param {CSSStyleSheet[]} handlerSheets - Handler-generated stylesheets
- * @param {CSSStyleSheet|null} injectedSheet - Registry-injected stylesheet
- * @param {{ isPageBased?: boolean }} [options] - Flow mode options
- * @returns {CSSStyleSheet}
- */
-export function buildCompositeSheet(contentStyles, handlerSheets, injectedSheet, options) {
-	const sheet = new CSSStyleSheet();
-	sheet.replaceSync(buildCompositeText(contentStyles, handlerSheets, injectedSheet, options));
-	return sheet;
 }

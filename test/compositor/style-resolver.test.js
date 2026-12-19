@@ -3,7 +3,7 @@ import { test, expect } from "../browser-fixture.js";
 test.describe("parseAnPlusB", () => {
 	test("parses 'odd'", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { parseAnPlusB } = await import("/src/handlers/style-resolver.js");
+			const { parseAnPlusB } = await import("/src/styles/an-plus-b.js");
 			return parseAnPlusB("odd");
 		});
 		expect(result).toEqual({ a: 2, b: 1 });
@@ -11,7 +11,7 @@ test.describe("parseAnPlusB", () => {
 
 	test("parses 'even'", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { parseAnPlusB } = await import("/src/handlers/style-resolver.js");
+			const { parseAnPlusB } = await import("/src/styles/an-plus-b.js");
 			return parseAnPlusB("even");
 		});
 		expect(result).toEqual({ a: 2, b: 0 });
@@ -19,7 +19,7 @@ test.describe("parseAnPlusB", () => {
 
 	test("parses '2n+1'", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { parseAnPlusB } = await import("/src/handlers/style-resolver.js");
+			const { parseAnPlusB } = await import("/src/styles/an-plus-b.js");
 			return parseAnPlusB("2n+1");
 		});
 		expect(result).toEqual({ a: 2, b: 1 });
@@ -27,7 +27,7 @@ test.describe("parseAnPlusB", () => {
 
 	test("parses '-n+6'", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { parseAnPlusB } = await import("/src/handlers/style-resolver.js");
+			const { parseAnPlusB } = await import("/src/styles/an-plus-b.js");
 			return parseAnPlusB("-n+6");
 		});
 		expect(result).toEqual({ a: -1, b: 6 });
@@ -37,7 +37,7 @@ test.describe("parseAnPlusB", () => {
 test.describe("matchesAnPlusB", () => {
 	test("matches odd (2n+1)", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { matchesAnPlusB } = await import("/src/handlers/style-resolver.js");
+			const { matchesAnPlusB } = await import("/src/styles/an-plus-b.js");
 			return [1, 2, 3].map((i) => matchesAnPlusB(i, { a: 2, b: 1 }));
 		});
 		expect(result).toEqual([true, false, true]);
@@ -45,42 +45,13 @@ test.describe("matchesAnPlusB", () => {
 
 	test("matches -n+3 (first 3 elements)", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { matchesAnPlusB } = await import("/src/handlers/style-resolver.js");
+			const { matchesAnPlusB } = await import("/src/styles/an-plus-b.js");
 			return [1, 2, 3, 4].map((i) => matchesAnPlusB(i, { a: -1, b: 3 }));
 		});
 		expect(result).toEqual([true, true, true, false]);
 	});
 });
 
-test.describe("computeOriginalPosition", () => {
-	test("computes positions for mixed siblings", async ({ page }) => {
-		const pos = await page.evaluate(async () => {
-			const { computeOriginalPosition } = await import("/src/handlers/style-resolver.js");
-			const parent = document.createElement("div");
-			parent.innerHTML = "<p>1</p><span>2</span><p>3</p>";
-			document.body.appendChild(parent);
-			const result = computeOriginalPosition(parent.children[2]);
-			document.body.removeChild(parent);
-			return result;
-		});
-		expect(pos).toEqual({
-			childIndex: 3,
-			typeIndex: 2,
-			childFromEnd: 1,
-			typeFromEnd: 1,
-			totalChildren: 3,
-			totalOfType: 2,
-		});
-	});
-
-	test("returns null for orphan elements", async ({ page }) => {
-		const result = await page.evaluate(async () => {
-			const { computeOriginalPosition } = await import("/src/handlers/style-resolver.js");
-			return computeOriginalPosition(document.createElement("div"));
-		});
-		expect(result).toBeNull();
-	});
-});
 
 test.describe("splitSelectorList", () => {
 	test("splits on top-level commas", async ({ page }) => {
@@ -162,628 +133,361 @@ test.describe("tokenizeSelector", () => {
 	});
 });
 
-test.describe("extractNthDescriptors", () => {
-	test("attaches :last-of-type to the correct compound", async ({ page }) => {
-		const result = await page.evaluate(async () => {
-			const { extractNthDescriptors } = await import("/src/handlers/style-resolver.js");
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync("table tr:last-of-type td { padding-bottom: 6px; }");
-			return extractNthDescriptors([sheet]);
-		});
-		expect(result).toHaveLength(1);
-		expect(result[0].compounds).toEqual([
-			{ strippedCompound: "table", combinator: " ", nthParts: [] },
-			{
-				strippedCompound: "tr",
-				combinator: " ",
-				nthParts: [{ a: 0, b: 1, isType: true, isLast: true }],
-			},
-			{ strippedCompound: "td", combinator: null, nthParts: [] },
-		]);
-	});
-
-	test("splits selector lists into independent descriptors", async ({ page }) => {
-		const result = await page.evaluate(async () => {
-			const { extractNthDescriptors } = await import("/src/handlers/style-resolver.js");
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync("tr:last-of-type td, p:first-child { color: red; }");
-			return extractNthDescriptors([sheet]).length;
-		});
-		expect(result).toBe(2);
-	});
-
-	test("skips rules without source-dependent selectors", async ({ page }) => {
-		const result = await page.evaluate(async () => {
-			const { extractNthDescriptors } = await import("/src/handlers/style-resolver.js");
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync("p { color: red; }");
-			return extractNthDescriptors([sheet]).length;
-		});
-		expect(result).toBe(0);
-	});
-
-	test("captures selectors with sibling combinators", async ({ page }) => {
-		const result = await page.evaluate(async () => {
-			const { extractNthDescriptors } = await import("/src/handlers/style-resolver.js");
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync("h2 + p, h2 ~ aside { color: red; }");
-			return extractNthDescriptors([sheet]).map((descriptor) => descriptor.compounds);
-		});
-		expect(result).toEqual([
-			[
-				{ strippedCompound: "h2", combinator: "+", nthParts: [] },
-				{ strippedCompound: "p", combinator: null, nthParts: [] },
-			],
-			[
-				{ strippedCompound: "h2", combinator: "~", nthParts: [] },
-				{ strippedCompound: "aside", combinator: null, nthParts: [] },
-			],
-		]);
-	});
-
-	test("skips rules whose nth is nested inside :not()", async ({ page }) => {
-		const result = await page.evaluate(async () => {
-			const { extractNthDescriptors } = await import("/src/handlers/style-resolver.js");
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync("li:not(:first-child) { color: red; }");
-			return extractNthDescriptors([sheet]).length;
-		});
-		expect(result).toBe(0);
-	});
-
-	test("captures @media wrappers", async ({ page }) => {
-		const result = await page.evaluate(async () => {
-			const { extractNthDescriptors } = await import("/src/handlers/style-resolver.js");
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync("@media (min-width: 0px) { li:first-child { color: red; } }");
-			return extractNthDescriptors([sheet]);
-		});
-		expect(result).toHaveLength(1);
-		expect(result[0].wrappers).toHaveLength(1);
-		expect(result[0].wrappers[0]).toContain("@media");
-	});
-
-	test("ignores @page rules with a page selector", async ({ page }) => {
-		const result = await page.evaluate(async () => {
-			const { extractNthDescriptors } = await import("/src/handlers/style-resolver.js");
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync("@page :first { font-family: serif; }");
-			return extractNthDescriptors([sheet]).length;
-		});
-		expect(result).toBe(0);
-	});
-});
-
-test.describe("StyleResolver — pre-stamping", () => {
-	test("keeps sibling matches captured before the source tree is partitioned", async ({ page }) => {
-		const result = await page.evaluate(async () => {
-			const { StyleResolver } = await import("/src/handlers/style-resolver.js");
-			const resolver = new StyleResolver();
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync("h2 + p { color: red; }");
-			for (const rule of sheet.cssRules) resolver.matchRule({ rule: rule, wrappers: [] });
-
-			const source = document.createDocumentFragment();
-			const heading = document.createElement("h2");
-			const following = document.createElement("p");
-			source.append(heading, following);
-			resolver.prepareContent({ content: source });
-
-			const activeSegment = document.createElement("div");
-			activeSegment.appendChild(following);
-			document.body.appendChild(activeSegment);
-			resolver.afterMeasurement({ root: activeSegment });
-			const ref = following.getAttribute("data-ref");
-			const cssText = resolver.getAdoptedSheets()[0].cssRules[0].cssText;
-			activeSegment.remove();
-			return { ref, cssText };
-		});
-
-		expect(result.ref).toBe("0");
-		expect(result.cssText).toContain('p[data-ref="0"]');
-		expect(result.cssText).not.toContain("h2 +");
-	});
-
-	test("keeps descriptor refs stable across segment activations", async ({ page }) => {
-		const result = await page.evaluate(async () => {
-			const { StyleResolver } = await import("/src/handlers/style-resolver.js");
-			const resolver = new StyleResolver();
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync("h2 ~ p { color: red; }");
-			for (const rule of sheet.cssRules) resolver.matchRule({ rule: rule, wrappers: [] });
-
-			const source = document.createDocumentFragment();
-			const heading = document.createElement("h2");
-			const first = document.createElement("p");
-			const second = document.createElement("p");
-			source.append(heading, first, second);
-			resolver.prepareContent({ content: source });
-
-			const activeSegment = document.createElement("div");
-			document.body.appendChild(activeSegment);
-			activeSegment.appendChild(first);
-			resolver.afterMeasurement({ root: activeSegment });
-			const firstRef = first.getAttribute("data-ref");
-			first.remove();
-			activeSegment.appendChild(second);
-			resolver.afterMeasurement({ root: activeSegment });
-			const secondRef = second.getAttribute("data-ref");
-			const cssText = resolver.getAdoptedSheets()[0].cssRules[0].cssText;
-			activeSegment.remove();
-			return { firstRef, secondRef, cssText };
-		});
-
-		expect(result.firstRef).toBe("0");
-		expect(result.secondRef).toBe("0");
-		expect(result.cssText).not.toContain('data-ref="1"');
-	});
-
-	test("stamps data-ref on source elements during afterMeasurement", async ({ page }) => {
-		const stamps = await page.evaluate(async () => {
-			const { StyleResolver } = await import("/src/handlers/style-resolver.js");
-			const r = new StyleResolver();
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync("p:first-child { color: red; }");
-			for (const rule of sheet.cssRules) r.matchRule({ rule: rule, wrappers: [] });
-
-			const root = document.createElement("div");
-			root.innerHTML = "<p>a</p><p>b</p><p>c</p>";
-			document.body.appendChild(root);
-			r.afterMeasurement({ root: root });
-			const out = [...root.querySelectorAll("[data-ref]")].map((el) => el.textContent);
-			document.body.removeChild(root);
-			return out;
-		});
-		expect(stamps).toEqual(["a"]);
-	});
-
-	test("cloneNode propagates data-ref to clones", async ({ page }) => {
-		const ref = await page.evaluate(async () => {
-			const { StyleResolver } = await import("/src/handlers/style-resolver.js");
-			const r = new StyleResolver();
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync("p:first-child { color: red; }");
-			for (const rule of sheet.cssRules) r.matchRule({ rule: rule, wrappers: [] });
-
-			const root = document.createElement("div");
-			root.innerHTML = "<p>a</p><p>b</p>";
-			document.body.appendChild(root);
-			r.afterMeasurement({ root: root });
-			const clone = root.cloneNode(true);
-			document.body.removeChild(root);
-			return clone.querySelector("p").getAttribute("data-ref");
-		});
-		expect(ref).not.toBeNull();
-	});
-
-	test("clears stamps when descriptors go empty (reflow with new rules)", async ({ page }) => {
-		const result = await page.evaluate(async () => {
-			const { StyleResolver } = await import("/src/handlers/style-resolver.js");
-			const r = new StyleResolver();
-
-			const root = document.createElement("div");
-			root.innerHTML = "<p>x</p>";
-			document.body.appendChild(root);
-
-			const first = new CSSStyleSheet();
-			first.replaceSync("p:first-child { color: red; }");
-			for (const rule of first.cssRules) r.matchRule({ rule: rule, wrappers: [] });
-			r.afterMeasurement({ root: root });
-			const before = root.querySelector("p").hasAttribute("data-ref");
-
-			r.resetRules();
-			r.afterMeasurement({ root: root });
-			const after = root.querySelector("p").hasAttribute("data-ref");
-
-			document.body.removeChild(root);
-			return { before, after };
-		});
-		expect(result.before).toBe(true);
-		expect(result.after).toBe(false);
-	});
-});
-
-test.describe("StyleResolver — emitted sheet", () => {
-	test("emits per-element selector with [data-ref] anchor", async ({ page }) => {
-		const cssText = await page.evaluate(async () => {
-			const { StyleResolver } = await import("/src/handlers/style-resolver.js");
-			const r = new StyleResolver();
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync("p:first-child { color: red; }");
-			for (const rule of sheet.cssRules) r.matchRule({ rule: rule, wrappers: [] });
-
-			const root = document.createElement("div");
-			root.innerHTML = "<p>x</p>";
-			document.body.appendChild(root);
-			r.afterMeasurement({ root: root });
-			const out = r.getAdoptedSheets()[0].cssRules[0].cssText;
-			document.body.removeChild(root);
-			return out;
-		});
-		expect(cssText).toContain('p[data-ref="0"]');
-		expect(cssText).toContain("color: red !important");
-		expect(cssText).not.toContain(":first-child");
-	});
-
-	test("shares one ref among elements with identical structural matches", async ({ page }) => {
-		const result = await page.evaluate(async () => {
-			const { StyleResolver } = await import("/src/handlers/style-resolver.js");
-			const r = new StyleResolver();
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync("li:nth-child(odd) { color: red; }");
-			for (const rule of sheet.cssRules) r.matchRule({ rule: rule, wrappers: [] });
-
-			const root = document.createElement("div");
-			root.innerHTML = "<ul><li>1</li><li>2</li><li>3</li><li>4</li></ul>";
-			document.body.appendChild(root);
-			r.afterMeasurement({ root: root });
-			const refs = [...root.querySelectorAll("li")].map((li) => li.getAttribute("data-ref"));
-			const innerRule = r.getAdoptedSheets()[0].cssRules[0].cssText;
-			document.body.removeChild(root);
-			return { refs, innerRule };
-		});
-		// The two odd <li>s match identically, so they share one ref; the even
-		// ones don't match at all.
-		expect(result.refs).toEqual(["0", null, "0", null]);
-		// The descriptor emits a single shared selector clause, not one per match.
-		expect(result.innerRule).toContain('li[data-ref="0"]');
-		expect(result.innerRule).not.toContain('data-ref="1"');
-	});
-
-	test("preserves @media wrappers around emitted rules", async ({ page }) => {
-		const cssText = await page.evaluate(async () => {
-			const { StyleResolver } = await import("/src/handlers/style-resolver.js");
-			const { walkRules } = await import("/src/styles/walk-rules.js");
-			const r = new StyleResolver();
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync("@media print { p:first-child { color: red; } }");
-			walkRules(sheet.cssRules, (rule, wrappers) => {
-				r.matchRule({ rule, wrappers });
-			});
-
-			const root = document.createElement("div");
-			root.innerHTML = "<p>x</p>";
-			document.body.appendChild(root);
-			r.afterMeasurement({ root: root });
-			const out = r.getAdoptedSheets()[0].cssRules[0].cssText;
-			document.body.removeChild(root);
-			return out;
-		});
-		expect(cssText).toContain("@media print");
-		expect(cssText).toContain("color: red !important");
-	});
-});
-
-test.describe("emitNeutralizationCss", () => {
-	test("emits per-property unset !important for structural-pseudo rules", async ({ page }) => {
-		const out = await page.evaluate(async () => {
-			const { emitNeutralizationCss } = await import("/src/styles/neutralize-structural-pseudos.js");
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync("tr:nth-child(odd) { color: red; background: blue; }");
-			return emitNeutralizationCss([sheet]);
-		});
-		expect(out).toMatch(/tr:nth-child\((odd|2n\+1)\)/);
-		expect(out).toContain("color: unset !important");
-		expect(out).toContain("background-color: unset !important");
-	});
-
-	test("skips rules without structural pseudos", async ({ page }) => {
-		const out = await page.evaluate(async () => {
-			const { emitNeutralizationCss } = await import("/src/styles/neutralize-structural-pseudos.js");
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync("p { color: red; }");
-			return emitNeutralizationCss([sheet]);
-		});
-		expect(out).toBe("");
-	});
-
-	test("selector lists only neutralize the structural-pseudo branches", async ({ page }) => {
-		const out = await page.evaluate(async () => {
-			const { emitNeutralizationCss } = await import("/src/styles/neutralize-structural-pseudos.js");
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync("p, tr:nth-child(even) { color: red; }");
-			return emitNeutralizationCss([sheet]);
-		});
-		expect(out).toMatch(/tr:nth-child\((even|2n)\)/);
-		expect(out).not.toMatch(/^p\s/);
-	});
-
-	test("neutralizes sibling-selector branches without including plain selectors", async ({ page }) => {
-		const out = await page.evaluate(async () => {
-			const { emitNeutralizationCss } = await import("/src/styles/neutralize-structural-pseudos.js");
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync("h2 + p, h2 ~ aside, main { color: red; }");
-			return emitNeutralizationCss([sheet]);
-		});
-		expect(out).toContain("h2 + p");
-		expect(out).toContain("h2 ~ aside");
-		expect(out).not.toContain("main");
-	});
-
-	test("preserves @media wrappers", async ({ page }) => {
-		const out = await page.evaluate(async () => {
-			const { emitNeutralizationCss } = await import("/src/styles/neutralize-structural-pseudos.js");
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync(`
-				@media print {
-					tr:first-child { color: blue; }
-				}
-			`);
-			return emitNeutralizationCss([sheet]);
-		});
-		expect(out).toContain("@media print");
-		expect(out).toContain("tr:first-child");
-		expect(out).toContain("color: unset !important");
-	});
-});
-
-test.describe("StyleResolver selector rewrite", () => {
-	test("drops the prefix through the rightmost sibling combinator", async ({ page }) => {
-		const ruleText = await page.evaluate(async () => {
-			const { StyleResolver } = await import("/src/handlers/style-resolver.js");
-			const resolver = new StyleResolver();
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync("section h2 + p.note > em { color: red; }");
-			for (const rule of sheet.cssRules) resolver.matchRule({ rule: rule, wrappers: [] });
-
-			const root = document.createElement("div");
-			root.innerHTML = "<section><h2>Title</h2><p class=\"note\"><em>x</em></p></section>";
-			document.body.appendChild(root);
-			resolver.prepareContent({ content: root });
-			resolver.afterMeasurement({ root: root });
-			const text = resolver.getAdoptedSheets()[0].cssRules[0].cssText;
-			root.remove();
-			return text;
-		});
-
-		expect(ruleText).toContain('p.note > em[data-ref="0"]');
-		expect(ruleText).not.toContain("section h2 +");
-	});
-
-	test("substitutes structural pseudo with [data-ref] and keeps surrounding compounds", async ({ page }) => {
-		const ruleText = await page.evaluate(async () => {
-			const { StyleResolver } = await import("/src/handlers/style-resolver.js");
-			const r = new StyleResolver();
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync("body tr.foo:nth-child(odd) { color: red; }");
-			for (const rule of sheet.cssRules) r.matchRule({ rule: rule, wrappers: [] });
-			const root = document.createElement("div");
-			root.innerHTML = `<table><tbody>
-				<tr class="foo"><td>a</td></tr>
-				<tr class="foo"><td>b</td></tr>
-				<tr class="foo"><td>c</td></tr>
-			</tbody></table>`;
-			document.body.appendChild(root);
-			r.afterMeasurement({ root: root });
-			const [out] = r.getAdoptedSheets();
-			const text = out ? [...out.cssRules].map((rr) => rr.cssText).join("\n") : "";
-			document.body.removeChild(root);
-			return text;
-		});
-		// Two odd-position trs (1st and 3rd) → two refs.
-		expect(ruleText).toMatch(/tr\.foo\[data-ref="\d"\]/);
-		expect(ruleText).toContain("color: red !important");
-		expect(ruleText).not.toContain(":nth-child");
-	});
-});
-
-test.describe("end-to-end cascade", () => {
-	async function setupCascade(page, html, css) {
-		return page.evaluate(
-			async ({ html, css }) => {
-				const { StyleResolver } = await import("/src/handlers/style-resolver.js");
-				const { buildCompositeSheet } = await import("/src/styles/composite-sheet.js");
-				await import("/src/components/fragment-container.js");
-
-				const authorSheet = new CSSStyleSheet();
-				authorSheet.replaceSync(css);
-				document.adoptedStyleSheets.push(authorSheet);
-
-				const r = new StyleResolver();
-				for (const rule of authorSheet.cssRules) r.matchRule({ rule: rule, wrappers: [] });
-
-				const source = document.createElement("div");
-				source.innerHTML = html;
-				document.body.appendChild(source);
-				r.afterMeasurement({ root: source });
-
-				const wrapper = document.createElement("fragment-container");
-				const cloned = source.cloneNode(true);
-				while (cloned.firstChild) wrapper.appendChild(cloned.firstChild);
-				document.body.appendChild(wrapper);
-
-				const composite = buildCompositeSheet({ sheets: [authorSheet] }, r.getAdoptedSheets(), null);
-				document.adoptedStyleSheets.push(composite);
-
-				window.cascadeProbe = { source, wrapper, authorSheet, composite };
-				return { wrapperReady: true };
-			},
-			{ html, css },
-		);
+test.describe("rewriteSiblingSelectors", () => {
+	async function rewrite(page, selector) {
+		return page.evaluate(async (selector) => {
+			const m = await import("/src/styles/sibling-selectors.js");
+			const text = m.rewriteSiblingSelectors(selector);
+			return {
+				text,
+				again: m.rewriteSiblingSelectors(text),
+				restored: m.restoreSiblingSelectors(text),
+				token: m.parseSiblingSelectors(selector).find((b) => b.token)?.token,
+			};
+		}, selector);
 	}
 
-	async function teardownCascade(page) {
-		await page.evaluate(() => {
-			const { source, wrapper, authorSheet, composite } = window.cascadeProbe;
-			document.body.removeChild(source);
-			document.body.removeChild(wrapper);
-			document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
-				(s) => s !== authorSheet && s !== composite,
-			);
-			delete window.cascadeProbe;
-		});
-	}
-
-	test("table tr:last-of-type td applies only to the last row's cells", async ({ page }) => {
-		await setupCascade(
-			page,
-			`<table><tbody>
-				<tr><td>r1c1</td><td>r1c2</td><td>r1c3</td></tr>
-				<tr><td>r2c1</td><td>r2c2</td><td>r2c3</td></tr>
-				<tr><td>r3c1</td><td>r3c2</td><td>r3c3</td></tr>
-			</tbody></table>`,
-			"table tr:last-of-type td { padding-bottom: 6px; }",
+	test("rewrites a structural branch", async ({ page }) => {
+		const { text, token } = await rewrite(page, "li:first-child");
+		expect(token).toMatch(/^frag-[0-9a-z]+$/);
+		expect(text).toBe(
+			":is(li:first-child):where(:not(fragment-container *, :host *)), " +
+				`:where([data-ref~="${token}"]):is(li:first-child, *)`,
 		);
-		const observed = await page.evaluate(() => {
-			const { wrapper } = window.cascadeProbe;
-			return [...wrapper.querySelectorAll("td")].map((cell) => ({
-				text: cell.textContent,
-				paddingBottom: getComputedStyle(cell).paddingBottom,
-			}));
-		});
-		await teardownCascade(page);
+	});
 
-		const lastRow = observed.slice(-3);
-		const earlier = observed.slice(0, -3);
-		for (const cell of lastRow) {
-			expect(cell.paddingBottom, `last cell "${cell.text}"`).toBe("6px");
-		}
-		for (const cell of earlier) {
-			expect(cell.paddingBottom, `earlier cell "${cell.text}"`).not.toBe("6px");
+	test("rewrites only the sibling-dependent branches of a list", async ({ page }) => {
+		const { text } = await rewrite(page, "p, h2 + p, .note");
+		const branches = text.split(/, (?![^(]*\))/);
+		expect(branches[0]).toBe("p");
+		expect(branches[1]).toBe(":is(h2 + p):where(:not(fragment-container *, :host *))");
+		expect(branches[2]).toMatch(/^:where\(\[data-ref~="frag-[0-9a-z]+"\]\):is\(h2 \+ p, \*\)$/);
+		expect(branches[3]).toBe(".note");
+	});
+
+	test("keeps a trailing pseudo-element outside :is()", async ({ page }) => {
+		const { text, token } = await rewrite(page, "h2 + p::first-letter");
+		expect(text).toBe(
+			":is(h2 + p):where(:not(fragment-container *, :host *))::first-letter, " +
+				`:where([data-ref~="${token}"]):is(h2 + p, *)::first-letter`,
+		);
+	});
+
+	test("rewrites a structural pseudo-class nested in :not()", async ({ page }) => {
+		const { text } = await rewrite(page, "p:not(:first-child)");
+		expect(text.startsWith(":is(p:not(:first-child)):where(")).toBe(true);
+	});
+
+	test("leaves selectors without sibling dependence unchanged", async ({ page }) => {
+		const { text } = await rewrite(page, "section > p, a:hover::after");
+		expect(text).toBe("section > p, a:hover::after");
+	});
+
+	test("is idempotent and round-trips", async ({ page }) => {
+		for (const selector of ["li:nth-child(2n+1)", "p, h2 + p::first-line", "a ~ b, c:last-of-type"]) {
+			const { text, again, restored } = await rewrite(page, selector);
+			expect(again).toBe(text);
+			expect(restored).toBe(selector);
 		}
 	});
 
-	test("table tr:last-of-type > td (child combinator)", async ({ page }) => {
-		await setupCascade(
-			page,
-			`<table><tbody>
-				<tr><td>a</td><td>b</td></tr>
-				<tr><td>c</td><td>d</td></tr>
-			</tbody></table>`,
-			"table tr:last-of-type > td { color: rgb(255, 0, 0); }",
-		);
-		const observed = await page.evaluate(() => {
-			const { wrapper } = window.cascadeProbe;
-			return [...wrapper.querySelectorAll("td")].map((cell) => ({
-				text: cell.textContent,
-				color: getComputedStyle(cell).color,
-			}));
+	test("recognises a rewritten selector after CSSOM serialization", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const m = await import("/src/styles/sibling-selectors.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync("h2+p::first-letter, li:first-child:before { color: red }");
+			const rule = sheet.cssRules[0];
+			const original = rule.selectorText;
+			rule.selectorText = m.rewriteSiblingSelectors(original);
+			const serialized = rule.selectorText;
+			return {
+				changed: serialized !== original,
+				again: m.rewriteSiblingSelectors(serialized) === serialized,
+				restored: m.restoreSiblingSelectors(serialized) === original,
+				branches: m.parseSiblingSelectors(serialized).map((b) => b.rewritten),
+			};
 		});
-		await teardownCascade(page);
-		const red = "rgb(255, 0, 0)";
-		expect(observed.find((c) => c.text === "a").color).not.toBe(red);
-		expect(observed.find((c) => c.text === "c").color).toBe(red);
-		expect(observed.find((c) => c.text === "d").color).toBe(red);
+		expect(result).toEqual({ changed: true, again: true, restored: true, branches: [true, true] });
 	});
 
-	test("ul > li:nth-child(2) a applies only to second li's anchors", async ({ page }) => {
-		await setupCascade(
-			page,
-			`<ul>
-				<li><a>a1</a><a>a2</a></li>
-				<li><a>b1</a><a>b2</a></li>
-				<li><a>c1</a><a>c2</a></li>
-			</ul>`,
-			"ul > li:nth-child(2) a { color: rgb(255, 0, 0); }",
-		);
-		const observed = await page.evaluate(() => {
-			const { wrapper } = window.cascadeProbe;
-			return [...wrapper.querySelectorAll("a")].map((a) => ({
-				text: a.textContent,
-				color: getComputedStyle(a).color,
-			}));
+	test("ignores similar author selectors", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const m = await import("/src/styles/sibling-selectors.js");
+			return [
+				':is(li):where(:not(fragment-container *, :host *)), :where([data-ref~="x"]):is(li, *)',
+				':is(li:first-child):where(:not(fragment-container *, :host *)), :where([data-ref~="frag-1"]):is(li, *)',
+				":is(li:first-child):where(:not(fragment-container *, :host *))",
+			].map((s) => m.parseSiblingSelectors(s).some((b) => b.rewritten));
 		});
-		await teardownCascade(page);
-		const red = "rgb(255, 0, 0)";
-		expect(observed.find((a) => a.text === "a1").color).not.toBe(red);
-		expect(observed.find((a) => a.text === "b1").color).toBe(red);
-		expect(observed.find((a) => a.text === "b2").color).toBe(red);
-		expect(observed.find((a) => a.text === "c1").color).not.toBe(red);
+		expect(result).toEqual([false, false, false]);
+	});
+});
+
+test.describe("StyleResolver", () => {
+	test("stamps sibling matches on the whole source and restores data-ref", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { StyleResolver } = await import("/src/handlers/style-resolver.js");
+			const { siblingSelectorToken } = await import("/src/styles/sibling-selectors.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync("li:first-child { color: red } h2 + p { color: blue }");
+			const template = document.createElement("template");
+			template.innerHTML = '<ul><li data-ref="author">a</li><li>b</li></ul><h2>H</h2><p>P</p>';
+			const content = template.content;
+			const resolver = new StyleResolver();
+			resolver.resetRules();
+			for (const rule of sheet.cssRules) resolver.matchRule({ rule, wrappers: [] });
+			resolver.prepareContent({ content });
+			const stamped = {
+				li: content.querySelector("li").getAttribute("data-ref"),
+				second: content.querySelectorAll("li")[1].getAttribute("data-ref"),
+				p: content.querySelector("p").getAttribute("data-ref"),
+				rewritten: [...sheet.cssRules].map((r) => r.selectorText.includes("data-ref")),
+			};
+			resolver.restoreContent({ content });
+			return {
+				stamped,
+				expected: {
+					li: `author ${siblingSelectorToken("li:first-child")}`,
+					p: siblingSelectorToken("h2 + p"),
+				},
+				restored: {
+					li: content.querySelector("li").getAttribute("data-ref"),
+					p: content.querySelector("p").hasAttribute("data-ref"),
+					selectors: [...sheet.cssRules].map((r) => r.selectorText),
+				},
+			};
+		});
+		expect(result.stamped.li).toBe(result.expected.li);
+		expect(result.stamped.second).toBeNull();
+		expect(result.stamped.p).toBe(result.expected.p);
+		expect(result.stamped.rewritten).toEqual([true, true]);
+		expect(result.restored).toEqual({
+			li: "author",
+			p: false,
+			selectors: ["li:first-child", "h2 + p"],
+		});
 	});
 
-	test("selector list (tr:last-of-type td, p:first-child) applies both branches", async ({ page }) => {
-		await setupCascade(
-			page,
-			`<section>
-				<p>first</p>
-				<p>second</p>
-			</section>
-			<table><tbody>
-				<tr><td>r1c1</td><td>r1c2</td></tr>
-				<tr><td>r2c1</td><td>r2c2</td></tr>
-			</tbody></table>`,
-			"tr:last-of-type td, p:first-child { color: rgb(255, 0, 0); }",
-		);
-		const observed = await page.evaluate(() => {
-			const { wrapper } = window.cascadeProbe;
-			const items = [
-				...wrapper.querySelectorAll("p"),
-				...wrapper.querySelectorAll("td"),
-			];
-			return items.map((el) => ({
-				text: el.textContent.trim(),
-				color: getComputedStyle(el).color,
-			}));
-		});
-		await teardownCascade(page);
-		const red = "rgb(255, 0, 0)";
-		expect(observed.find((i) => i.text === "first").color).toBe(red);
-		expect(observed.find((i) => i.text === "second").color).not.toBe(red);
-		expect(observed.find((i) => i.text === "r1c1").color).not.toBe(red);
-		expect(observed.find((i) => i.text === "r2c1").color).toBe(red);
-		expect(observed.find((i) => i.text === "r2c2").color).toBe(red);
-	});
-
-	test("per-element override wins over the original nth rule", async ({ page }) => {
-		await setupCascade(
-			page,
-			"<table><tbody><tr><td>row1</td></tr><tr><td>row2</td></tr></tbody></table>",
-			`tr { color: rgb(0, 0, 0); }
-			 tr:nth-child(2) { color: rgb(255, 0, 0); }`,
-		);
-		const observed = await page.evaluate(() => {
-			const { wrapper } = window.cascadeProbe;
-			return [...wrapper.querySelectorAll("tr")].map((tr) =>
-				getComputedStyle(tr.querySelector("td")).color,
-			);
-		});
-		await teardownCascade(page);
-		expect(observed[1]).toBe("rgb(255, 0, 0)");
-	});
-
-	test("replays an adjacent-sibling match when the siblings land on different pages", async ({
-		page,
-	}) => {
+	test("never re-serializes declarations: a var() shorthand keeps its longhand", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
 			const sheet = new CSSStyleSheet();
 			sheet.replaceSync(`
-				section, h2, p { margin: 0; padding: 0; }
-				h2, p { height: 80px; }
-				p { color: rgb(0, 0, 0); }
-				h2 + p { color: rgb(255, 0, 0); }
+				:root { --f: 700 20px/30px serif; }
+				p { margin: 0; }
+				p:first-child { font: var(--f); font-size: 31px; }
 			`);
-
 			const template = document.createElement("template");
-			template.innerHTML = `
-				<section>
-					<h2>Heading</h2>
-					<p id="following">Following</p>
-					<p id="other">Other</p>
-				</section>
-			`;
-			const layout = new Fragmenter(template.content, {
-				width: 300,
-				height: 100,
-				styles: [sheet],
-			});
-			const flowResult = layout.flow();
-			const flow = Array.from(flowResult);
-			for (const fragmentainer of flow) document.body.appendChild(fragmentainer);
-			const following = flow.find((el) => el.querySelector("#following"));
-			const other = flow.find((el) => el.querySelector("#other"));
+			template.innerHTML = "<p>a</p><p>b</p>";
+			const flow = new Fragmenter(template.content, { width: 300, height: 400, styles: [sheet] });
+			const pages = [...flow];
+			document.body.append(...pages);
+			const p = pages[0].querySelector("p");
 			const out = {
-				pageCount: flow.length,
-				followingColor: getComputedStyle(following.querySelector("#following")).color,
-				otherColor: getComputedStyle(other.querySelector("#other")).color,
+				rewritten: sheet.cssRules[2].selectorText.includes("data-ref"),
+				fontSize: getComputedStyle(p).fontSize,
+				fontWeight: getComputedStyle(p).fontWeight,
 			};
-			for (const fragmentainer of flow) fragmentainer.remove();
-			layout.destroy();
+			for (const el of pages) el.remove();
+			flow.destroy();
 			return out;
 		});
+		expect(result).toEqual({ rewritten: true, fontSize: "31px", fontWeight: "700" });
+	});
+});
 
-		expect(result.pageCount).toBeGreaterThanOrEqual(3);
-		expect(result.followingColor).toBe("rgb(255, 0, 0)");
-		expect(result.otherColor).toBe("rgb(0, 0, 0)");
+test.describe("end-to-end cascade", () => {
+	async function paginate(page, fixture) {
+		return page.evaluate(
+			async ({ css, html, height, selector, property, pseudo }) => {
+				const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+				const sheet = new CSSStyleSheet();
+				sheet.replaceSync(
+					"body { margin: 0 } li, p, h2, td { font: 16px/24px serif; margin: 0 } " +
+						"ul { margin: 0; padding: 0; list-style: none } " +
+						css,
+				);
+				const template = document.createElement("template");
+				template.innerHTML = html;
+				const flow = new Fragmenter(template.content, { width: 300, height, styles: [sheet] });
+				const pages = [...flow];
+				document.body.append(...pages);
+				const out = pages.map((el) =>
+					Array.from(el.querySelectorAll(selector), (node) => {
+						const value = getComputedStyle(node, pseudo).getPropertyValue(property);
+						return `${node.textContent}:${value}`;
+					}),
+				);
+				for (const el of pages) el.remove();
+				flow.destroy();
+				return out;
+			},
+			fixture,
+		);
+	}
+
+	test("only the first list item matches :first-child across pages", async ({ page }) => {
+		const items = Array.from({ length: 7 }, (_, i) => `<li>item ${i + 1}</li>`).join("");
+		const pages = await paginate(page, {
+			css: "li { color: rgb(0, 128, 0) } li:first-child { color: rgb(255, 0, 0) }",
+			html: `<ul>${items}</ul>`,
+			height: 72,
+			selector: "li",
+			property: "color",
+		});
+		const colors = pages.flat();
+		expect(pages.length).toBeGreaterThan(1);
+		expect(colors).toHaveLength(7);
+		expect(colors[0]).toBe("item 1:rgb(255, 0, 0)");
+		for (let i = 1; i < colors.length; i++) expect(colors[i]).toBe(`item ${i + 1}:rgb(0, 128, 0)`);
+	});
+
+	test("h2 + p::first-letter applies when the p starts a page", async ({ page }) => {
+		const pages = await paginate(page, {
+			css: "h2 + p::first-letter { font-size: 40px }",
+			html: "<p>a</p><p>b</p><h2>Head</h2><p>After head</p><p>Later</p>",
+			height: 72,
+			selector: "p",
+			property: "font-size",
+			pseudo: "::first-letter",
+		});
+		expect(pages[1][0]).toBe("After head:40px");
+		expect(pages.flat()).toContain("Later:16px");
+	});
+
+	test("an author !important rule still beats a sibling rule on a later page", async ({ page }) => {
+		const pages = await paginate(page, {
+			css: "p + p { text-indent: 20px } .flush { text-indent: 0 !important }",
+			html: '<p>a</p><p class="flush">b</p><p>c</p><p class="flush">d</p><p>e</p>',
+			height: 48,
+			selector: "p",
+			property: "text-indent",
+		});
+		expect(pages.length).toBeGreaterThan(1);
+		expect(pages.flat()).toEqual(["a:0px", "b:0px", "c:20px", "d:0px", "e:20px"]);
+	});
+
+	test("table tr:last-of-type td applies only to the last row's cells", async ({ page }) => {
+		const pages = await paginate(page, {
+			css: "table tr:last-of-type td { padding-bottom: 6px }",
+			html: `<table><tbody>
+				<tr><td>r1c1</td><td>r1c2</td></tr>
+				<tr><td>r2c1</td><td>r2c2</td></tr>
+				<tr><td>r3c1</td><td>r3c2</td></tr>
+			</tbody></table>`,
+			height: 400,
+			selector: "td",
+			property: "padding-bottom",
+		});
+		expect(pages.flat()).toEqual(["r1c1:1px", "r1c2:1px", "r2c1:1px", "r2c2:1px", "r3c1:6px", "r3c2:6px"]);
+	});
+
+	test("ul > li:nth-child(2) a applies only to the second li's anchors", async ({ page }) => {
+		const pages = await paginate(page, {
+			css: "ul > li:nth-child(2) a { color: rgb(255, 0, 0) }",
+			html: "<ul><li><a>a1</a></li><li><a>b1</a><a>b2</a></li><li><a>c1</a></li></ul>",
+			height: 400,
+			selector: "a",
+			property: "color",
+		});
+		expect(pages.flat()).toEqual([
+			"a1:rgb(0, 0, 0)",
+			"b1:rgb(255, 0, 0)",
+			"b2:rgb(255, 0, 0)",
+			"c1:rgb(0, 0, 0)",
+		]);
+	});
+
+	test("an adjacent-sibling match holds when the siblings land on different pages", async ({ page }) => {
+		const pages = await paginate(page, {
+			css: "h2, p { height: 80px } p { color: rgb(0, 0, 0) } h2 + p { color: rgb(255, 0, 0) }",
+			html: "<section><h2>Heading</h2><p>Following</p><p>Other</p></section>",
+			height: 100,
+			selector: "p",
+			property: "color",
+		});
+		expect(pages.length).toBeGreaterThanOrEqual(3);
+		expect(pages.flat()).toEqual(["Following:rgb(255, 0, 0)", "Other:rgb(0, 0, 0)"]);
+	});
+
+	// A forced break detaches the earlier top-level content from the
+	// measurement tree, where the second h2 would be a first child.
+	test("a forced break does not make the second heading match :first-child", async ({ page }) => {
+		const paragraphs = Array.from({ length: 6 }, (_, i) => `<p>b${i + 1}</p>`).join("");
+		const pages = await paginate(page, {
+			css: "h2 { break-before: page } h2:first-child { padding-top: 48px }",
+			html: `<h2>One</h2><p>a1</p><h2>Two</h2>${paragraphs}`,
+			height: 120,
+			selector: "h2, p",
+			property: "padding-top",
+		});
+		expect(pages).toEqual([
+			["One:48px", "a1:0px"],
+			["Two:0px", "b1:0px", "b2:0px", "b3:0px", "b4:0px"],
+			["b5:0px", "b6:0px"],
+		]);
+	});
+});
+
+test.describe("StyleResolver lifecycle", () => {
+	test("restores every selector after destroy()", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync(`
+				p:first-child, .a { color: red }
+				@media screen { h2 + p::first-line { color: blue } }
+				li:nth-child(2n) { color: green }
+			`);
+			const snapshot = () => [...sheet.cssRules].map((r) => r.cssText).join("\n");
+			const before = snapshot();
+			const template = document.createElement("template");
+			template.innerHTML = "<h2>H</h2><p>a</p><ul><li>1</li><li>2</li></ul>";
+			const flow = new Fragmenter(template.content, { width: 300, height: 100, styles: [sheet] });
+			[...flow];
+			const during = snapshot();
+			flow.reflow(0, { rebuild: true });
+			const afterRebuild = snapshot();
+			flow.destroy();
+			return { changed: during !== before, rebuilt: afterRebuild === during, restored: snapshot() === before };
+		});
+		expect(result).toEqual({ changed: true, rebuilt: true, restored: true });
+	});
+
+	test("two flows sharing a sheet both resolve sibling matches", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync(`
+				body { margin: 0 }
+				p { margin: 0; height: 40px; color: rgb(0, 0, 0) }
+				h2 { margin: 0; height: 40px }
+				h2 + p { color: rgb(255, 0, 0) }
+			`);
+			const original = sheet.cssRules[3].selectorText;
+			const make = () => {
+				const template = document.createElement("template");
+				template.innerHTML = "<p>x</p><h2>H</h2><p>after</p><p>y</p>";
+				const flow = new Fragmenter(template.content, { width: 300, height: 80, styles: [sheet] });
+				const pages = [...flow];
+				document.body.append(...pages);
+				return { flow, pages };
+			};
+			const read = ({ pages }) =>
+				pages.flatMap((el) => [...el.querySelectorAll("p")]).map((p) => getComputedStyle(p).color);
+			const a = make();
+			const b = make();
+			const both = { a: read(a), b: read(b) };
+			// The second flow found the rule rewritten and leaves it to the first.
+			b.flow.destroy();
+			const afterB = { a: read(a), selector: sheet.cssRules[3].selectorText !== original };
+			a.flow.destroy();
+			for (const el of [...a.pages, ...b.pages]) el.remove();
+			return { both, afterB, restored: sheet.cssRules[3].selectorText === original };
+		});
+		const expected = ["rgb(0, 0, 0)", "rgb(255, 0, 0)", "rgb(0, 0, 0)"];
+		expect(result.both).toEqual({ a: expected, b: expected });
+		expect(result.afterB).toEqual({ a: expected, selector: true });
+		expect(result.restored).toBe(true);
 	});
 });

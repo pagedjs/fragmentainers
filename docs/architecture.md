@@ -90,6 +90,17 @@ creates a `<fragment-container>` for each selected page.
 nodes for that page. For the split paragraph, the text offset in the
 break token marks where the first `<p>` ends and the second begins.
 
+A clone on a page no longer has its source's siblings, so selectors such as
+`li:first-child` or `h2 + p` would match by page position instead.
+[StyleResolver](../src/handlers/style-resolver.js) matches those selectors
+on the whole source before measurement, stamps each match with a `data-ref`
+token that the clones inherit, and edits the author rule's selector in
+place so that the measured source and its clones match by token
+([rewriteSiblingSelectors](../src/styles/sibling-selectors.js)). The rule's
+declarations, layer and position are untouched, and the original selector
+is written back when the flow is destroyed. A stylesheet producer can apply
+the same rewrite to its CSS text ahead of time; the flow then only stamps.
+
 `next()` normally lays out and composes one page at a time. [Handlers
 that request additional layout passes](handlers.md#layout-passes) defer
 composition until those passes finish.

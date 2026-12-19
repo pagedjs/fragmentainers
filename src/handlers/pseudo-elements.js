@@ -1,6 +1,8 @@
 import { LayoutHandler } from "./handler.js";
 import { hasNativePseudo } from "../markers.js";
 import { splitSelectorList } from "../styles/selector-utils.js";
+import { rewriteSiblingSelectors } from "../styles/sibling-selectors.js";
+import { StyleResolver } from "./style-resolver.js";
 import { contentRendersAsText, parseContentValue } from "../styles/css-values.js";
 // Materialized pseudos are upgraded elements, so the class has to be
 // registered before this handler creates the first one.
@@ -8,6 +10,10 @@ import "../components/frag-pseudo.js";
 
 const PSEUDO_TAG = "FRAG-PSEUDO";
 const PSEUDOS = ["before", "after"];
+const PSEUDO_RE = /::(before|after)/;
+const PSEUDO_END_RE = /::(before|after)\s*$/;
+// A quoted string, an escape, or the nesting selector.
+const NESTING_RE = /(["'])(?:\\.|(?!\1)[^\\])*\1|\\.|&/g;
 // Parses candidate selectors: querySelector throws on one it cannot match.
 const HOST_PROBE = document.createDocumentFragment();
 
@@ -21,8 +27,20 @@ export function isPseudoElement(element) {
 }
 
 function extractPseudo(selector) {
-	const match = selector.match(/::(before|after)\s*$/);
+	const match = selector.match(PSEUDO_END_RE);
 	return match ? match[1] : null;
+}
+
+/**
+ * Replace each `&` in a nested selector, outside strings and escapes, with
+ * the parent selector list it stands for.
+ *
+ * @param {string} selector
+ * @param {string} parent
+ * @returns {string}
+ */
+function resolveNesting(selector, parent) {
+	return selector.replace(NESTING_RE, (match) => (match === "&" ? `:is(${parent})` : match));
 }
 
 // A declared `content` other than none/normal can generate a box.
@@ -73,6 +91,8 @@ export class PseudoElements extends LayoutHandler {
 	#synthetics = [];
 	/** @type {Array<{ el: Element, attribute: string }>} */
 	#resolved = [];
+	// Whether StyleResolver stamps the sibling tokens copies are rewritten to.
+	#siblingTokens = false;
 
 	resetRules() {
 		this.#rules = [];
@@ -80,41 +100,65 @@ export class PseudoElements extends LayoutHandler {
 		this.#hosts = { before: new Set(), after: new Set() };
 		this.#relocating = { before: false, after: false };
 		this.#hostSelectors = null;
+		this.#siblingTokens = !!this.context?.handlers?.get(StyleResolver);
 	}
 
-	matchRule({ rule, wrappers }) {
+	matchRule({ rule, wrappers = [] }) {
+		const copyText = this.#siblingTokens ? rewriteSiblingSelectors(rule.selectorText) : rule.selectorText;
+		if (PSEUDO_RE.test(rule.selectorText)) {
+			this.#addHosts(splitSelectorList(rule.selectorText), rule.style);
+			this.#addCopies(splitSelectorList(copyText), rule.style, wrappers);
+		}
 		// The rule walk stops at style rules, so nested rules are read here.
 		if (rule instanceof CSSStyleRule && rule.cssRules.length > 0) {
-			this.#addNestedHosts(rule.cssRules, rule.selectorText);
+			this.#addNestedRules(rule.cssRules, rule.selectorText, copyText, wrappers);
 		}
-		if (!/::(before|after)/.test(rule.selectorText)) return;
+	}
 
-		const selectors = splitSelectorList(rule.selectorText);
+	/**
+	 * Add the hosts of the selectors' content-generating `::before`/`::after`.
+	 *
+	 * @param {string[]} selectors - Author selector branches
+	 * @param {CSSStyleDeclaration} style - The rule's declarations
+	 */
+	#addHosts(selectors, style) {
+		const content = style.getPropertyValue("content").trim();
+		if (!generatesContent(content)) return;
+		const relocates = !contentRendersAsText(content);
+		for (const sel of selectors) {
+			const pseudo = extractPseudo(sel);
+			if (!pseudo) continue;
+			this.#addHost(pseudo, sel.replace(PSEUDO_END_RE, "").trim() || "*");
+			if (relocates) this.#relocating[pseudo] = true;
+		}
+	}
+
+	/**
+	 * Copy a pseudo rule onto the `<frag-pseudo>` that stands in for it: every
+	 * declaration but `content` onto the element, and `content` onto the
+	 * element's own pseudo, where `counter()` and other live values resolve.
+	 *
+	 * @param {string[]} selectors - Selector branches, with sibling-dependent
+	 *   subjects rewritten to the tokens StyleResolver stamps
+	 * @param {CSSStyleDeclaration} style - The rule's declarations
+	 * @param {string[]} wrappers - Grouping rule preambles, outermost first
+	 */
+	#addCopies(selectors, style, wrappers) {
 		const styleSelectors = [];
 		const relocateSelectors = [];
 
-		const content = rule.style.getPropertyValue("content").trim();
+		const content = style.getPropertyValue("content").trim();
 		const hasContent = content.length > 0;
 		const contentIsStringOnly = hasContent && contentRendersAsText(content);
-		const contentPriority = rule.style.getPropertyPriority("content");
+		const contentPriority = style.getPropertyPriority("content");
 		const contentPrioritySuffix = contentPriority ? ` !${contentPriority}` : "";
 
 		for (const sel of selectors) {
 			const pseudo = extractPseudo(sel);
 			if (!pseudo) continue;
-
-			const base = sel.replace(/::(before|after)\s*$/, "").trim();
-			const fragSel = `${base} > frag-pseudo[data-pseudo="${pseudo}"]`;
-			if (generatesContent(content)) {
-				this.#addHost(pseudo, base || "*");
-				if (!contentIsStringOnly) this.#relocating[pseudo] = true;
-			}
-
+			const fragSel = `${sel.replace(PSEUDO_END_RE, "").trim()} > frag-pseudo[data-pseudo="${pseudo}"]`;
 			styleSelectors.push(fragSel);
-
-			if (hasContent) {
-				relocateSelectors.push(`${fragSel}::${pseudo}`);
-			}
+			if (hasContent) relocateSelectors.push(`${fragSel}::${pseudo}`);
 		}
 
 		if (styleSelectors.length === 0) return;
@@ -122,11 +166,11 @@ export class PseudoElements extends LayoutHandler {
 		this.#hasPseudoRules = true;
 
 		const styleDecls = [];
-		for (let i = 0; i < rule.style.length; i++) {
-			const prop = rule.style[i];
+		for (let i = 0; i < style.length; i++) {
+			const prop = style[i];
 			if (prop === "content") continue;
-			const val = rule.style.getPropertyValue(prop);
-			const priority = rule.style.getPropertyPriority(prop);
+			const val = style.getPropertyValue(prop);
+			const priority = style.getPropertyPriority(prop);
 			styleDecls.push(`${prop}: ${val}${priority ? " !" + priority : ""}`);
 		}
 		if (styleDecls.length > 0) {
@@ -150,40 +194,49 @@ export class PseudoElements extends LayoutHandler {
 	}
 
 	/**
-	 * Add the hosts of the content-generating ::before/::after rules nested in
-	 * a style rule. Chromium serializes every nested selector with an explicit
-	 * `&`, which stands for the parent's selector list.
+	 * Add the hosts and copies of the `::before`/`::after` rules nested in a
+	 * style rule. Chromium serializes every nested selector with an explicit
+	 * `&`, which stands for the parent's selector list. Nested selectors keep
+	 * their author form: StyleResolver stamps tokens only for top-level rules.
 	 *
 	 * @param {CSSRuleList} rules
-	 * @param {string} parent - The enclosing style rule's resolved selector list
+	 * @param {string|null} hostParent - The enclosing rule's resolved author
+	 *   selector list, or null once a quoted `&` made hosts unresolvable
+	 * @param {string} copyParent - The enclosing rule's resolved copy selector list
+	 * @param {string[]} wrappers - Grouping rule preambles, outermost first
 	 */
-	#addNestedHosts(rules, parent) {
+	#addNestedRules(rules, hostParent, copyParent, wrappers) {
 		for (const rule of rules) {
-			if (!this.#hosts) return;
 			if (!(rule instanceof CSSStyleRule)) {
 				// Conditional groups (@media, @supports, …) keep the parent.
-				if (rule.cssRules) this.#addNestedHosts(rule.cssRules, parent);
+				if (rule.cssRules) {
+					const preamble = rule.cssText.slice(0, rule.cssText.indexOf("{")).trim();
+					this.#addNestedRules(rule.cssRules, hostParent, copyParent, [...wrappers, preamble]);
+				}
 				continue;
 			}
+			let hostResolved = null;
 			// A quoted `&` is text, not the nesting selector.
-			if (/["']/.test(rule.selectorText)) {
+			if (hostParent === null || /["']/.test(rule.selectorText)) {
 				this.#hosts = null;
-				return;
+			} else {
+				hostResolved = splitSelectorList(rule.selectorText).map((sel) =>
+					sel.replaceAll("&", `:is(${hostParent})`),
+				);
+				this.#addHosts(hostResolved, rule.style);
 			}
-			const resolved = splitSelectorList(rule.selectorText).map((sel) =>
-				sel.replaceAll("&", `:is(${parent})`),
+			const copyResolved = splitSelectorList(rule.selectorText).map((sel) =>
+				resolveNesting(sel, copyParent),
 			);
-			const content = rule.style.getPropertyValue("content").trim();
-			if (generatesContent(content)) {
-				const relocates = !contentRendersAsText(content);
-				for (const sel of resolved) {
-					const pseudo = extractPseudo(sel);
-					if (!pseudo) continue;
-					this.#addHost(pseudo, sel.replace(/::(before|after)\s*$/, "").trim() || "*");
-					if (relocates) this.#relocating[pseudo] = true;
-				}
+			this.#addCopies(copyResolved, rule.style, wrappers);
+			if (rule.cssRules.length > 0) {
+				this.#addNestedRules(
+					rule.cssRules,
+					hostResolved && hostResolved.join(", "),
+					copyResolved.join(", "),
+					wrappers,
+				);
 			}
-			if (rule.cssRules.length > 0) this.#addNestedHosts(rule.cssRules, resolved.join(", "));
 		}
 	}
 
