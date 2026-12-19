@@ -392,5 +392,84 @@ test.describe("createMeasurer", () => {
 				expect(result.topBefore).toBeLessThan(result.secondLineTop);
 			}
 		});
+
+		// Line starts found by `offsetAtLine` against the offsets where the
+		// rendered text wraps back to the inline start.
+		async function lineStarts(page, { html, style = "" }) {
+			return page.evaluate(
+				async ({ html: sourceHTML, style: sourceStyle }) => {
+					const found = [];
+					const wraps = [];
+					for (const width of [200, 230, 260, 290, 320]) {
+						const { createMeasurer, measureLines } = await import("/src/measurement/line-box.js");
+						const { INLINE_TEXT } = await import("/src/measurement/collect-inlines.js");
+						const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+						const p = document.createElement("p");
+						p.style.cssText = `font: 16px/24px serif; width: ${width}px; margin: 0; ${sourceStyle}`;
+						p.innerHTML = sourceHTML;
+						document.body.appendChild(p);
+
+						const { items, textContent } = new DOMLayoutNode(p).children[0].inlineItemsData;
+						const { tops } = measureLines(p);
+						const measurer = createMeasurer();
+						// The space a line wraps at reports on the next line; layout
+						// skips it after the search.
+						for (let line = 1; line < tops.length; line++) {
+							let offset = measurer.offsetAtLine(items, tops, line);
+							while (textContent[offset] === " ") offset++;
+							found.push(offset);
+						}
+
+						const range = document.createRange();
+						let previousLeft = -Infinity;
+						for (const item of items) {
+							if (item.type !== INLINE_TEXT) continue;
+							for (let local = 0; local < item.endOffset - item.startOffset; local++) {
+								range.setStart(item.domNode, local);
+								range.setEnd(item.domNode, local + 1);
+								const rect = range.getClientRects()[0];
+								if (!rect || rect.width === 0) continue;
+								if (rect.left < previousLeft) wraps.push(item.startOffset + local);
+								previousLeft = rect.left;
+							}
+						}
+						p.remove();
+					}
+					return { found, wraps };
+				},
+				{ html, style },
+			);
+		}
+
+		const WORDS =
+			"lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua".split(
+				" ",
+			);
+		const paragraph = (wrap) => Array.from({ length: 80 }, (_, i) => wrap(WORDS[i % WORDS.length], i)).join(" ");
+
+		test("finds each line start when raised runs sit on the line", async ({ page }) => {
+			const result = await lineStarts(page, {
+				html: paragraph((word, i) => (i % 4 === 0 ? `${word}<sup style="font-size: 10px">${i}</sup>` : word)),
+			});
+			expect(result.wraps.length).toBeGreaterThan(4);
+			expect(result.found).toEqual(result.wraps);
+		});
+
+		test("finds each line start when lowered runs begin a line", async ({ page }) => {
+			const result = await lineStarts(page, {
+				html: paragraph((word, i) => (i % 4 === 0 ? `<sub style="font-size: 10px">${word}</sub>` : word)),
+			});
+			expect(result.wraps.length).toBeGreaterThan(4);
+			expect(result.found).toEqual(result.wraps);
+		});
+
+		test("finds each line start across preserved newlines and collapsed spaces", async ({ page }) => {
+			const result = await lineStarts(page, {
+				html: paragraph((word, i) => (i % 7 === 0 ? `${word}\n` : i % 5 === 0 ? `${word}  ` : word)),
+				style: "white-space: pre-line;",
+			});
+			expect(result.wraps.length).toBeGreaterThan(4);
+			expect(result.found).toEqual(result.wraps);
+		});
 	});
 });

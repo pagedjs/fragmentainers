@@ -383,7 +383,7 @@ export function createMeasurer() {
 		/**
 		 * Flat textContent offset of the first character that renders on
 		 * `targetLineIndex`. Binary-searches the text against the measured
-		 * top of that line.
+		 * line tops.
 		 *
 		 * `getClientRects()` works for offscreen elements, so this works
 		 * for `content-measure`'s offscreen layout harness.
@@ -419,14 +419,27 @@ export function createMeasurer() {
 				return { item: textItems[low], local: index - textStarts[low] };
 			};
 
-			const targetTop = lineTops[targetLineIndex];
+			// The search needs a test that turns true once, at the line start. A
+			// raised or lowered run (`<sup>`, `<sub>`) anchoring the target line
+			// leaves the rest of that line above `lineTops[target]`, so the
+			// threshold sits halfway between the two line tops. A character with
+			// no rect (collapsed white space, a `pre-line` newline) takes the line
+			// of the nearest rendered character before it.
+			const threshold = (lineTops[targetLineIndex - 1] + lineTops[targetLineIndex]) / 2;
+			const onTargetLine = (index) => {
+				for (let i = index; i >= 0; i--) {
+					const { item, local } = locate(i);
+					const top = charTop(range, item.domNode, local, null);
+					if (top !== null) return top > threshold;
+				}
+				return false;
+			};
+
 			let lo = 0;
 			let hi = textLength;
 			while (lo < hi) {
 				const mid = (lo + hi) >>> 1;
-				const { item, local } = locate(mid);
-				// A character without a rect cannot start the target line.
-				if (charTop(range, item.domNode, local, -Infinity) >= targetTop) hi = mid;
+				if (onTargetLine(mid)) hi = mid;
 				else lo = mid + 1;
 			}
 			if (lo >= textLength) return textItems[textItems.length - 1].endOffset;

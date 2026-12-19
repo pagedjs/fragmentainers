@@ -364,6 +364,36 @@ test.describe("Fragmenter.flow() (browser)", () => {
 		expect(result.blockSizes).toEqual([96, 24]);
 	});
 
+	test("a paragraph with superscripts splits at line starts", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+			await import("/src/components/fragment-container.js");
+
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync(
+				"p { font: 16px/24px serif; margin: 0; widows: 1; orphans: 1; } sup { font-size: 10px; }",
+			);
+			const words =
+				"lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua".split(
+					" ",
+				);
+			const template = document.createElement("template");
+			template.innerHTML = `<p>${Array.from({ length: 160 }, (_, i) =>
+				i % 4 === 0 ? `${words[i % words.length]}<sup>${i}</sup>` : words[i % words.length],
+			).join(" ")}</p>`;
+			const layout = new Fragmenter(template.content, { width: 260, height: 120, styles: [sheet] });
+			const pages = Array.from(layout);
+			document.body.append(...pages);
+			const heights = pages.map((el) => el.querySelector("p").getBoundingClientRect().height);
+			for (const el of pages) el.remove();
+			layout.destroy();
+			return heights;
+		});
+
+		expect(result.length).toBeGreaterThan(3);
+		expect(Math.max(...result)).toBeLessThanOrEqual(120);
+	});
+
 	test("flow() with start/stop creates a subset of elements", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
