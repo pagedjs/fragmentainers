@@ -3,23 +3,25 @@ import { BREAK_TOKEN_INLINE } from "../fragmentation/tokens.js";
 import { toPx } from "../styles/css-values.js";
 import { walkRules } from "../styles/walk-rules.js";
 import { parseAnPlusB, matchesAnPlusB } from "../styles/an-plus-b.js";
+import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
 
 /** @import { BlockBreakToken, BreakToken } from "../fragmentation/tokens.js" */
+/** @import { FlowAxes } from "../layout/flow-axes.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 
 // CSS Paged Media Level 3 §7.1: named page sizes in CSS pixels at 96 DPI,
 // rounded to match resolveSize.
 export const NAMED_SIZES = {
-	A5: { inlineSize: 559, blockSize: 794 },
-	A4: { inlineSize: 794, blockSize: 1123 },
-	A3: { inlineSize: 1123, blockSize: 1587 },
-	B5: { inlineSize: 665, blockSize: 945 },
-	B4: { inlineSize: 945, blockSize: 1334 },
-	"JIS-B5": { inlineSize: 688, blockSize: 972 },
-	"JIS-B4": { inlineSize: 972, blockSize: 1376 },
-	LETTER: { inlineSize: 816, blockSize: 1056 },
-	LEGAL: { inlineSize: 816, blockSize: 1344 },
-	LEDGER: { inlineSize: 1056, blockSize: 1632 },
+	A5: { width: 559, height: 794 },
+	A4: { width: 794, height: 1123 },
+	A3: { width: 1123, height: 1587 },
+	B5: { width: 665, height: 945 },
+	B4: { width: 945, height: 1334 },
+	"JIS-B5": { width: 688, height: 972 },
+	"JIS-B4": { width: 972, height: 1376 },
+	LETTER: { width: 816, height: 1056 },
+	LEGAL: { width: 816, height: 1344 },
+	LEDGER: { width: 1056, height: 1632 },
 };
 
 const MARGIN_SIDES = ["top", "right", "bottom", "left"];
@@ -121,14 +123,17 @@ export class PageConstraints {
 	 * @param {object} opts
 	 * @param {number} opts.pageIndex - Zero-based page index.
 	 * @param {string|null} opts.namedPage - CSS `page` name, or null for an unnamed page.
-	 * @param {{ inlineSize: number, blockSize: number }} opts.pageBoxSize - Full page dimensions
+	 * @param {{ width: number, height: number, inlineSize: number, blockSize: number }} opts.pageBoxSize -
+	 *   Full page dimensions, physical and in the principal writing mode's axes
 	 * @param {{ top: number, right: number, bottom: number, left: number }} opts.margins
 	 * @param {{ top: number, right: number, bottom: number, left: number }} opts.padding
 	 * @param {{ top: number, right: number, bottom: number, left: number }} opts.borderWidths
 	 * @param {{ inlineSize: number, blockSize: number }} opts.contentArea - Page box less margins, borders and padding, in CSS pixels.
 	 * @param {boolean} opts.isFirst
-	 * @param {boolean} opts.isVerso
-	 * @param {boolean} opts.isRecto
+	 * @param {boolean} opts.isVerso - Even page in the progression (index parity), whichever physical side it falls on.
+	 * @param {boolean} opts.isRecto - Odd page in the progression; the first page is recto.
+	 * @param {boolean} [opts.isLeft] - Physical left page, which `:left` matches; defaults to `isVerso`.
+	 * @param {boolean} [opts.isRight] - Physical right page, which `:right` matches; defaults to `isRecto`.
 	 * @param {boolean} [opts.isBlank=false] - Blank page inserted for a side-specific break.
 	 * @param {PageRule[]} [opts.matchedRules] - The `@page` rules that matched this page
 	 * @param {string|null} [opts.counterReset] - Resolved page-context counter reset
@@ -145,6 +150,8 @@ export class PageConstraints {
 		isFirst,
 		isVerso,
 		isRecto,
+		isLeft = isVerso,
+		isRight = isRecto,
 		isBlank = false,
 		matchedRules = [],
 		counterReset = null,
@@ -160,6 +167,8 @@ export class PageConstraints {
 		this.isFirst = isFirst;
 		this.isVerso = isVerso;
 		this.isRecto = isRecto;
+		this.isLeft = isLeft;
+		this.isRight = isRight;
 		this.isBlank = isBlank;
 		this.matchedRules = matchedRules;
 		this.counterReset = counterReset;
@@ -191,11 +200,22 @@ export class PageResolver {
 	#boxRules = null;
 	/** @type {object|null} The fallback size `#boxes` was resolved with. */
 	#boxSize = null;
+	/** @type {FlowAxes|null} The axes `#boxes` was resolved with. */
+	#boxAxes = null;
+
+	/**
+	 * Axes of the principal writing mode (CSS Writing Modes 4 §8), which set
+	 * the page progression and map the physical page box onto the logical
+	 * content area. The flow assigns them once measurement has read the root.
+	 *
+	 * @type {FlowAxes}
+	 */
+	axes = HORIZONTAL_AXES;
 
 	/**
 	 * @param {(PageRule | object)[]} rules - `@page` rules in document order.
 	 *   Plain objects are passed to the `PageRule` constructor.
-	 * @param {{ inlineSize: number, blockSize: number }} [size] - Fallback size (default: US Letter)
+	 * @param {{ width: number, height: number }} [size] - Fallback size (default: US Letter)
 	 */
 	constructor(rules, size = NAMED_SIZES.LETTER) {
 		this.pageRules = rules.map((r) => (r instanceof PageRule ? r : new PageRule(r)));
@@ -205,7 +225,7 @@ export class PageResolver {
 	/**
 	 * Create a resolver by collecting `@page` rules from document.styleSheets.
 	 *
-	 * @param {{ inlineSize: number, blockSize: number }} [size] - Fallback size (default: US Letter)
+	 * @param {{ width: number, height: number }} [size] - Fallback size (default: US Letter)
 	 * @returns {PageResolver}
 	 */
 	static fromDocument(size) {
@@ -219,7 +239,7 @@ export class PageResolver {
 	 * Cross-origin sheets whose `cssRules` throw are silently skipped.
 	 *
 	 * @param {CSSStyleSheet[]} sheets - Stylesheets to scan for `@page` rules
-	 * @param {{ inlineSize: number, blockSize: number }} [size] - Fallback size (default: US Letter)
+	 * @param {{ width: number, height: number }} [size] - Fallback size (default: US Letter)
 	 * @returns {PageResolver}
 	 */
 	static fromStyleSheets(sheets, size) {
@@ -250,9 +270,10 @@ export class PageResolver {
 		const namedPage = rootNode ? resolveNamedPageForBreakToken(rootNode, breakToken) : null;
 		const matchingRules = this.matchRules(pageIndex, namedPage, isBlank);
 		// The page box depends only on which rules matched; pages share it.
-		if (this.#boxRules !== this.pageRules || this.#boxSize !== this.size) {
+		if (this.#boxRules !== this.pageRules || this.#boxSize !== this.size || this.#boxAxes !== this.axes) {
 			this.#boxRules = this.pageRules;
 			this.#boxSize = this.size;
+			this.#boxAxes = this.axes;
 			this.#boxes.clear();
 		}
 		const key = matchingRules.map((rule) => this.pageRules.indexOf(rule)).join(",");
@@ -262,6 +283,7 @@ export class PageResolver {
 			this.#boxes.set(key, box);
 		}
 		const verso = this.isVerso(pageIndex);
+		const left = this.isLeftPage(pageIndex);
 		return new PageConstraints({
 			pageIndex,
 			namedPage,
@@ -273,6 +295,8 @@ export class PageResolver {
 			isFirst: pageIndex === 0,
 			isVerso: verso,
 			isRecto: !verso,
+			isLeft: left,
+			isRight: !left,
 			isBlank,
 			matchedRules: matchingRules,
 			counterReset: box.counterReset,
@@ -293,10 +317,10 @@ export class PageResolver {
 		const margins = this.resolveMargins(resolved.margin, orientedSize);
 		const padding = this.resolvePadding(resolved.padding, orientedSize);
 		const borderWidths = this.resolveBorderWidths(resolved.border);
-		const contentArea = {
-			inlineSize: Math.max(
+		const contentBox = {
+			width: Math.max(
 				0,
-				orientedSize.inlineSize -
+				orientedSize.width -
 					margins.left -
 					margins.right -
 					borderWidths.left -
@@ -304,9 +328,9 @@ export class PageResolver {
 					padding.left -
 					padding.right,
 			),
-			blockSize: Math.max(
+			height: Math.max(
 				0,
-				orientedSize.blockSize -
+				orientedSize.height -
 					margins.top -
 					margins.bottom -
 					borderWidths.top -
@@ -315,9 +339,17 @@ export class PageResolver {
 					padding.bottom,
 			),
 		};
+		const contentArea = {
+			inlineSize: this.axes.inlineSize(contentBox),
+			blockSize: this.axes.blockSize(contentBox),
+		};
 
 		return {
-			pageBoxSize: orientedSize,
+			pageBoxSize: {
+				...orientedSize,
+				inlineSize: this.axes.inlineSize(orientedSize),
+				blockSize: this.axes.blockSize(orientedSize),
+			},
 			margins,
 			padding,
 			borderWidths,
@@ -342,8 +374,8 @@ export class PageResolver {
 
 			for (const pc of rule.pseudo) {
 				if (pc === "first" && pageIndex !== 0) return false;
-				if (pc === "left" && !this.isVerso(pageIndex)) return false;
-				if (pc === "right" && this.isVerso(pageIndex)) return false;
+				if (pc === "left" && !this.isLeftPage(pageIndex)) return false;
+				if (pc === "right" && this.isLeftPage(pageIndex)) return false;
 				if (pc === "blank" && !isBlank) return false;
 			}
 
@@ -424,6 +456,7 @@ export class PageResolver {
 	/**
 	 * Resolve a CSS `size` string to physical dimensions in CSS pixels.
 	 * @param {string|null} sizeValue
+	 * @returns {{ width: number, height: number }}
 	 */
 	resolveSize(sizeValue) {
 		if (!sizeValue || sizeValue === "auto") return { ...this.size };
@@ -432,33 +465,34 @@ export class PageResolver {
 		const name = parts.find((p) => NAMED_SIZES[p.toUpperCase()]);
 		const orientation = parts.find((p) => p === "landscape" || p === "portrait");
 
-		let inlineSize, blockSize;
+		let width, height;
 		if (name) {
 			const size = NAMED_SIZES[name.toUpperCase()];
-			inlineSize = orientation === "landscape" ? size.blockSize : size.inlineSize;
-			blockSize = orientation === "landscape" ? size.inlineSize : size.blockSize;
+			width = orientation === "landscape" ? size.height : size.width;
+			height = orientation === "landscape" ? size.width : size.height;
 		} else if (orientation === "landscape") {
-			inlineSize = this.size.blockSize;
-			blockSize = this.size.inlineSize;
+			width = this.size.height;
+			height = this.size.width;
 		} else if (orientation === "portrait") {
 			return { ...this.size };
 		} else {
 			const px = parts.map((s) => toPx(s)).filter((v) => v !== null);
-			inlineSize = px[0] ?? this.size.inlineSize;
-			blockSize = px[1] ?? px[0] ?? this.size.blockSize;
+			width = px[0] ?? this.size.width;
+			height = px[1] ?? px[0] ?? this.size.height;
 		}
 
-		return { inlineSize: Math.round(inlineSize), blockSize: Math.round(blockSize) };
+		return { width: Math.round(width), height: Math.round(height) };
 	}
 
 	/**
 	 * Apply page-orientation by swapping dimensions.
-	 * @param {{ inlineSize: number, blockSize: number }} size
+	 * @param {{ width: number, height: number }} size
 	 * @param {string|null} orientation
+	 * @returns {{ width: number, height: number }}
 	 */
 	applyOrientation(size, orientation) {
 		if (orientation === "rotate-left" || orientation === "rotate-right") {
-			return { inlineSize: size.blockSize, blockSize: size.inlineSize };
+			return { width: size.height, height: size.width };
 		}
 		return size;
 	}
@@ -469,7 +503,7 @@ export class PageResolver {
 	 * percentages use the page height.
 	 *
 	 * @param {PageRule["margin"]} marginDecl
-	 * @param {{inlineSize: number, blockSize: number}} pageSize
+	 * @param {{width: number, height: number}} pageSize
 	 * @returns {{top: number, right: number, bottom: number, left: number}}
 	 */
 	resolveMargins(marginDecl, pageSize) {
@@ -478,8 +512,8 @@ export class PageResolver {
 			const raw = marginDecl?.[side];
 			if (raw) {
 				const percentBase = side === "left" || side === "right"
-					? pageSize?.inlineSize ?? null
-					: pageSize?.blockSize ?? null;
+					? pageSize?.width ?? null
+					: pageSize?.height ?? null;
 				margins[side] = Math.round(toPx(String(raw).trim(), { percentBase }) ?? 0);
 			} else {
 				margins[side] = 0;
@@ -494,7 +528,7 @@ export class PageResolver {
 	 * percentages use the page height.
 	 *
 	 * @param {PageRule["padding"]} paddingDecl
-	 * @param {{inlineSize: number, blockSize: number}} pageSize
+	 * @param {{width: number, height: number}} pageSize
 	 * @returns {{top: number, right: number, bottom: number, left: number}}
 	 */
 	resolvePadding(paddingDecl, pageSize) {
@@ -502,8 +536,8 @@ export class PageResolver {
 		for (const side of MARGIN_SIDES) {
 			const raw = paddingDecl?.[side];
 			const percentBase = side === "left" || side === "right"
-				? pageSize?.inlineSize ?? null
-				: pageSize?.blockSize ?? null;
+				? pageSize?.width ?? null
+				: pageSize?.height ?? null;
 			padding[side] = raw
 				? Math.max(0, Math.round(toPx(String(raw).trim(), { percentBase }) ?? 0))
 				: 0;
@@ -536,19 +570,60 @@ export class PageResolver {
 	}
 
 	/**
-	 * In LTR page progression, page 0 is recto (right), page 1 is verso (left).
+	 * Whether the page is verso: the second of each spread in progression
+	 * order. Page 0 is recto.
+	 *
 	 * @param {number} pageIndex
+	 * @returns {boolean}
 	 */
 	isVerso(pageIndex) {
 		return pageIndex % 2 === 1;
 	}
 
 	/**
-	 * Inverse of isVerso — true when the page is recto (right).
+	 * Inverse of isVerso.
+	 *
 	 * @param {number} pageIndex
+	 * @returns {boolean}
 	 */
 	isRecto(pageIndex) {
 		return !this.isVerso(pageIndex);
+	}
+
+	/**
+	 * Direction pages advance in. CSS Page 3 §3.3: right-to-left when the
+	 * root is horizontal-tb with an rtl base direction or its block flow
+	 * runs right to left (vertical-rl, sideways-rl).
+	 *
+	 * @returns {"ltr"|"rtl"}
+	 */
+	get pageProgression() {
+		const { writingMode, direction } = this.axes;
+		if (writingMode === "vertical-rl") return "rtl";
+		if (writingMode === "horizontal-tb" && direction === "rtl") return "rtl";
+		return "ltr";
+	}
+
+	/**
+	 * Whether the page falls on the physical left of its spread, which
+	 * `:left` and `break-*: left` name: verso in a left-to-right progression,
+	 * recto in a right-to-left one.
+	 *
+	 * @param {number} pageIndex
+	 * @returns {boolean}
+	 */
+	isLeftPage(pageIndex) {
+		return this.pageProgression === "rtl" ? this.isRecto(pageIndex) : this.isVerso(pageIndex);
+	}
+
+	/**
+	 * Inverse of isLeftPage.
+	 *
+	 * @param {number} pageIndex
+	 * @returns {boolean}
+	 */
+	isRightPage(pageIndex) {
+		return !this.isLeftPage(pageIndex);
 	}
 }
 
@@ -762,14 +837,19 @@ export function isSideSpecificBreak(value) {
 }
 
 /**
- * Return the required page side for a side-specific break value.
- * Normalizes recto → "right" and verso → "left" (LTR page progression).
+ * Return the physical page side a side-specific break value requires.
+ * `left`/`right` are physical; `recto`/`verso` resolve through the page
+ * progression (CSS Fragmentation 3 §3.1).
+ *
  * @param {string} value
+ * @param {"ltr"|"rtl"} [pageProgression="ltr"]
  * @returns {"left"|"right"|null}
  */
-export function requiredPageSide(value) {
-	if (value === "right" || value === "recto") return "right";
-	if (value === "left" || value === "verso") return "left";
+export function requiredPageSide(value, pageProgression = "ltr") {
+	if (value === "right" || value === "left") return value;
+	const rtl = pageProgression === "rtl";
+	if (value === "recto") return rtl ? "left" : "right";
+	if (value === "verso") return rtl ? "right" : "left";
 	return null;
 }
 

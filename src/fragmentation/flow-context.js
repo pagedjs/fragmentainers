@@ -1,7 +1,9 @@
 import { HandlerRegistry } from "../handlers/registry.js";
 import { defaultHandlers } from "../handlers/catalog.js";
 import { CloneMap } from "./clone-map.js";
+import { HORIZONTAL_AXES, flowAxes } from "../layout/flow-axes.js";
 
+/** @import { FlowAxes } from "../layout/flow-axes.js" */
 /** @import { LayoutHandler } from "../handlers/handler.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 /** @import { Fragmenter } from "./fragmenter.js" */
@@ -18,6 +20,7 @@ import { CloneMap } from "./clone-map.js";
  */
 export class FlowContext {
 	#layoutPassBudget = 0;
+	#principalWritingMode = { writingMode: "horizontal-tb", direction: "ltr" };
 
 	/** @type {HandlerRegistry} */
 	handlers;
@@ -47,6 +50,30 @@ export class FlowContext {
 	 * @type {SourceOrder|null}
 	 */
 	sourceOrder = null;
+	/**
+	 * Mapping between the flow's logical axes and the physical geometry
+	 * measurement reads.
+	 *
+	 * @type {FlowAxes}
+	 */
+	axes = HORIZONTAL_AXES;
+	/**
+	 * Source elements a style rule gives `writing-mode`, set by the
+	 * `WritingModes` handler. Layout reads the computed value only for these
+	 * and for elements with an inline style; every other element takes its
+	 * parent's. When null, every element is read.
+	 *
+	 * @type {Set<Element>|null}
+	 */
+	writingModeElements = null;
+	/**
+	 * Whether any processed rule declares `writing-mode`, `direction` or
+	 * `all`, and so can set the principal writing mode. The `WritingModes`
+	 * handler sets it; it is true until then.
+	 *
+	 * @type {boolean}
+	 */
+	writingModeRules = true;
 
 	/**
 	 * @param {object} [options] - Handler classes and owning flow
@@ -57,6 +84,29 @@ export class FlowContext {
 	constructor({ handlerClasses = defaultHandlers, flow = null } = {}) {
 		this.flow = flow;
 		this.handlers = new HandlerRegistry(handlerClasses, this);
+	}
+
+	/**
+	 * The writing mode and direction of the flow's root, as measurement read
+	 * them off the body stand-in: CSS Writing Modes 4 §8 propagates body's
+	 * values to the root.
+	 *
+	 * @returns {{ writingMode: string, direction: string }}
+	 */
+	get principalWritingMode() {
+		return this.#principalWritingMode;
+	}
+
+	/**
+	 * Record the principal writing mode and derive the flow's axes from it.
+	 *
+	 * @param {{ writingMode: string, direction: string }} principal - Computed
+	 *   `writing-mode` and `direction`
+	 * @returns {void}
+	 */
+	setPrincipalWritingMode({ writingMode, direction }) {
+		this.#principalWritingMode = { writingMode, direction };
+		this.axes = flowAxes(writingMode, direction);
 	}
 
 	/**

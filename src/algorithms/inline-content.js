@@ -6,6 +6,7 @@ import { DEFAULT_OVERFLOW_THRESHOLD } from "../fragmentation/fragmentation-conte
 import { FRAGMENTATION_NONE } from "../fragmentation/constraint-space.js";
 import { computeLineExtents } from "../measurement/line-box.js";
 import { hasNonCollapsibleText } from "../styles/css-values.js";
+import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
 
 /** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
@@ -138,17 +139,17 @@ function hasContentItems(items) {
  * runs under the standard dispatch protocol; it returns the final
  * `{ fragment, breakToken, breakScore }` on its first `.next()`.
  */
-// Sub-pixel slack when snapping a character's ink top onto a line top.
+// Sub-pixel slack when snapping a character's ink block start onto a line's.
 const LINE_SNAP_TOLERANCE = 0.0625;
 
 /**
- * Index of the line whose top is at or above `y` — the line a character with
- * ink top `y` renders on.
+ * Index of the last line starting at or before block offset `offset` — the
+ * line a character whose ink starts at `offset` renders on.
  */
-function lineIndexAtTop(tops, y) {
-	if (!Number.isFinite(y)) return tops.length;
-	for (let i = tops.length - 1; i >= 0; i--) {
-		if (y >= tops[i] - LINE_SNAP_TOLERANCE) return i;
+function lineIndexAtBlockStart(blockStarts, offset) {
+	if (!Number.isFinite(offset)) return blockStarts.length;
+	for (let i = blockStarts.length - 1; i >= 0; i--) {
+		if (offset >= blockStarts[i] - LINE_SNAP_TOLERANCE) return i;
 	}
 	return 0;
 }
@@ -269,24 +270,25 @@ export class InlineContentAlgorithm {
 		const loneAtomic =
 			inlineItems.items.length === 1 && inlineItems.items[0].type === INLINE_ATOMIC;
 		const boxExtent = this.#node.contentBoxExtent;
-		const needsRangeHeight = !measured.count || (loneAtomic && boxExtent == null);
-		const contentHeight = needsRangeHeight ? this.#node.contentRect.height : 0;
-		const extent = boxExtent ?? (loneAtomic ? contentHeight : null);
+		const needsRangeExtent = !measured.count || (loneAtomic && boxExtent == null);
+		const axes = this.#node.context?.axes ?? HORIZONTAL_AXES;
+		const contentBlockSize = needsRangeExtent ? axes.blockSize(this.#node.contentRect) : 0;
+		const extent = boxExtent ?? (loneAtomic ? contentBlockSize : null);
 		this.#lineExtents = computeLineExtents(measured, lineHeight, extent);
 		const accurateLineHeight = measured.lineHeight > 0 ? measured.lineHeight : lineHeight;
 		const totalLines =
-			measured.count > 0 ? measured.count : Math.round(contentHeight / accurateLineHeight);
+			measured.count > 0 ? measured.count : Math.round(contentBlockSize / accurateLineHeight);
 
 		// Which line the break token resumes on (for continuation fragments).
-		// The token's character is snapped to a measured line top rather than
-		// divided by a nominal line height, so lines of differing extent do
-		// not accumulate an error in the resume index.
+		// The token's character is snapped to a measured line start rather
+		// than divided by a nominal line height, so lines of differing extent
+		// do not accumulate an error in the resume index.
 		let resumeLine = 0;
 		if (this.#textOffset > 0) {
 			const loc = findItemAtOffset(inlineItems.items, this.#textOffset);
 			if (loc) {
-				const charY = measurer.charTop(loc.item.domNode, loc.localOffset);
-				resumeLine = lineIndexAtTop(measured.tops, charY);
+				const charStart = measurer.charBlockStart(loc.item.domNode, loc.localOffset);
+				resumeLine = lineIndexAtBlockStart(measured.blockStarts, charStart);
 			}
 		}
 		const availableBlockSpace = this.#availableBlockSpace();
@@ -371,7 +373,11 @@ export class InlineContentAlgorithm {
 			return false;
 		}
 		const breakLineIndex = this.#consumedLines + linesToPlace;
-		let breakFlatOffset = measurer.offsetAtLine(inlineItems.items, measured.tops, breakLineIndex);
+		let breakFlatOffset = measurer.offsetAtLine(
+			inlineItems.items,
+			measured.blockStarts,
+			breakLineIndex,
+		);
 		if (breakFlatOffset == null) {
 			// No DOM text offset covers the break: the run is atomic inlines end to
 			// end, or its text renders through a native pseudo whose line count came

@@ -1,0 +1,89 @@
+<!doctype html>
+<style>
+	@page {
+		size: 300px 200px;
+		margin: 0;
+	}
+	body {
+		padding: 0;
+		margin: 0;
+	}
+	page-container {
+		--page-width: 300px;
+		--page-height: 200px;
+		--page-margin-top: 10px;
+		--page-margin-right: 10px;
+		--page-margin-bottom: 10px;
+		--page-margin-left: 10px;
+	}
+	:root {
+		print-color-adjust: exact;
+	}
+	page-container::part(body) {
+		writing-mode: vertical-rl;
+		inline-size: 100%;
+		block-size: 100%;
+		margin: 0;
+	}
+	table {
+		border-collapse: collapse;
+		border-spacing: 0;
+	}
+	td,
+	th {
+		padding: 0;
+		inline-size: 60px;
+	}
+	th {
+		block-size: 40px;
+		background: black;
+	}
+	th.b {
+		background: gray;
+	}
+	td {
+		block-size: 50px;
+	}
+	td.b {
+		inline-size: 100px;
+		background: lightblue;
+	}
+</style>
+<script type="module" src="/specs/helpers/page-container.js"></script>
+<page-container>
+	<table>
+		<thead>
+			<tr><th></th><th class="b"></th></tr>
+		</thead>
+		<tbody>
+			<tr><td style="background: steelblue"></td><td class="b"></td></tr>
+			<tr><td style="background: seagreen"></td><td class="b"></td></tr>
+			<tr><td style="background: darkorange"></td><td class="b"></td></tr>
+			<tr><td style="background: purple"></td><td class="b"></td></tr>
+		</tbody>
+	</table>
+</page-container>
+<page-container>
+	<table>
+		<thead>
+			<tr><th></th><th class="b"></th></tr>
+		</thead>
+		<tbody>
+			<tr><td style="background: goldenrod"></td><td class="b"></td></tr>
+			<tr><td style="background: crimson"></td><td class="b"></td></tr>
+			<tr><td style="background: teal"></td><td class="b"></td></tr>
+			<tr><td style="background: olive"></td><td class="b"></td></tr>
+		</tbody>
+	</table>
+</page-container>
+<page-container>
+	<table>
+		<thead>
+			<tr><th></th><th class="b"></th></tr>
+		</thead>
+		<tbody>
+			<tr><td style="background: slateblue"></td><td class="b"></td></tr>
+			<tr><td style="background: sienna"></td><td class="b"></td></tr>
+		</tbody>
+	</table>
+</page-container>

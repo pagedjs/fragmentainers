@@ -284,7 +284,7 @@ test.describe("setTargetDevicePixelRatio / getTargetDevicePixelRatio", () => {
 });
 
 test.describe("createMeasurer", () => {
-	test.describe("charTop", () => {
+	test.describe("charBlockStart", () => {
 		test("returns different top values for characters on different lines", async ({ page }) => {
 			const result = await page.evaluate(async () => {
 				const { createMeasurer } = await import("/src/measurement/line-box.js");
@@ -300,8 +300,8 @@ test.describe("createMeasurer", () => {
 				const measurer = createMeasurer();
 				const textNode = div.firstChild;
 
-				const topFirst = measurer.charTop(textNode, 0);
-				const topLater = measurer.charTop(textNode, 20);
+				const topFirst = measurer.charBlockStart(textNode, 0);
+				const topLater = measurer.charBlockStart(textNode, 20);
 
 				div.remove();
 				return { topFirst, topLater };
@@ -337,13 +337,13 @@ test.describe("createMeasurer", () => {
 				];
 
 				const measurer = createMeasurer();
-				const { tops } = measureLines(div);
+				const { blockStarts } = measureLines(div);
 
-				const offset = measurer.offsetAtLine(items, tops, 1);
+				const offset = measurer.offsetAtLine(items, blockStarts, 1);
 				const textLength = div.textContent.length;
 
 				div.remove();
-				return { offset, textLength, lineCount: tops.length };
+				return { offset, textLength, lineCount: blockStarts.length };
 			});
 			expect(result.lineCount).toBeGreaterThan(1);
 			expect(result.offset).not.toBeNull();
@@ -377,14 +377,15 @@ test.describe("createMeasurer", () => {
 				];
 
 				const measurer = createMeasurer();
-				const { tops } = measureLines(div);
+				const { blockStarts } = measureLines(div);
 
-				const caretOffset = measurer.offsetAtLine(items, tops, 1);
-				const topAtOffset = measurer.charTop(textNode, caretOffset);
-				const topBefore = caretOffset > 0 ? measurer.charTop(textNode, caretOffset - 1) : null;
+				const caretOffset = measurer.offsetAtLine(items, blockStarts, 1);
+				const topAtOffset = measurer.charBlockStart(textNode, caretOffset);
+				const topBefore =
+					caretOffset > 0 ? measurer.charBlockStart(textNode, caretOffset - 1) : null;
 
 				div.remove();
-				return { caretOffset, topAtOffset, topBefore, secondLineTop: tops[1] };
+				return { caretOffset, topAtOffset, topBefore, secondLineTop: blockStarts[1] };
 			});
 			expect(result.caretOffset).not.toBeNull();
 			expect(result.topAtOffset).toBe(result.secondLineTop);
@@ -410,12 +411,12 @@ test.describe("createMeasurer", () => {
 						document.body.appendChild(p);
 
 						const { items, textContent } = new DOMLayoutNode(p).children[0].inlineItemsData;
-						const { tops } = measureLines(p);
+						const { blockStarts } = measureLines(p);
 						const measurer = createMeasurer();
 						// The space a line wraps at reports on the next line; layout
 						// skips it after the search.
-						for (let line = 1; line < tops.length; line++) {
-							let offset = measurer.offsetAtLine(items, tops, line);
+						for (let line = 1; line < blockStarts.length; line++) {
+							let offset = measurer.offsetAtLine(items, blockStarts, line);
 							while (textContent[offset] === " ") offset++;
 							found.push(offset);
 						}

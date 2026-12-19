@@ -1,0 +1,42 @@
+<!doctype html>
+<link rel="help" href="https://drafts.csswg.org/css-writing-modes-4/#principal-flow" />
+<link rel="help" href="https://drafts.csswg.org/css-multicol-1/#column-gaps-and-rules" />
+<meta
+	name="description"
+	content="A column flow in a vertical-rl document lays out along the horizontal block axis: each column's block size is the container's width, so two 65px-wide blocks fill the first column and the third starts the second, below it."
+/>
+<style>
+	:root {
+		writing-mode: vertical-rl;
+		print-color-adjust: exact;
+	}
+	body {
+		margin: 0;
+	}
+	page-container {
+		--page-width: 130px;
+		--page-height: 200px;
+	}
+	page-container::part(body) {
+		margin: 0;
+	}
+	.columns {
+		columns: 2;
+		column-gap: 20px;
+		column-fill: auto;
+		width: 130px;
+		height: 200px;
+	}
+	.block {
+		width: 65px;
+		height: 90px;
+	}
+</style>
+<script type="module" src="/specs/helpers/page-container.js"></script>
+<page-container>
+	<div class="columns">
+		<div class="block" style="background: steelblue"></div>
+		<div class="block" style="background: seagreen"></div>
+		<div class="block" style="background: darkorange"></div>
+	</div>
+</page-container>

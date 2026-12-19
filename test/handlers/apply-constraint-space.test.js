@@ -36,7 +36,7 @@ test.describe("applyConstraintSpace hook", () => {
 				// The first page is 100px narrower than the rest.
 				const resolver = new PageResolver(
 					[{ pseudo: ["first"], margin: { left: "50px", right: "50px" } }],
-					{ inlineSize: 300, blockSize: 200 },
+					{ width: 300, height: 200 },
 				);
 				flow = new Fragmenter(template.content, { resolver });
 				const pageCount = [...flow.flow()].length;
@@ -81,7 +81,7 @@ test.describe("applyConstraintSpace hook", () => {
 				template.innerHTML = "<div style=\"height:150px;margin:0\"></div>";
 				const resolver = new PageResolver(
 					[{ pseudo: ["first"], margin: { left: "50px", right: "50px" } }],
-					{ inlineSize: 300, blockSize: 200 },
+					{ width: 300, height: 200 },
 				);
 				flow = new Fragmenter(template.content, {
 					resolver,
@@ -177,7 +177,7 @@ test.describe("applyConstraintSpace hook", () => {
 				const template = document.createElement("template");
 				template.innerHTML = `<div style="height:150px;margin:0"></div>
 					<div style="height:150px;margin:0"></div>`;
-				const resolver = new PageResolver([], { inlineSize: 300, blockSize: 200 });
+				const resolver = new PageResolver([], { width: 300, height: 200 });
 				flow = new Fragmenter(template.content, { resolver });
 				// flow() releases the measurer when it finishes; reflow reattaches it.
 				flow.flow();

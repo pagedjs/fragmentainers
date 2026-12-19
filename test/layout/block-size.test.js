@@ -108,7 +108,11 @@ test.describe("Specified block-size under fragmentation", () => {
 	});
 
 	test("a paragraph whose block-size fits extends to it, with one real line", async ({ page }) => {
-		const { pages } = await layout(page, "<p>a</p><p>b</p><p>c</p>", "p { margin: 0; height: 100px; }");
+		const { pages } = await layout(
+			page,
+			"<p>a</p><p>b</p><p>c</p>",
+			"p { margin: 0; height: 100px; }",
+		);
 		expect(pages.length).toBe(3);
 		const p = pages[0][0];
 		expect(p.blockSize).toBe(100);
@@ -222,7 +226,9 @@ test.describe("Specified block-size under fragmentation", () => {
 			expect(sibRest.blockSize).toBe(36);
 			expect(sibRest.token).toBe(null);
 
-			expect(html[0]).toMatch(/^<div><p>1<\/p>(<p>\d<\/p>){5}<\/div><p class="sib" data-split-to="">one<br>/);
+			expect(html[0]).toMatch(
+				/^<div><p>1<\/p>(<p>\d<\/p>){5}<\/div><p class="sib" data-split-to="">one<br>/,
+			);
 			expect(html[1]).toMatch(
 				/^<div data-split-from="" data-past-block-end=""><p>7<\/p><p>8<\/p><\/div><p class="sib" data-split-from="">five<br>six<\/p>$/,
 			);
@@ -295,7 +301,7 @@ test.describe("Specified block-size under fragmentation", () => {
 			expect(metrics[1].box.height).toBe(50);
 			expect(metrics[1].sib.top - metrics[1].box.top).toBe(50);
 		});
-		});
+	});
 
 	test("block-size limits resolve to border-box px", async ({ page }) => {
 		const result = await page.evaluate(async () => {
@@ -427,7 +433,11 @@ test.describe("Specified block-size under fragmentation", () => {
 	test("an auto paragraph with a min-height taller than the page breaks after its line", async ({
 		page,
 	}) => {
-		const { pages, html } = await layout(page, "<p>a</p><p>b</p>", "p { margin: 0; min-height: 150px; }");
+		const { pages, html } = await layout(
+			page,
+			"<p>a</p><p>b</p>",
+			"p { margin: 0; min-height: 150px; }",
+		);
 		expect(pages.length).toBe(3);
 		const first = pages[0][0];
 		expect(first.blockSize).toBe(112);

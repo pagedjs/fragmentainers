@@ -203,4 +203,41 @@ test.describe("Fragmenter with regions", () => {
 		expect(result.r2Done).toBe(false);
 		expect(result.r3Done).toBe(true);
 	});
+
+	test("flows a vertical document along the regions' horizontal block axis", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+			const { RegionResolver } = await import("/src/resolvers/region-resolver.js");
+
+			document.documentElement.style.writingMode = "vertical-rl";
+			const container = document.createElement("div");
+			document.body.appendChild(container);
+			container.innerHTML = `
+        <div id="content">
+          <div style="block-size: 80px"></div>
+          <div style="block-size: 80px"></div>
+          <div style="block-size: 80px"></div>
+        </div>
+        <div class="region" style="width: 100px; height: 300px;"></div>
+        <div class="region" style="width: 100px; height: 300px;"></div>
+        <div class="region" style="width: 100px; height: 300px;"></div>
+      `;
+
+			const content = container.querySelector("#content");
+			const regions = [...container.querySelectorAll(".region")];
+			const layout = new Fragmenter(content, { resolver: new RegionResolver(regions) });
+			const flow = layout.flow();
+			const out = {
+				count: flow.fragmentainerCount,
+				contentArea: layout.fragments[0].constraints.contentArea,
+			};
+			layout.destroy();
+			container.remove();
+			document.documentElement.style.writingMode = "";
+			return out;
+		});
+
+		expect(result.count).toBe(3);
+		expect(result.contentArea).toEqual({ inlineSize: 300, blockSize: 100 });
+	});
 });

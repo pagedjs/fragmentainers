@@ -52,24 +52,61 @@ export class ContentMeasureElement extends HTMLElement {
 		this.#shadow.appendChild(style);
 		this.#slot = document.createElement("slot");
 		this.#shadow.appendChild(this.#slot);
-		this.#syncLang();
+		this.#syncLangDir();
 	}
 
-	#syncLang() {
+	/**
+	 * Copy `lang` and `dir` onto the slot, which stands in for body. Each
+	 * comes from the host's own attribute, or else from the document; `dir`
+	 * checks body before the root, as inheritance would.
+	 */
+	#syncLangDir() {
 		if (!this.#slot) return;
-		const lang = this.getAttribute("lang") || document.documentElement.lang || "";
-		if (lang) {
-			this.#slot.setAttribute("lang", lang);
+		const root = document.documentElement;
+		this.#setSlotAttribute("lang", this.getAttribute("lang") || root.lang);
+		this.#setSlotAttribute("dir", this.getAttribute("dir") || document.body?.dir || root.dir);
+	}
+
+	#setSlotAttribute(name, value) {
+		if (value) {
+			this.#slot.setAttribute(name, value);
 		} else {
-			this.#slot.removeAttribute("lang");
+			this.#slot.removeAttribute(name);
 		}
+	}
+
+	/**
+	 * Give the host, which stands in for the root, the principal writing
+	 * mode. CSS Writing Modes 4 §8 propagates body's `writing-mode` and
+	 * `direction` to the root, but body rules reach only the slot, so without
+	 * this the host's inline size would land on the wrong physical axis.
+	 *
+	 * @param {{ writingMode: string, direction: string }} principal - Computed
+	 *   values read off the slot
+	 * @returns {void}
+	 */
+	applyPrincipalWritingMode({ writingMode, direction }) {
+		this.style.writingMode = writingMode;
+		this.style.direction = direction;
+	}
+
+	/**
+	 * Let the host inherit `writing-mode` and `direction` from its parent
+	 * instead of the `all: initial` reset, so the principal writing mode read
+	 * off the slot comes from the element the measurer is attached to.
+	 *
+	 * @returns {void}
+	 */
+	inheritPrincipalWritingMode() {
+		this.style.writingMode = "inherit";
+		this.style.direction = "inherit";
 	}
 
 	/**
 	 * Synchronize this measurement container with a fragmentainer's
 	 * constraint space by updating its inline size. The browser lays out at
-	 * the new width on the next geometry read, so a caller batching several
-	 * writes before that read pays for one layout, not one per write.
+	 * the new inline size on the next geometry read, so a caller batching
+	 * several writes before that read pays for one layout, not one per write.
 	 *
 	 * No-ops when the inline size hasn't changed.
 	 *
@@ -79,7 +116,7 @@ export class ContentMeasureElement extends HTMLElement {
 		const inlineSize = constraintSpace.availableInlineSize;
 		if (this.#currentInlineSize === inlineSize) return;
 		this.#currentInlineSize = inlineSize;
-		this.style.width = constraintSpace.cssInlineSize || `${inlineSize}px`;
+		this.style.inlineSize = constraintSpace.cssInlineSize || `${inlineSize}px`;
 	}
 
 	/**
@@ -105,7 +142,7 @@ export class ContentMeasureElement extends HTMLElement {
 		this.#ensureSetup();
 		this.#slot.innerHTML = "";
 		this.#shadow.adoptedStyleSheets = [...styles];
-		this.#syncLang();
+		this.#syncLangDir();
 		return this.#slot;
 	}
 

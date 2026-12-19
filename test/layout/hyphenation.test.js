@@ -119,7 +119,7 @@ test.describe("Inline break offset normalization", () => {
 			container.appendChild(refP);
 			void refP.offsetHeight;
 
-			const refTops = measureLines(refP).tops;
+			const refTops = measureLines(refP).blockStarts;
 			const refTextNode = refP.firstChild;
 			const range = document.createRange();
 			let expectedBreakOffset = -1;

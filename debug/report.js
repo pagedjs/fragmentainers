@@ -50,8 +50,8 @@ try {
 		for (let i = 0; i < fragments.length; i++) {
 			const c = fragments[i].constraints;
 			const effH = fragmentainerHeight(fragments[i]);
-			const fragW = c?.pageBoxSize?.inlineSize ?? 0;
-			const fragH = c?.pageBoxSize?.blockSize ?? 0;
+			const fragW = c?.pageBoxSize?.width ?? 0;
+			const fragH = c?.pageBoxSize?.height ?? 0;
 			const dump = buildPageDump(fragments, i, effH, elementSpans, fragW, fragH);
 			lines.push(dump.text);
 		}

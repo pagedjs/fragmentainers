@@ -1,0 +1,53 @@
+<!doctype html>
+<html dir="rtl">
+<style>
+	@page {
+		size: 300px 200px;
+		margin: 0;
+	}
+	body {
+		padding: 0;
+		margin: 0;
+	}
+	page-container {
+		--page-width: 300px;
+		--page-height: 200px;
+		--page-margin-top: 10px;
+		--page-margin-bottom: 10px;
+	}
+	page-container.left {
+		--page-margin-right: 10px;
+		--page-margin-left: 80px;
+	}
+	page-container.right {
+		--page-margin-right: 80px;
+		--page-margin-left: 10px;
+	}
+	:root {
+		print-color-adjust: exact;
+	}
+	page-container::part(body) {
+		margin: 0;
+	}
+	.bar {
+		height: 30px;
+	}
+	.block {
+		width: 100px;
+		height: 50px;
+	}
+</style>
+<script type="module" src="/specs/helpers/page-container.js"></script>
+<page-container class="left">
+	<div class="bar" style="background: steelblue"></div>
+	<div class="block" style="background: darkorange"></div>
+</page-container>
+<page-container class="right">
+	<div class="bar" style="background: seagreen"></div>
+	<div class="block" style="background: purple"></div>
+</page-container>
+<page-container class="left">
+	<div class="bar" style="background: goldenrod"></div>
+	<div class="block" style="background: crimson"></div>
+</page-container>
+</html>

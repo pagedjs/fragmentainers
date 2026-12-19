@@ -4,6 +4,7 @@ import { ConstraintSpace } from "../fragmentation/constraint-space.js";
 import { FRAGMENTATION_NONE, FRAGMENTATION_PAGE } from "../fragmentation/constraint-space.js";
 import { compareSpecificity, selectorSpecificity, splitSelectorList } from "../styles/selector-utils.js";
 import { wrappersActive } from "../styles/walk-rules.js";
+import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
 
 const MARKER_OWNER = "fixed-position";
 
@@ -24,15 +25,21 @@ const ANCHOR_OVERLAY = "overlay";
  * even when the author only specified `bottom`.
  *
  * @param {HTMLElement} element - The DOM element
+ * @param {import("../layout/flow-axes.js").FlowAxes} axes - The flow's axes,
+ *   which give the physical insets at its block start and end
  * @returns {string} ANCHOR_BLOCK_START | ANCHOR_BLOCK_END | ANCHOR_OVERLAY
  */
-function classifyAnchorEdge(element) {
+function classifyAnchorEdge(element, axes) {
 	const specified = element.style;
-	const hasTop = specified.top !== "" && specified.top !== "auto";
-	const hasBottom = specified.bottom !== "" && specified.bottom !== "auto";
+	const isSet = (property) => {
+		const value = specified.getPropertyValue(property);
+		return value !== "" && value !== "auto";
+	};
+	const hasStart = isSet(axes.blockStartSide) || isSet("inset-block-start");
+	const hasEnd = isSet(axes.blockEndSide) || isSet("inset-block-end");
 
-	if (hasBottom && !hasTop) return ANCHOR_BLOCK_END;
-	if (hasTop) return ANCHOR_BLOCK_START;
+	if (hasEnd && !hasStart) return ANCHOR_BLOCK_END;
+	if (hasStart) return ANCHOR_BLOCK_START;
 	return ANCHOR_OVERLAY;
 }
 
@@ -200,6 +207,7 @@ class FixedPosition extends LayoutHandler {
 		let reservedBlockEnd = 0;
 		const placed = new Map();
 		let hasNested = false;
+		const axes = this.context?.axes ?? HORIZONTAL_AXES;
 
 		for (const child of this.#fixedNodes(rootNode)) {
 			if (child.element && !child.element.isConnected) continue;
@@ -214,7 +222,7 @@ class FixedPosition extends LayoutHandler {
 
 			let anchorEdge = ANCHOR_OVERLAY;
 			if (child.element) {
-				anchorEdge = classifyAnchorEdge(child.element);
+				anchorEdge = classifyAnchorEdge(child.element, axes);
 			}
 
 			const nested = child.element?.parentElement !== rootNode.element;
@@ -230,7 +238,7 @@ class FixedPosition extends LayoutHandler {
 		// A nested box in a detached segment repeats without a live layout node.
 		for (const source of this.#nested) {
 			if (!source.isConnected) {
-				placed.set(source, { anchorEdge: classifyAnchorEdge(source), nested: true });
+				placed.set(source, { anchorEdge: classifyAnchorEdge(source, axes), nested: true });
 			}
 		}
 
@@ -252,16 +260,22 @@ class FixedPosition extends LayoutHandler {
 								const clone = source.cloneNode(true);
 								cloneMap?.trackDeep(clone, source);
 								clone.style.setProperty("position", "absolute");
+								// An inline `!important` physical inset on the same side would
+								// outrank the logical writes below.
+								clone.style.removeProperty(axes.blockStartSide);
+								clone.style.removeProperty(axes.blockEndSide);
 								if (!nested) {
-									clone.style.setProperty("left", "0");
-									clone.style.setProperty("right", "0");
+									clone.style.removeProperty(axes.inlineStartSide);
+									clone.style.removeProperty(axes.inlineEndSide);
+									clone.style.setProperty("inset-inline-start", "0");
+									clone.style.setProperty("inset-inline-end", "0");
 								}
 								if (anchorEdge === ANCHOR_BLOCK_END) {
-									clone.style.setProperty("top", "auto");
-									clone.style.setProperty("bottom", "0");
+									clone.style.setProperty("inset-block-start", "auto");
+									clone.style.setProperty("inset-block-end", "0");
 								} else {
-									clone.style.setProperty("top", "0");
-									clone.style.setProperty("bottom", "auto");
+									clone.style.setProperty("inset-block-start", "0");
+									clone.style.setProperty("inset-block-end", "auto");
 								}
 								wrapper.appendChild(clone);
 							}

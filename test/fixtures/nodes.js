@@ -168,7 +168,7 @@ function computeMockLines(text, measureFn, availableInlineSize) {
 /**
  * Create a node with inline formatting context.
  *
- * The mock node provides a measurer with charTop() and a contentRect,
+ * The mock node provides a measurer with charBlockStart() and a contentRect,
  * matching the anonymous inline node's measurement contract so the
  * browser-height code path is exercised in tests.
  *
@@ -190,7 +190,7 @@ export function inlineNode({
 	const text = inlineItemsData?.textContent || "";
 	const MOCK_TOP = 0;
 
-	// Pre-compute line layout for charTop and element height
+	// Pre-compute line layout for charBlockStart and element height
 	const mockLines = computeMockLines(text, measureFn, availableInlineSize);
 	const totalHeight = mockLines.length * lineHeight;
 
@@ -206,7 +206,7 @@ export function inlineNode({
 			return { top: MOCK_TOP, height: totalHeight };
 		},
 		measurer: {
-			charTop(textNode, localOffset) {
+			charBlockStart(textNode, localOffset) {
 				// Find which line this offset falls on
 				const flatOffset = localOffset; // mock textNode covers full text
 				for (let i = 0; i < mockLines.length; i++) {

@@ -14,7 +14,7 @@ const UA_DEFAULTS = new CSSStyleSheet();
 UA_DEFAULTS.replaceSync(`
   @layer fragmentainers-ua {
     :host {
-      height: 100%;
+      block-size: 100%;
     }
     slot {
       margin: 8px;

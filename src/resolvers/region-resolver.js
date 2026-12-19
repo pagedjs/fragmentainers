@@ -1,5 +1,8 @@
 import { ConstraintSpace } from "../fragmentation/constraint-space.js";
 import { FRAGMENTATION_REGION } from "../fragmentation/constraint-space.js";
+import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
+
+/** @import { FlowAxes } from "../layout/flow-axes.js" */
 
 /**
  * Resolved region dimensions for one region element.
@@ -53,9 +56,15 @@ export class RegionConstraints {
 export class RegionResolver {
 	/**
 	 * @param {Element[]} regionElements - Ordered array of region DOM elements
+	 * @param {object} [options]
+	 * @param {FlowAxes} [options.axes] - Axes of the flow poured into the
+	 *   regions; maps each region's rect onto inline and block sizes. A
+	 *   Fragmenter replaces it with its principal axes before resolving.
 	 */
-	constructor(regionElements) {
+	constructor(regionElements, { axes = HORIZONTAL_AXES } = {}) {
 		this.regions = regionElements;
+		/** @type {FlowAxes} */
+		this.axes = axes;
 	}
 
 	/**
@@ -68,8 +77,8 @@ export class RegionResolver {
 		const element = this.regions[regionIndex];
 		const rect = element.getBoundingClientRect();
 		const contentArea = {
-			inlineSize: rect.width,
-			blockSize: rect.height,
+			inlineSize: this.axes.inlineSize(rect),
+			blockSize: this.axes.blockSize(rect),
 		};
 
 		return new RegionConstraints({

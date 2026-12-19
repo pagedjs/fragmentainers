@@ -119,6 +119,17 @@ export class LayoutNode {
 	get hasExplicitBlockSize() {
 		return false;
 	}
+	/** @returns {string} */
+	get writingMode() {
+		return "horizontal-tb";
+	}
+	/**
+	 * Whether the box's block flow direction differs from its parent box's.
+	 * @returns {boolean}
+	 */
+	get hasOrthogonalFlow() {
+		return false;
+	}
 	// CSS2 §8.3.1 / §4.2: a box that establishes a new block formatting
 	// context does not margin-collapse with its in-flow children.
 	get establishesBlockFormattingContext() {
@@ -269,9 +280,16 @@ export class LayoutNode {
 	get inlineItemsData() {
 		return null;
 	}
-	/** @returns {{count: number, lineHeight: number, firstLineHeight: number, tops: number[], inkTops: number[], inkHeights: number[]}} */
+	/** @returns {import("../measurement/line-box.js").MeasuredLines} */
 	measureLines() {
-		return { count: 0, lineHeight: 0, firstLineHeight: 0, tops: [], inkTops: [], inkHeights: [] };
+		return {
+			count: 0,
+			lineHeight: 0,
+			firstLineHeight: 0,
+			blockStarts: [],
+			inkBlockStarts: [],
+			inkBlockSizes: [],
+		};
 	}
 	/** @returns {number|null} */
 	get contentBoxExtent() {

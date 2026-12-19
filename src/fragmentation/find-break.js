@@ -17,8 +17,8 @@ function extentBeforeLine(fragment, breakToken, item) {
 	const node = fragment.node;
 	const items = node.inlineItemsData.items;
 	const measured = node.measureLines();
-	const starts = measured.tops.map((_, index) =>
-		index === 0 ? 0 : node.measurer.offsetAtLine(items, measured.tops, index),
+	const starts = measured.blockStarts.map((_, index) =>
+		index === 0 ? 0 : node.measurer.offsetAtLine(items, measured.blockStarts, index),
 	);
 	const lineAt = (offset) =>
 		Math.max(0, starts.findLastIndex((start) => start != null && start <= offset));

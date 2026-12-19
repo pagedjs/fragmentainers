@@ -481,8 +481,8 @@ test.describe("position: fixed in paged media (browser)", () => {
 						position: pin?.style.position,
 						right: pin?.style.right,
 						priority: pin?.style.getPropertyPriority("right"),
-						left: pin?.style.left,
-						bottom: pin?.style.bottom,
+						insetInlineStart: pin?.style.insetInlineStart,
+						insetBlockEnd: pin?.style.insetBlockEnd,
 						mapped: cloneMap.get(pin) === source && cloneMap.get(pin.firstElementChild) === source.firstElementChild,
 					};
 				});
@@ -492,7 +492,7 @@ test.describe("position: fixed in paged media (browser)", () => {
 		});
 		expect(result).toEqual(Array(3).fill({
 			pins: 1, children: 1, parent: true, position: "absolute",
-			right: "12px", priority: "important", left: "", bottom: "0px", mapped: true,
+			right: "12px", priority: "important", insetInlineStart: "", insetBlockEnd: "0px", mapped: true,
 		}));
 	});
 
@@ -635,7 +635,7 @@ test.describe("position: fixed in paged media (browser)", () => {
 				const footerClone = el.querySelector(".fixed-footer");
 				footerData.push({
 					exists: footerClone !== null,
-					bottom: footerClone ? footerClone.style.bottom : null,
+					insetBlockEnd: footerClone ? footerClone.style.insetBlockEnd : null,
 				});
 				el.remove();
 			}
@@ -646,7 +646,7 @@ test.describe("position: fixed in paged media (browser)", () => {
 		expect(result.count).toBeGreaterThan(1);
 		for (const fd of result.footerData) {
 			expect(fd.exists).toBe(true);
-			expect(fd.bottom).toBe("0px");
+			expect(fd.insetBlockEnd).toBe("0px");
 		}
 	});
 

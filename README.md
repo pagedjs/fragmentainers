@@ -37,8 +37,8 @@ Sizing options in order of precedence are `constraintSpace`, `resolver`, then `w
 - **`styles`** — `CSSStyleSheet[]` applied via `adoptedStyleSheets`
 - **`constraintSpace`** — `ConstraintSpace` for sizing
 - **`resolver`** — A `PageResolver` or `RegionResolver` instance
-- **`width` / `height`** — Resolves to a constraint space for fixed size fragmentation
-- **`type`** — Fragmentation type used with `width` / `height` (defaults to `"column"`)
+- **`width` / `height` / `inlineSize` / `blockSize`** — Resolves to a constraint space for fixed size fragmentation
+- **`type`** — Fragmentation type used with a fixed size (defaults to `"column"`)
 - **`devicePixelRatio`** — Target DPR for line-height rounding
 - **`emulatePrintPixelRatio`** — Screen-only matching of print line-height
 - **`styleSheet`** — Caller-owned sheet that receives the composite scoped rules and is adopted by the caller on the document or shadow root

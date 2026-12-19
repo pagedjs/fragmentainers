@@ -1,0 +1,55 @@
+<!doctype html>
+<style>
+	@page {
+		size: 300px 200px;
+		margin: 0;
+	}
+	body {
+		padding: 0;
+		margin: 0;
+	}
+	page-container {
+		--page-width: 300px;
+		--page-height: 200px;
+		--page-margin-top: 10px;
+		--page-margin-bottom: 30px;
+	}
+	page-container.left {
+		--page-margin-right: 20px;
+		--page-margin-left: 60px;
+	}
+	page-container.right {
+		--page-margin-right: 60px;
+		--page-margin-left: 10px;
+	}
+	:root {
+		print-color-adjust: exact;
+	}
+	page-container::part(body) {
+		writing-mode: vertical-rl;
+		margin: 10px 30px;
+		min-height: 0;
+		inline-size: stretch;
+		block-size: stretch;
+	}
+	page-container:not(:first-of-type)::part(body) {
+		margin-right: 0;
+	}
+	.short {
+		inline-size: 80px;
+	}
+</style>
+<script type="module" src="/specs/helpers/page-container.js"></script>
+<page-container class="left">
+	<div style="block-size: 100px; background: steelblue"></div>
+	<div class="short" style="block-size: 90px; background: darkorange"></div>
+</page-container>
+<page-container class="right">
+	<div class="short" style="block-size: 10px; background: darkorange"></div>
+	<div style="block-size: 100px; background: seagreen"></div>
+	<div class="short" style="block-size: 100px; background: purple"></div>
+	<div style="block-size: 20px; background: goldenrod"></div>
+</page-container>
+<page-container class="left">
+	<div style="block-size: 80px; background: goldenrod"></div>
+</page-container>

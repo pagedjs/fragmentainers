@@ -11,7 +11,7 @@ test.describe("Page counters", () => {
 				blockNode({
 					children: Array.from({ length: 3 }, () => blockNode({ blockSize: 100 })),
 				});
-			const size = { inlineSize: 300, blockSize: 100 };
+			const size = { width: 300, height: 100 };
 			const paged = createFragments(root(), new PageResolver([], size));
 			const columns = createFragments(
 				root(),
@@ -45,7 +45,7 @@ test.describe("Page counters", () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
 			const { blockNode } = await import("/test/fixtures/nodes.js");
-			const size = { inlineSize: 300, blockSize: 100 };
+			const size = { width: 300, height: 100 };
 			const values = (counterIncrement) => {
 				const root = blockNode({
 					children: Array.from({ length: 3 }, () => blockNode({ blockSize: 100 })),
@@ -86,7 +86,7 @@ test.describe("Page counters", () => {
 					{ counterIncrement: "page 2 pages 100" },
 					{ pseudo: ["first"], counterReset: "page 4 pages 99" },
 				],
-				{ inlineSize: 300, blockSize: 100 },
+				{ width: 300, height: 100 },
 			);
 			return createFragments(root, resolver).map((fragment) => ({
 				page: fragment.page,
@@ -119,7 +119,7 @@ test.describe("Page counters", () => {
 					{ counterIncrement: "page 1" },
 					{ name: "body-start", counterReset: "page 0" },
 				],
-				{ inlineSize: 300, blockSize: 100 },
+				{ width: 300, height: 100 },
 			);
 			return createFragments(root, resolver).map((fragment) => ({
 				name: fragment.constraints.namedPage,
@@ -148,7 +148,7 @@ test.describe("Page counters", () => {
 			});
 			const fragments = createFragments(
 				root,
-				new PageResolver([], { inlineSize: 300, blockSize: 100 }),
+				new PageResolver([], { width: 300, height: 100 }),
 			);
 			return fragments.map((fragment) => ({
 				blank: fragment.isBlank,
@@ -174,7 +174,7 @@ test.describe("Page counters", () => {
 			});
 			const { fragments } = createFragments(
 				root,
-				new PageResolver([], { inlineSize: 300, blockSize: 100 }),
+				new PageResolver([], { width: 300, height: 100 }),
 				{ fragmentainerIndex: 5, blockOffset: 0 },
 			);
 			return fragments.map((fragment) => ({ page: fragment.page, pages: fragment.pages }));

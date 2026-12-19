@@ -2,12 +2,14 @@ import {
 	measureElementBlockSize,
 	measureElementInlineSize,
 	measureCellContentBlockSize,
+	measureCellIntrinsicBlockSize,
 } from "../measurement/block-size.js";
 import { resolveLineHeight } from "../measurement/line-box.js";
 import { computedStyleMap, HAS_TYPED_OM } from "../styles/computed-style-map.js";
 import { hasNonCollapsibleText, typedLengthToPx } from "../styles/css-values.js";
 import { buildCumulativeHeights, isReplacedElement } from "./layout-helpers.js";
 import { AnonymousBlockNode } from "./anonymous-block-node.js";
+import { flowAxes, HORIZONTAL_AXES } from "./flow-axes.js";
 import { LayoutNode } from "./layout-node-base.js";
 import { collectThroughMarginEnd } from "./margin-collapsing.js";
 
@@ -24,6 +26,33 @@ const INLINE_DISPLAYS = new Set([
 	"math",
 	"inline math",
 ]);
+
+// CSS Writing Modes 4 §3.2: the block flow direction each writing mode maps to.
+const BLOCK_FLOW_DIRECTIONS = {
+	"horizontal-tb": "tb",
+	"vertical-rl": "rl",
+	"sideways-rl": "rl",
+	"vertical-lr": "lr",
+	"sideways-lr": "lr",
+};
+
+// CSS Writing Modes 4 §3.2: writing-mode does not apply to these boxes; they
+// lay out in their table's mode.
+const TABLE_TRACK_DISPLAYS = new Set([
+	"table-row-group",
+	"table-header-group",
+	"table-footer-group",
+	"table-row",
+	"table-column-group",
+	"table-column",
+]);
+
+const HAS_LOGICAL_OVERFLOW =
+	typeof window !== "undefined" && window.CSS.supports("overflow-block", "hidden");
+// Browsers without overflow-block/overflow-inline use overflow-y/overflow-x,
+// which are the same properties in horizontal-tb.
+const OVERFLOW_BLOCK = HAS_LOGICAL_OVERFLOW ? "overflow-block" : "overflow-y";
+const OVERFLOW_INLINE = HAS_LOGICAL_OVERFLOW ? "overflow-inline" : "overflow-x";
 
 function cssPx(value) {
 	return typedLengthToPx(value) ?? 0;
@@ -42,6 +71,10 @@ function cssKeyword(value, fallback) {
 	return typeof value.value === "string" ? value.value : value.toString();
 }
 
+function blockFlowDirection(writingMode) {
+	return BLOCK_FLOW_DIRECTIONS[writingMode] ?? "tb";
+}
+
 // Chrome's CSS TypedOM resolves `border-*-width` even when `border-style` is `none`.
 function cssBorderWidth(map, edge) {
 	const style = cssKeyword(map.get(`border-${edge}-style`), "none");
@@ -57,6 +90,8 @@ function cssBorderWidth(map, edge) {
  */
 export class DOMLayoutNode extends LayoutNode {
 	#element;
+	/** @type {{ writingMode: string }|null} */
+	#parent;
 	#styleMap = null;
 	#disconnectedStyleMap = null;
 	/** @type {Map<string, CSSStyleValue|null>|null} */
@@ -76,6 +111,9 @@ export class DOMLayoutNode extends LayoutNode {
 	#whiteSpace = null;
 	#boxDecorationBreak = null;
 	#boxSizing = null;
+	#writingMode = null;
+	#hasOrthogonalFlow = null;
+	#writingModeDiffers = null;
 	#marginBlockStart = null;
 	#marginBlockEnd = null;
 	#paddingBlockStart = null;
@@ -90,10 +128,15 @@ export class DOMLayoutNode extends LayoutNode {
 
 	/**
 	 * @param {Element} element - Element represented by the layout node
+	 * @param {{ writingMode: string }|null} [parent] - The parent box (its layout
+	 *   node, or a stand-in reporting its writing mode), which orthogonality is
+	 *   judged against. Null for a flow root: the fragmentainer takes the root's
+	 *   writing mode, so a root is never orthogonal.
 	 */
-	constructor(element) {
+	constructor(element, parent = null) {
 		super();
 		this.#element = element;
+		this.#parent = parent;
 	}
 
 	get element() {
@@ -131,13 +174,30 @@ export class DOMLayoutNode extends LayoutNode {
 		this.#textAlign = cssKeyword(map.get("text-align"), "start");
 		this.#textAlignLast = cssKeyword(map.get("text-align-last"), "auto");
 		this.#whiteSpace = cssKeyword(map.get("white-space"), "normal");
-		this.#boxDecorationBreak = cssKeyword(
-			map.get("box-decoration-break"),
-			BOX_DECORATION_SLICE,
-		);
+		this.#boxDecorationBreak = cssKeyword(map.get("box-decoration-break"), BOX_DECORATION_SLICE);
 		this.#boxSizing = cssKeyword(map.get("box-sizing"), "content-box");
-		this.#marginBlockStart = cssPx(map.get("margin-block-start"));
-		this.#marginBlockEnd = cssPx(map.get("margin-block-end"));
+		const inherited = this.#parent?.writingMode ?? null;
+		const ruleTargets = this.hasContext ? this.context.writingModeElements : null;
+		this.#writingMode =
+			inherited !== null &&
+			ruleTargets !== null &&
+			!ruleTargets.has(this.element) &&
+			!this.element.hasAttribute("style")
+				? inherited
+				: cssKeyword(map.get("writing-mode"), "horizontal-tb");
+		const parentWritingMode = inherited ?? this.#writingMode;
+		if (TABLE_TRACK_DISPLAYS.has(this.#display)) this.#writingMode = parentWritingMode;
+		this.#writingModeDiffers = this.#writingMode !== parentWritingMode;
+		this.#hasOrthogonalFlow =
+			blockFlowDirection(this.#writingMode) !== blockFlowDirection(parentWritingMode);
+		// Orthogonal box: its margins in the flow lie on the flow's block axis,
+		// so a logical read would return its own block axis.
+		const axes = this.#axes;
+		const [marginStart, marginEnd] = this.#hasOrthogonalFlow
+			? [`margin-${axes.blockStartSide}`, `margin-${axes.blockEndSide}`]
+			: ["margin-block-start", "margin-block-end"];
+		this.#marginBlockStart = cssPx(map.get(marginStart));
+		this.#marginBlockEnd = cssPx(map.get(marginEnd));
 		this.#paddingBlockStart = paddingPx(this.element, map, "padding-block-start");
 		this.#paddingBlockEnd = paddingPx(this.element, map, "padding-block-end");
 		this.#borderBlockStart = cssBorderWidth(map, "block-start");
@@ -169,6 +229,33 @@ export class DOMLayoutNode extends LayoutNode {
 		return value;
 	}
 
+	get #axes() {
+		return this.hasContext ? this.context.axes : HORIZONTAL_AXES;
+	}
+
+	/**
+	 * The box's computed `writing-mode`, or its table's for a table row,
+	 * row group, column or column group.
+	 * @returns {string}
+	 */
+	get writingMode() {
+		if (this.#writingMode === null) this.#getStyleMap();
+		return this.#writingMode ?? "horizontal-tb";
+	}
+
+	/**
+	 * Whether the box's block flow direction differs from its parent box's.
+	 * A perpendicular block axis makes it an orthogonal flow root (CSS
+	 * Writing Modes 4 §7.3); the same axis reversed (`vertical-lr` inside
+	 * `vertical-rl`) is not one in the spec, but is treated as monolithic
+	 * by design.
+	 * @returns {boolean}
+	 */
+	get hasOrthogonalFlow() {
+		if (this.#hasOrthogonalFlow === null) this.#getStyleMap();
+		return this.#hasOrthogonalFlow ?? false;
+	}
+
 	getCustomProperty(name) {
 		const v = this.#style(`--${name}`);
 		if (!v) return null;
@@ -191,13 +278,21 @@ export class DOMLayoutNode extends LayoutNode {
 	 * so the through-collapse walkers must stop at them.
 	 */
 	get establishesBlockFormattingContext() {
+		// CSS Writing Modes 4 §3.2: a block container whose writing mode differs
+		// from its parent's establishes an independent formatting context.
+		if (this.#writingModeDiffers === null) this.#getStyleMap();
+		if (this.#writingModeDiffers) return true;
 		const d = this.display;
 		if (
-			d === "flex" || d === "inline-flex" ||
-			d === "grid" || d === "inline-grid" ||
+			d === "flex" ||
+			d === "inline-flex" ||
+			d === "grid" ||
+			d === "inline-grid" ||
 			d === "flow-root" ||
-			d === "table" || d === "inline-table" ||
-			d === "table-cell" || d === "table-caption" ||
+			d === "table" ||
+			d === "inline-table" ||
+			d === "table-cell" ||
+			d === "table-caption" ||
 			INLINE_DISPLAYS.has(d)
 		) {
 			return true;
@@ -209,8 +304,8 @@ export class DOMLayoutNode extends LayoutNode {
 		// context, and `visible` beside a scrolling axis computes to `auto`.
 		const notFlow = (v) => v !== "visible" && v !== "clip";
 		if (
-			notFlow(cssKeyword(this.#style("overflow-y"), "visible")) ||
-			notFlow(cssKeyword(this.#style("overflow-x"), "visible"))
+			notFlow(cssKeyword(this.#style(OVERFLOW_BLOCK), "visible")) ||
+			notFlow(cssKeyword(this.#style(OVERFLOW_INLINE), "visible"))
 		) {
 			return true;
 		}
@@ -223,13 +318,15 @@ export class DOMLayoutNode extends LayoutNode {
 	// A non-zero used min-block-size blocks last-child margin collapse
 	// (CSS2 §8.3.1 §3.3). Percent/auto resolve to null here → treated as 0.
 	get hasMinBlockSize() {
-		const v = typedLengthToPx(this.#style("min-height"));
+		const v = typedLengthToPx(this.#style("min-block-size"));
 		return v != null && v > 0;
 	}
 
 	get isMathRoot() {
-		return this.element.namespaceURI === "http://www.w3.org/1998/Math/MathML" &&
-			this.element.localName === "math";
+		return (
+			this.element.namespaceURI === "http://www.w3.org/1998/Math/MathML" &&
+			this.element.localName === "math"
+		);
 	}
 
 	get isReplacedElement() {
@@ -237,22 +334,20 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	get isScrollable() {
-		const oy = cssKeyword(this.#style("overflow-y"), "visible");
-		const ox = cssKeyword(this.#style("overflow-x"), "visible");
-		return oy === "scroll" || oy === "auto" || ox === "scroll" || ox === "auto";
+		const block = cssKeyword(this.#style(OVERFLOW_BLOCK), "visible");
+		const inline = cssKeyword(this.#style(OVERFLOW_INLINE), "visible");
+		return block === "scroll" || block === "auto" || inline === "scroll" || inline === "auto";
 	}
 
 	get hasOverflowHidden() {
-		if (cssKeyword(this.#style("overflow-y"), "visible") === "hidden") return true;
-		if (cssKeyword(this.#style("overflow-block"), "visible") === "hidden") return true;
-		return false;
+		return cssKeyword(this.#style(OVERFLOW_BLOCK), "visible") === "hidden";
 	}
 
 	get hasExplicitBlockSize() {
 		if (!HAS_TYPED_OM) return false;
-		// A resolvable px length is an explicit height; percent (auto-behaving)
+		// A resolvable px length is an explicit block-size; percent (auto-behaving)
 		// and `auto` are not.
-		return typedLengthToPx(this.#style("height")) != null;
+		return typedLengthToPx(this.#style("block-size")) != null;
 	}
 
 	get display() {
@@ -283,9 +378,10 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	/**
-	 * Vertical border-spacing for tables using the separated borders model.
-	 * Returns the table's vertical spacing value for table and table-section
-	 * nodes; 0 for everything else and for border-collapse: collapse tables.
+	 * Border-spacing along the flow's block axis for tables using the
+	 * separated borders model. Returns the table's spacing for table and
+	 * table-section nodes; 0 for everything else and for border-collapse:
+	 * collapse tables.
 	 */
 	get borderSpacingBlock() {
 		if (this.#borderSpacingBlock !== undefined) return this.#borderSpacingBlock;
@@ -303,9 +399,9 @@ export class DOMLayoutNode extends LayoutNode {
 			this.#borderSpacingBlock = 0;
 			return 0;
 		}
-		const val = style.borderSpacing || "";
-		const parts = val.split(/\s+/);
-		this.#borderSpacingBlock = parseFloat(parts.length >= 2 ? parts[1] : parts[0]) || 0;
+		// CSS2 §17.6.1: border-spacing is physical — horizontal, then vertical.
+		const [horizontal, vertical = horizontal] = (style.borderSpacing || "").split(/\s+/);
+		this.#borderSpacingBlock = parseFloat(this.#axes.isVertical ? horizontal : vertical) || 0;
 		return this.#borderSpacingBlock;
 	}
 
@@ -502,7 +598,7 @@ export class DOMLayoutNode extends LayoutNode {
 	 * @returns {number}
 	 */
 	get lineHeight() {
-		return resolveLineHeight(this.element, (property) => this.#style(property));
+		return resolveLineHeight(this.element, (property) => this.#style(property), this.#axes);
 	}
 
 	/**
@@ -514,11 +610,7 @@ export class DOMLayoutNode extends LayoutNode {
 	 */
 	#getFlowChildNodes() {
 		const keep = this.hasContext && this.element.isConnected;
-		if (
-			keep &&
-			this.#flowChildNodes &&
-			this.#flowChildNodesEpoch === this.context.styleEpoch
-		) {
+		if (keep && this.#flowChildNodes && this.#flowChildNodesEpoch === this.context.styleEpoch) {
 			return this.#flowChildNodes;
 		}
 		const flow = { nodes: [], displays: [] };
@@ -559,16 +651,20 @@ export class DOMLayoutNode extends LayoutNode {
 				const child = childNodes[i];
 				if (kinds[i] === BLOCK_LEVEL) {
 					if (inlineGroup.length > 0) {
-						this.#children.push(this.#childNode(new AnonymousBlockNode(this.element, inlineGroup, this)));
+						this.#children.push(
+							this.#childNode(new AnonymousBlockNode(this.element, inlineGroup, this)),
+						);
 						inlineGroup = [];
 					}
-					this.#children.push(this.#childNode(new DOMLayoutNode(child)));
+					this.#children.push(this.#childNode(new DOMLayoutNode(child, this)));
 				} else if (kinds[i] === INLINE_LEVEL) {
 					inlineGroup.push(child);
 				}
 			}
 			if (inlineGroup.length > 0) {
-				this.#children.push(this.#childNode(new AnonymousBlockNode(this.element, inlineGroup, this)));
+				this.#children.push(
+					this.#childNode(new AnonymousBlockNode(this.element, inlineGroup, this)),
+				);
 			}
 		} else {
 			// Pure block children. Push every non-skipped element — block-level,
@@ -579,7 +675,7 @@ export class DOMLayoutNode extends LayoutNode {
 			for (let i = 0; i < childNodes.length; i++) {
 				const child = childNodes[i];
 				if (child.nodeType === Node.ELEMENT_NODE && kinds[i] !== SKIPPED) {
-					this.#children.push(this.#childNode(new DOMLayoutNode(child)));
+					this.#children.push(this.#childNode(new DOMLayoutNode(child, this)));
 				}
 			}
 		}
@@ -611,7 +707,7 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	get blockSize() {
-		return measureElementBlockSize(this.element);
+		return measureElementBlockSize(this.element, this.#axes);
 	}
 
 	/**
@@ -620,7 +716,7 @@ export class DOMLayoutNode extends LayoutNode {
 	 * size rather than an even split of the container.
 	 */
 	get inlineSize() {
-		return measureElementInlineSize(this.element);
+		return measureElementInlineSize(this.element, this.#axes);
 	}
 
 	/**
@@ -632,21 +728,25 @@ export class DOMLayoutNode extends LayoutNode {
 	get intrinsicBlockSize() {
 		if (!this.isTableCell) return this.blockSize;
 		if (this.#intrinsicBlockSizeCache !== null) return this.#intrinsicBlockSizeCache;
-		const contentHeight = measureCellContentBlockSize(
-			this.element,
-			() => this.lineHeight,
-			this.isInlineFormattingContext,
-		);
+		const axes = this.#axes;
+		// Rotated cell: its own padding, border and block size run across the
+		// flow, so it is measured on the flow's physical sides.
+		if (flowAxes(this.writingMode).isVertical !== axes.isVertical) {
+			this.#intrinsicBlockSizeCache = measureCellIntrinsicBlockSize(this.element, axes);
+			return this.#intrinsicBlockSizeCache;
+		}
+		const contentBlockSize = measureCellContentBlockSize(this.element, () => this.lineHeight, {
+			inlineOnly: this.isInlineFormattingContext,
+			axes,
+		});
 		const insets =
-			this.paddingBlockStart +
-			this.paddingBlockEnd +
-			this.borderBlockStart +
-			this.borderBlockEnd;
-		// The computed `height`, not the resolved one: getComputedStyle reports a
-		// cell's row-stretched used height.
-		const specified = typedLengthToPx(this.#style("height")) ?? 0;
-		const min = typedLengthToPx(this.#style("min-height")) ?? 0;
-		this.#intrinsicBlockSizeCache = Math.max(contentHeight + insets, specified, min);
+			this.paddingBlockStart + this.paddingBlockEnd + this.borderBlockStart + this.borderBlockEnd;
+		// The computed size, not the resolved one: getComputedStyle reports a
+		// cell's row-stretched used size.
+		const sizeProperty = axes.isVertical ? "width" : "height";
+		const specified = typedLengthToPx(this.#style(sizeProperty)) ?? 0;
+		const min = typedLengthToPx(this.#style(`min-${sizeProperty}`)) ?? 0;
+		this.#intrinsicBlockSizeCache = Math.max(contentBlockSize + insets, specified, min);
 		return this.#intrinsicBlockSizeCache;
 	}
 
@@ -658,60 +758,69 @@ export class DOMLayoutNode extends LayoutNode {
 		return this.#cumulativeHeights;
 	}
 
+	/**
+	 * Replaced elements, math roots and orthogonal flow roots size from
+	 * rendering: an orthogonal box's own block-size lies on the wrong axis for
+	 * its parent's flow.
+	 */
+	get #hasRenderedBlockSize() {
+		return this.isReplacedElement || this.isMathRoot || this.hasOrthogonalFlow;
+	}
+
 	computedBlockSize(_availableInlineSize) {
-		if (this.isReplacedElement || this.isMathRoot) {
-			return measureElementBlockSize(this.element);
-		}
+		if (this.#hasRenderedBlockSize) return measureElementBlockSize(this.element, this.#axes);
 
 		// A resolvable px length is used directly; percent/auto return null so
 		// layout computes the size from content.
-		return typedLengthToPx(this.#style("height"));
+		return typedLengthToPx(this.#style("block-size"));
 	}
 
 	/**
 	 * Block-direction border-box size from computed style, normalized for
-	 * `box-sizing`. Returns null when `height` is auto.
+	 * `box-sizing`. Returns null when `block-size` is auto.
 	 *
-	 * Prefer this over `blockSize` when an explicit CSS height is expected:
+	 * Prefer this over `blockSize` when an explicit CSS block-size is expected:
 	 * it reads from the cached style snapshot, avoiding the forced reflow
 	 * from `getBoundingClientRect()`.
 	 */
 	borderBoxBlockSize() {
-		const cssHeight = this.computedBlockSize();
-		if (cssHeight == null) return null;
-		// Replaced elements: measureElementBlockSize already yields border-box.
-		if (this.isReplacedElement || this.isMathRoot) return cssHeight;
-		return this.#toBorderBox(cssHeight);
+		const cssBlockSize = this.computedBlockSize();
+		if (cssBlockSize == null) return null;
+		// Rendered sizes: measureElementBlockSize already yields border-box.
+		if (this.#hasRenderedBlockSize) return cssBlockSize;
+		return this.#toBorderBox(cssBlockSize);
 	}
 
 	/**
 	 * The box's block-size and the limits on it, as border-box px (CSS
-	 * Sizing §3): `specified` is null when `height` is auto; `min` is 0 and
-	 * `max` is Infinity when unset. Only px-resolvable lengths count, so
-	 * percentages and keywords resolve to "no limit". A replaced element
-	 * reports its rendered size, which already honours its limits.
+	 * Sizing §3): `specified` is null when `block-size` is auto; `min` is 0
+	 * and `max` is Infinity when unset. Only px-resolvable lengths count, so
+	 * percentages and keywords resolve to "no limit". A replaced element or
+	 * orthogonal flow root reports its rendered size, which already honours
+	 * its limits.
 	 */
 	blockSizeLimits() {
-		if (this.isReplacedElement || this.isMathRoot) {
-			return { specified: measureElementBlockSize(this.element), min: 0, max: Infinity };
+		if (this.#hasRenderedBlockSize) {
+			return {
+				specified: measureElementBlockSize(this.element, this.#axes),
+				min: 0,
+				max: Infinity,
+			};
 		}
 		const length = (property) => {
 			const px = typedLengthToPx(this.#style(property));
 			return px == null ? null : this.#toBorderBox(px);
 		};
 		return {
-			specified: length("height"),
-			min: length("min-height") ?? 0,
-			max: length("max-height") ?? Infinity,
+			specified: length("block-size"),
+			min: length("min-block-size") ?? 0,
+			max: length("max-block-size") ?? Infinity,
 		};
 	}
 
 	#toBorderBox(cssLength) {
 		const insets =
-			this.paddingBlockStart +
-			this.paddingBlockEnd +
-			this.borderBlockStart +
-			this.borderBlockEnd;
+			this.paddingBlockStart + this.paddingBlockEnd + this.borderBlockStart + this.borderBlockEnd;
 		if (this.boxSizing === "border-box") return Math.max(cssLength, insets);
 		return cssLength + insets;
 	}

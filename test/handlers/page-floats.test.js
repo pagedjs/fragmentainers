@@ -82,8 +82,8 @@ test.describe("PageFloat.layout", () => {
 			const top = container.querySelector("h1.title");
 			const bottom = container.querySelector("footer");
 			const result = {
-				top: top?.parentElement.style.top,
-				bottom: bottom?.parentElement.style.bottom,
+				insetBlockStart: top?.parentElement.style.insetBlockStart,
+				insetBlockEnd: bottom?.parentElement.style.insetBlockEnd,
 				title: top?.textContent,
 				headingMapped: cloneMap.get(top) === heading,
 				emphasisMapped: cloneMap.get(top?.querySelector("em")) === heading.querySelector("em"),
@@ -93,8 +93,8 @@ test.describe("PageFloat.layout", () => {
 			return result;
 		});
 		expect(result).toEqual({
-			top: "0px",
-			bottom: "0px",
+			insetBlockStart: "0px",
+			insetBlockEnd: "0px",
 			title: "A title",
 			headingMapped: true,
 			emphasisMapped: true,

@@ -13,6 +13,40 @@
  * Pattern from pagedjs (https://github.com/pagedjs/pagedjs).
  */
 
+import { flowAxes } from "../layout/flow-axes.js";
+
+const FLOW_WRITING_MODES = ["horizontal-tb", "vertical-rl", "vertical-lr"];
+
+/**
+ * Margin truncation, slice offset and past-block-end rules for an orthogonal
+ * box (`data-orthogonal`) in a flow of `writingMode`: its own logical sides
+ * lie across the flow, so these name the flow's physical block sides. Inside
+ * `@scope (fragment-container)` a selector without `:scope` only matches
+ * below the container, which carries `data-flow-writing-mode` itself.
+ *
+ * @param {string} writingMode
+ * @returns {string}
+ */
+function orthogonalRules(writingMode) {
+	const { blockStartSide: start, blockEndSide: end, isVertical } = flowAxes(writingMode);
+	const size = isVertical ? "width" : "height";
+	const box = `:scope[data-flow-writing-mode="${writingMode}"] [data-orthogonal]`;
+	return `${box}[data-truncate-margin] { margin-${start}: unset !important; }
+${box}[data-truncate-margin-end] { margin-${end}: unset !important; }
+${box}[data-slice-offset] { margin-${start}: calc(attr(data-slice-offset px) * -1) !important; }
+${box}[data-past-block-end] {
+  ${size}: 0 !important;
+  min-${size}: 0 !important;
+  margin-${start}: 0 !important;
+  margin-${end}: 0 !important;
+  padding-${start}: 0 !important;
+  padding-${end}: 0 !important;
+  border-${start}: none !important;
+  border-${end}: none !important;
+  box-shadow: none !important;
+}`;
+}
+
 const OVERRIDES_TEXT = `
 [data-split-from] {
   text-indent: unset !important;
@@ -54,11 +88,11 @@ li[data-split-from] {
 }
 
 /* Margins adjoining a fragmentation break are truncated (CSS Fragmentation L3 §5.2). */
-[data-truncate-margin] {
+[data-truncate-margin]:where(:not([data-orthogonal])) {
   margin-block-start: unset !important;
 }
 
-[data-truncate-margin-end] {
+[data-truncate-margin-end]:where(:not([data-orthogonal])) {
   margin-block-end: unset !important;
 }
 
@@ -90,9 +124,9 @@ li[data-split-from] {
    into it is overflow (CSS Fragmentation §2.1). The shadow is cast by a box
    that has no extent here. The outline is not: Chromium draws it around the
    zero-extent fragment, so it stays. */
-[data-past-block-end] {
-  height: 0 !important;
-  min-height: 0 !important;
+[data-past-block-end]:where(:not([data-orthogonal])) {
+  block-size: 0 !important;
+  min-block-size: 0 !important;
   margin-block-start: 0 !important;
   margin-block-end: 0 !important;
   padding-block-start: 0 !important;
@@ -112,6 +146,8 @@ li[data-split-from] {
   grid-row-end: attr(data-grid-row-end type(<integer>)) !important;
 }
 
+${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
+
 /* Materialized pseudo element suppression */
 
 [data-split-from] > frag-pseudo[data-pseudo="before"] {
@@ -129,31 +165,31 @@ li[data-split-from] {
 /* A table's specified height is a minimum for the whole table, not for each
    continuation fragment (CSS2 §17.5.3). */
 [data-table-continuation] {
-  height: auto !important;
-  min-height: 0 !important;
+  block-size: auto !important;
+  min-block-size: 0 !important;
 }
 
-/* An independently sized fragment: the value is the used CSS height. */
+/* An independently sized fragment: the value is the used CSS block size. */
 [data-block-size] {
-  min-height: 0 !important;
-  max-height: none !important;
-  height: attr(data-block-size px) !important;
+  min-block-size: 0 !important;
+  max-block-size: none !important;
+  block-size: attr(data-block-size px) !important;
 }
 
 /* A clipped slice: the wrapper shows this fragment's extent, and the clone
    is pulled up past what earlier fragments consumed. */
 [data-block-slice] {
-  height: attr(data-block-slice px) !important;
+  block-size: attr(data-block-slice px) !important;
   overflow: hidden !important;
 }
 
-[data-slice-offset] {
-  margin-top: calc(attr(data-slice-offset px) * -1) !important;
+[data-slice-offset]:where(:not([data-orthogonal])) {
+  margin-block-start: calc(attr(data-slice-offset px) * -1) !important;
 }
 
 /* Multicol: native columns off, each column a fixed-size flex item. */
 [data-multicol-block-size] {
-  height: attr(data-multicol-block-size px) !important;
+  block-size: attr(data-multicol-block-size px) !important;
   columns: auto !important;
   column-gap: 0 !important;
   column-fill: initial !important;
@@ -163,14 +199,14 @@ li[data-split-from] {
 }
 
 [data-column-block-size] {
-  width: attr(data-column-inline-size px) !important;
-  height: attr(data-column-block-size px) !important;
+  inline-size: attr(data-column-inline-size px) !important;
+  block-size: attr(data-column-block-size px) !important;
   overflow: hidden !important;
   flex-shrink: 0 !important;
 }
 
 [data-column-gap] {
-  width: attr(data-column-gap px) !important;
+  inline-size: attr(data-column-gap px) !important;
   flex-shrink: 0 !important;
 }
 

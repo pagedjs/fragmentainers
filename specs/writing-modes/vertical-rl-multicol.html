@@ -1,0 +1,44 @@
+<!doctype html>
+<link rel="help" href="https://drafts.csswg.org/css-multicol-1/#the-multi-column-model" />
+<link rel="help" href="https://drafts.csswg.org/css-writing-modes-4/#block-flow" />
+<meta
+	name="description"
+	content="A two-column multicol in a vertical-rl page flow lays its columns out top to bottom and slices its 100px blocks where each column's block size runs out: 240px on page 1 after the heading, then 280px on page 2."
+/>
+<style>
+	@page {
+		size: 300px 200px;
+		margin: 10px;
+	}
+	:root {
+		writing-mode: vertical-rl;
+		print-color-adjust: exact;
+	}
+	body {
+		margin: 0;
+	}
+	.heading {
+		block-size: 40px;
+		background: black;
+	}
+	.multicol {
+		columns: 2;
+		column-gap: 20px;
+		column-fill: auto;
+	}
+	.block {
+		block-size: 100px;
+	}
+</style>
+<div class="heading"></div>
+<div class="multicol">
+	<div class="block" style="background: steelblue"></div>
+	<div class="block" style="background: seagreen"></div>
+	<div class="block" style="background: darkorange"></div>
+	<div class="block" style="background: purple"></div>
+	<div class="block" style="background: goldenrod"></div>
+	<div class="block" style="background: crimson"></div>
+	<div class="block" style="background: teal"></div>
+	<div class="block" style="background: olive"></div>
+	<div class="block" style="background: navy"></div>
+</div>

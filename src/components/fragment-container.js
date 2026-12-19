@@ -7,12 +7,24 @@ const HOST_STYLES = `
     display: block;
     overflow: clip;
     contain: size layout style;
+    /* Orthogonal to its page box (a vertical flow in a horizontal page), an
+       auto inline size would shrink to the size-contained zero content. */
+    inline-size: stretch;
     block-size: 100%;
+  }
+  :host([data-flow-writing-mode^="vertical"]) {
+    /* CSS2 §10.3.3: in a horizontal page box this block axis is the page's
+       inline axis, where a 100% size over-constrains the margins and the
+       right one, block-start in vertical-rl, is ignored. Stretching keeps the
+       body margin at block-start; the block-end margin, unseen overflow in
+       horizontal-tb, is zeroed so it takes no room from the content. */
+    block-size: stretch;
+    margin-block-end: 0 !important;
   }
   slot {
     /* Slot formatting context: descendant margins stay inside the content area. */
     display: flow-root;
-    height: 100%;
+    block-size: 100%;
   }
 `;
 

@@ -291,7 +291,7 @@ test.describe("locate", () => {
 				<div id="target" style="height:50px;margin:0;break-before:right">target</div>`;
 			const target = template.content.querySelector("#target");
 			const layout = new Fragmenter(template.content, {
-				resolver: new PageResolver([], { inlineSize: 300, blockSize: 100 }),
+				resolver: new PageResolver([], { width: 300, height: 100 }),
 			});
 			const context = layout.flow();
 			const value = {

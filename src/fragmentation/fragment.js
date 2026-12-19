@@ -148,6 +148,7 @@ export class Fragment {
 		if (inputBreakToken?.type === BREAK_TOKEN_BLOCK && inputBreakToken.isAtBlockEnd) {
 			const emptied = this.node.element.cloneNode(false);
 			this.#applySplitAttributes(emptied, inputBreakToken);
+			if (this.node.hasOrthogonalFlow) emptied.setAttribute("data-orthogonal", "");
 			if (emptied.tagName === "OL") this.#applyListContinuation(emptied, inputBreakToken);
 			cloneMap.track(emptied, this.node.element);
 			if (this.childFragments.length > 0) {
@@ -187,8 +188,7 @@ export class Fragment {
 				parentEl.appendChild(el);
 			} else if (
 				this.hasFixedBlockSize &&
-				(consumedBlockSize(inputBreakToken) > 0 ||
-					!!this.breakToken?.continuesInFlow)
+				(consumedBlockSize(inputBreakToken) > 0 || !!this.breakToken?.continuesInFlow)
 			) {
 				// A continuation of a fixed-size box with content shows the rest
 				// of that block-size (§5.3), with its content — and any overflow
@@ -218,6 +218,7 @@ export class Fragment {
 		} else {
 			const el = node.element.cloneNode(true);
 			if (this.isRepeated) el.setAttribute("data-repeated", "");
+			if (node.hasOrthogonalFlow) el.setAttribute("data-orthogonal", "");
 			this.#applySplitAttributes(el, inputBreakToken);
 			if (this.truncateMarginBlockStart) el.setAttribute("data-truncate-margin", "");
 			if (this.truncateMarginBlockEnd) el.setAttribute("data-truncate-margin-end", "");
@@ -323,7 +324,7 @@ export class Fragment {
 	/**
 	 * Size an independently composed fragment without changing its inline-axis
 	 * box model. For content-box elements, translate the fragment's border-box
-	 * block size back to the CSS height after accounting for the decorations
+	 * block size back to the CSS block-size after accounting for the decorations
 	 * that this fragment actually paints.
 	 */
 	#appendSizedFragment(el, parentEl, inputBreakToken) {
@@ -346,7 +347,7 @@ export class Fragment {
 	/**
 	 * Build a multicol container fragment.
 	 * Clones the element, disables native columns, builds each column
-	 * child as a flex item with correct width and gap.
+	 * child as a flex item with the column's inline-size and gap.
 	 */
 	#buildMulticol(inputBreakToken, parentEl, cloneMap) {
 		const node = this.node;
@@ -379,9 +380,10 @@ export class Fragment {
 			colEl.setAttribute("data-column-block-size", columnBlockSize);
 
 			// Thread break tokens: col 0 uses inputBreakToken, col N uses col N-1's breakToken
-			const colInputBT = i === 0
-				? inputBreakToken?.childBreakTokens?.[0] ?? null
-				: this.childFragments[i - 1].breakToken;
+			const colInputBT =
+				i === 0
+					? (inputBreakToken?.childBreakTokens?.[0] ?? null)
+					: this.childFragments[i - 1].breakToken;
 
 			for (const child of colFragment.childFragments) {
 				if (!child.node) continue;

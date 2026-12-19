@@ -210,7 +210,7 @@ test.describe("Fragmenter.reflow()", () => {
 					{ counterIncrement: "page 2" },
 					{ pseudo: ["first"], counterReset: "page 4" },
 				],
-				{ inlineSize: 300, blockSize: 100 },
+				{ width: 300, height: 100 },
 			);
 			const layout = new Fragmenter(root, { resolver });
 			const read = (context) =>

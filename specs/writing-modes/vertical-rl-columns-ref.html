@@ -1,0 +1,41 @@
+<!doctype html>
+<style>
+	:root {
+		writing-mode: vertical-rl;
+		print-color-adjust: exact;
+	}
+	body {
+		margin: 0;
+	}
+	page-container {
+		--page-width: 130px;
+		--page-height: 200px;
+	}
+	page-container::part(body) {
+		margin: 0;
+	}
+	.columns {
+		display: flex;
+		gap: 20px;
+	}
+	.column {
+		inline-size: 90px;
+		block-size: 130px;
+	}
+	.block {
+		width: 65px;
+		height: 90px;
+	}
+</style>
+<script type="module" src="/specs/helpers/page-container.js"></script>
+<page-container>
+	<div class="columns">
+		<div class="column">
+			<div class="block" style="background: steelblue"></div>
+			<div class="block" style="background: seagreen"></div>
+		</div>
+		<div class="column">
+			<div class="block" style="background: darkorange"></div>
+		</div>
+	</div>
+</page-container>

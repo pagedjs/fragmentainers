@@ -36,6 +36,10 @@ export default defineConfig({
 			name: "fragmentation",
 			testMatch: "fragmentation/fragmentation.spec.js",
 		},
+		{
+			name: "writing-modes",
+			testMatch: "writing-modes/writing-modes.spec.js",
+		},
 	],
 	reporter: [
 		["list"],

@@ -260,7 +260,7 @@ if (ref && pdf.enabled) {
 			const fc = document.querySelector("fragment-container");
 			const c = fc?.constraints;
 			if (!c) return null;
-			return { width: c.pageBoxSize.inlineSize, height: c.pageBoxSize.blockSize };
+			return { width: c.pageBoxSize.width, height: c.pageBoxSize.height };
 		});
 		await page.pdf({
 			path: outPath,

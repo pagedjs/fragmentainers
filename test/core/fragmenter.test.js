@@ -657,6 +657,31 @@ test.describe("Fragmenter.flow() (browser)", () => {
 		expect(result.fragmentainerCountGte2).toBe(true);
 		expect(result.originalStillInDom).toBe(true);
 	});
+
+	test("maps width/height through a vertical document; inlineSize/blockSize win", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+			await import("/src/components/fragment-container.js");
+
+			document.documentElement.style.writingMode = "vertical-rl";
+			const run = (options) => {
+				const template = document.createElement("template");
+				template.innerHTML = '<div style="block-size: 80px"></div>'.repeat(3);
+				const layout = new Fragmenter(template.content, options);
+				layout.flow();
+				const areas = layout.fragments.map((fragment) => fragment.constraints.contentArea);
+				layout.destroy();
+				return areas;
+			};
+			const physical = run({ width: 100, height: 300 });
+			const logical = run({ width: 100, height: 300, inlineSize: 250, blockSize: 170 });
+			document.documentElement.style.writingMode = "";
+			return { physical, logical };
+		});
+
+		expect(result.physical).toEqual(Array(3).fill({ inlineSize: 300, blockSize: 100 }));
+		expect(result.logical).toEqual(Array(2).fill({ inlineSize: 250, blockSize: 170 }));
+	});
 });
 
 test.describe("fragments accessor", () => {

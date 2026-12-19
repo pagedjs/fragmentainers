@@ -1,0 +1,49 @@
+<!doctype html>
+<html dir="rtl">
+<link rel="help" href="https://drafts.csswg.org/css-page-3/#progression" />
+<link rel="help" href="https://drafts.csswg.org/css-page-3/#spread-pseudos" />
+<meta
+	name="description"
+	content="In a right-to-left page progression the first page is a left page, so :left margins apply to pages 1 and 3 and :right margins to page 2."
+/>
+<style>
+	@page {
+		size: 300px 200px;
+		margin: 10px;
+	}
+	@page :left {
+		margin-left: 80px;
+	}
+	@page :right {
+		margin-right: 80px;
+	}
+	:root {
+		print-color-adjust: exact;
+	}
+	body {
+		margin: 0;
+	}
+	section {
+		break-after: page;
+	}
+	.bar {
+		height: 30px;
+	}
+	.block {
+		width: 100px;
+		height: 50px;
+	}
+</style>
+<section>
+	<div class="bar" style="background: steelblue"></div>
+	<div class="block" style="background: darkorange"></div>
+</section>
+<section>
+	<div class="bar" style="background: seagreen"></div>
+	<div class="block" style="background: purple"></div>
+</section>
+<section>
+	<div class="bar" style="background: goldenrod"></div>
+	<div class="block" style="background: crimson"></div>
+</section>
+</html>
