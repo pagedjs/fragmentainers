@@ -260,7 +260,6 @@ export class Fragment {
 				? this.breakToken.textOffset
 				: data.textContent.length;
 
-		const collapseWS = !node.whiteSpace.startsWith("pre");
 		const isInlineToken = this.breakToken?.type === BREAK_TOKEN_INLINE;
 		const hasTrailingCollapsibleSpace = isInlineToken
 			? this.breakToken.hasTrailingCollapsibleSpace
@@ -282,7 +281,6 @@ export class Fragment {
 
 		const docFragment = document.createDocumentFragment();
 		Fragment.buildInlineContent(data.items, data.textContent, startOffset, endOffset, docFragment, {
-			collapseWS,
 			pseudoContext,
 			hasTrailingCollapsibleSpace,
 			isHyphenated,
@@ -499,7 +497,6 @@ export class Fragment {
 	 * @param {number} endOffset - visible range end (from output break token)
 	 * @param {Element|DocumentFragment} container - Target for the reconstructed nodes
 	 * @param {Object} [options]
-	 * @param {boolean} [options.collapseWS=false] - collapse whitespace runs
 	 * @param {{isContinuation: boolean, willContinue: boolean}|null} [options.pseudoContext=null] -
 	 *   Suppress `::before` on continuations and `::after` when another fragment follows.
 	 * @param {boolean} [options.hasTrailingCollapsibleSpace=false] - trim one
@@ -516,7 +513,6 @@ export class Fragment {
 		endOffset,
 		container,
 		{
-			collapseWS = false,
 			pseudoContext = null,
 			hasTrailingCollapsibleSpace = false,
 			isHyphenated = false,
@@ -543,8 +539,7 @@ export class Fragment {
 
 				const visStart = Math.max(itemStart, startOffset);
 				const visEnd = Math.min(itemEnd, endOffset);
-				let text = textContent.slice(visStart, visEnd);
-				if (collapseWS) text = text.replace(/\s+/g, " ");
+				const text = textContent.slice(visStart, visEnd);
 
 				if (text.length > 0) {
 					lastTextNode = document.createTextNode(text);

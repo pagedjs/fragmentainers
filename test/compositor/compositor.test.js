@@ -293,6 +293,36 @@ test.describe("inline items data for compositor", () => {
 });
 
 test.describe("buildInlineContent", () => {
+	test("copies text verbatim, including whitespace runs and special spaces", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragment } = await import("/src/fragmentation/fragment.js");
+			const { INLINE_TEXT } = await import("/src/measurement/collect-inlines.js");
+
+			const textContent = "a  b\t\n c 10\u00A0\u00A0000 d\u2009e";
+			const items = [{ type: INLINE_TEXT, startOffset: 0, endOffset: textContent.length }];
+			const target = document.createElement("div");
+			Fragment.buildInlineContent(items, textContent, 0, textContent.length, target);
+			return { text: target.textContent, expected: textContent };
+		});
+		expect(result.text).toBe(result.expected);
+	});
+
+	test("preserved white space inside a collapsing paragraph survives composition", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const template = document.createElement("template");
+			template.innerHTML = '<p>a <span style="white-space: pre">x    y</span> b</p>';
+			const flow = new Fragmenter(template.content, { width: 600, height: 800 });
+			const out = [];
+			for (const el of flow) out.push(el);
+			const span = out[0].querySelector("span");
+			const text = span ? span.textContent : null;
+			flow.destroy();
+			return text;
+		});
+		expect(result).toBe("x    y");
+	});
+
 	test("composes simple text into a container", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragment } = await import("/src/fragmentation/fragment.js");
