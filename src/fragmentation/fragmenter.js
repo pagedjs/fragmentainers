@@ -262,7 +262,6 @@ export class Fragmenter extends Iterator {
 	#prepared = false;
 	// Whether afterLayout() has fired for the current layout.
 	#completed = false;
-	#preloadedFonts = [];
 	#fontDisplayEdits = [];
 
 	// Iterator state
@@ -1413,8 +1412,9 @@ export class Fragmenter extends Iterator {
 
 	/**
 	 * Preload fonts declared in the content stylesheets.
-	 * Registers `@font-face` rules from the content stylesheets in `document.fonts`
-	 * so they load without needing the measurer in the DOM.
+	 * Loads the `document.fonts` faces of the families the content stylesheets
+	 * use, so they load without needing the measurer in the DOM, and sets
+	 * `font-display: block` on their `@font-face` rules until `destroy()`.
 	 *
 	 * @param {{ signal?: AbortSignal, timeout?: number }} [options] - See `preload()`.
 	 * @returns {Promise<string[]>} Font family names.
@@ -1438,26 +1438,18 @@ export class Fragmenter extends Iterator {
 			}
 			for (const rule of rules) {
 				if (rule instanceof CSSFontFaceRule) {
+					// The content sheets apply to the document, so each rule already has a
+					// CSS-connected face in document.fonts, loaded below. That face resolves
+					// src against the sheet's URL; a FontFace built from the serialized src
+					// would resolve it against the document.
 					const family = rule.style.getPropertyValue("font-family");
-					const src = rule.style.getPropertyValue("src");
-					if (!family || !src) continue;
+					if (!family) continue;
 					addFamilies(family);
-					try {
-						const face = new FontFace(family, src, {
-							style: rule.style.getPropertyValue("font-style") || undefined,
-							weight: rule.style.getPropertyValue("font-weight") || undefined,
-							display: "block",
-						});
-						this.#fontDisplayEdits.push({
-							style: rule.style,
-							fontDisplay: rule.style.getPropertyValue("font-display"),
-						});
-						rule.style.setProperty("font-display", "block");
-						document.fonts.add(face);
-						this.#preloadedFonts.push(face);
-					} catch {
-						// Invalid src or already registered
-					}
+					this.#fontDisplayEdits.push({
+						style: rule.style,
+						fontDisplay: rule.style.getPropertyValue("font-display"),
+					});
+					rule.style.setProperty("font-display", "block");
 				} else if (rule.style) {
 					addFamilies(rule.style.getPropertyValue("font-family"));
 				}
@@ -1545,11 +1537,6 @@ export class Fragmenter extends Iterator {
 		this.#measurer = null;
 		this.#flowContext.handlers.destroy();
 		this.#teardownStyleSheet();
-
-		for (const face of this.#preloadedFonts) {
-			document.fonts.delete(face);
-		}
-		this.#preloadedFonts.length = 0;
 
 		// Restore in reverse so repeated preloads unwind to the original value
 		for (let i = this.#fontDisplayEdits.length - 1; i >= 0; i--) {

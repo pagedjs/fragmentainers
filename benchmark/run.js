@@ -2,7 +2,8 @@
 // carries between samples or between the --compare revisions, which load from
 // the same URLs. Timing starts before the Fragmenter is constructed, includes
 // preload() for styled books and ends after the pages are appended and a
-// forced layout; document loading and paint are excluded. Layouts are the
+// forced layout; document loading, image loading and paint are excluded, so
+// preload() times font loading and the image checks. Layouts are the
 // change in Chromium's LayoutCount from Performance.getMetrics.
 import { chromium } from "playwright";
 import { readFile } from "node:fs/promises";
@@ -134,6 +135,9 @@ async function prepare(page, file, checkout) {
 		document.body.append(output);
 		const source = text ? content.textContent.replace(/\s+/g, "") : null;
 		window.fixture = { content, options, output, source };
+		// Images start loading once the content is adopted. Wait for them here so
+		// preload() in the timed run finds them loaded instead of racing the network.
+		await Promise.all(Array.from(content.querySelectorAll("img"), img => img.decode().catch(() => {})));
 		await document.fonts.ready;
 		void document.body.offsetHeight;
 	}, { text: TEXT, article: values.article, repeat: REPEAT, css: CSS, html });
