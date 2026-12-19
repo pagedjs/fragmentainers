@@ -215,6 +215,8 @@ export class Measurer {
 	#nodes = null;
 	#segmentOf = null;
 	#activatedElements = new WeakSet();
+	// Pending input for afterMeasurement().
+	#unsettled = null;
 
 	#context;
 
@@ -342,9 +344,13 @@ export class Measurer {
 
 		this.#measureElement = measurer;
 		this.#arrange(0, null);
+		this.#settle();
 		// Empty unnamed prefixes generate no page boundary (CSS Page §8.1): the first
 		// named box must be connected before layout can descend into it.
-		while (this.#mergeEmptyInitialSegment()) this.#arrange(0, null);
+		while (this.#mergeEmptyInitialSegment()) {
+			this.#arrange(0, null);
+			this.#settle();
+		}
 		this.#contentStyles = measurer.getContentStyles();
 
 		return measurer.contentRoot;
@@ -444,9 +450,16 @@ export class Measurer {
 			this.#nodeMap.get(element)?.invalidateStructure();
 			this.#activatedElements.add(element);
 		}
-		// The one reflow of the arrangement. Writes after it (a handler sheet,
-		// the composite) are deferred to composition so no geometry read in
-		// the segment's layout forces a second one.
+		this.#unsettled = input;
+	}
+
+	// The one reflow of the arrangement, then its read phase. Writes after it
+	// (a handler sheet, the composite) are deferred to composition so no
+	// geometry read in the segment's layout forces a second one.
+	#settle() {
+		const input = this.#unsettled;
+		if (!input) return;
+		this.#unsettled = null;
 		void this.#measureElement.offsetHeight;
 		this.#handlers.afterMeasurement(input);
 	}
@@ -456,6 +469,10 @@ export class Measurer {
 	 * The flow calls this after every fragment — stepping forward when the
 	 * token reaches the next segment's boundary child — and reflow() calls it
 	 * with the token it rewound to, which steps back.
+	 *
+	 * The arrangement's reflow waits for the next `applyConstraintSpace()`, so
+	 * the fragmentainer's inline size lands in the same layout. Until then
+	 * only style may be read.
 	 *
 	 * @param {import('../fragmentation/tokens.js').BlockBreakToken|null} breakToken
 	 * @param {DOMLayoutNode} tree — root layout node
@@ -559,6 +576,7 @@ export class Measurer {
 
 		this.#measureElement.remove();
 		this.#measureElement = null;
+		this.#unsettled = null;
 		this.#content = frag;
 
 		return { content: frag };
@@ -584,21 +602,27 @@ export class Measurer {
 		if (constraintSpace) this.#applyConstraintSpace(measurer, constraintSpace);
 		this.#measureElement = measurer;
 
-		if (this.#segments) this.#arrange(0, null);
-		else void measurer.offsetHeight;
+		if (this.#segments) {
+			this.#arrange(0, null);
+			this.#settle();
+		} else {
+			void measurer.offsetHeight;
+		}
 
 		return measurer.contentRoot;
 	}
 
 	/**
 	 * Sync the measurement container's inline size with the constraint space
-	 * and hand the space to the handlers, whose own measurers follow it.
+	 * and hand the space to the handlers, whose own measurers follow it. Then
+	 * reflow a pending arrangement, so its layout uses the new size.
 	 *
 	 * @param {import('../fragmentation/constraint-space.js').ConstraintSpace} constraintSpace
 	 */
 	applyConstraintSpace(constraintSpace) {
 		if (!this.#measureElement) return;
 		this.#applyConstraintSpace(this.#measureElement, constraintSpace);
+		this.#settle();
 	}
 
 	#applyConstraintSpace(measurer, constraintSpace) {

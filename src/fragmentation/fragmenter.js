@@ -1137,16 +1137,12 @@ export class Fragmenter extends Iterator {
 	 * @returns {Fragment}
 	 */
 	#nextFragment() {
-		// Arrange measurement for the fragment this token resumes into; a null
-		// token has nothing to resume, so the last segment stays put. Arranging
-		// here, at the start of the fragmentainer, lets the arrangement's reflow
-		// absorb whatever the consumer wrote between steps (an appended page)
-		// instead of adding a layout of its own. A new segment re-stamps handler
-		// data-refs and rebuilds normalization sheets, so the composite is
-		// rebuilt at the next composition; mutating a document sheet forces a
-		// layout, which this fragmentainer's geometry reads would otherwise
-		// pay a second time.
+		// Defer geometry reads until applyConstraintSpace() sets the page width.
+		// This lets the browser lay out the new segment and any pages the
+		// caller appended between steps in one pass.
 		if (this.#breakToken && this.#measurer.arrange(this.#breakToken, this.#tree)) {
+			// Handler sheets can change between segments. Updating the document
+			// sheet before composition would force another layout.
 			this.#compositeDirty = true;
 		}
 

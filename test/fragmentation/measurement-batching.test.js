@@ -159,4 +159,44 @@ test.describe("measurement write batching", () => {
 		expect(result.pages).toBeGreaterThan(segments);
 		expect(layouts).toBeLessThanOrEqual(segments + 1);
 	});
+
+	test("a segment on a page of another width costs one layout", async ({ page }) => {
+		const segments = 4;
+		const { layouts, result } = await countDuring(
+			page,
+			async ({ segments, blocks }) => {
+				const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+				const sheet = new CSSStyleSheet();
+				sheet.replaceSync(`
+					@page { size: 300px 260px; margin: 0; }
+					@page wide { size: 400px 260px; margin: 0; }
+					section:nth-child(2n) { page: wide; }
+					div { height: 100px; margin: 0; } div::before { content: "x"; }
+				`);
+				const frag = document.createDocumentFragment();
+				for (let s = 0; s < segments; s++) {
+					const section = document.createElement("section");
+					for (let i = 0; i < blocks; i++) {
+						const d = document.createElement("div");
+						d.textContent = "block";
+						section.appendChild(d);
+					}
+					frag.appendChild(section);
+				}
+				window.flow = new Fragmenter(frag, { styles: [sheet] });
+				const fragments = [...window.flow.flow()];
+				void document.body.offsetHeight;
+				return {
+					pages: fragments.length,
+					widths: new Set(window.flow.fragments.map((f) => f.constraints.contentArea.inlineSize)).size,
+				};
+			},
+			{ segments, blocks: 4 },
+		);
+
+		expect(result.pages).toBeGreaterThan(segments);
+		expect(result.widths).toBe(2);
+		// The new width lands in the arrangement's reflow, not in a second one.
+		expect(layouts).toBeLessThanOrEqual(segments + 1);
+	});
 });

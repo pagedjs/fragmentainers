@@ -7,7 +7,8 @@
  * <fragment-container> or plain HTML elements.
  *
  * When a <fragment-container> with constraints is slotted,
- * the element automatically sizes itself to the page box.
+ * the element sizes itself to the page box on connection, so a page
+ * inserted with its fragment is laid out once at its final size.
  *
  * Adopts the split-element override stylesheet on the document so
  * that light-DOM content in ref files gets the same overrides that
@@ -62,7 +63,9 @@ export class PageContainer extends HTMLElement {
 		this.#shadow.appendChild(style);
 
 		this.#slot = document.createElement("slot");
-		this.#slot.addEventListener("slotchange", () => this.#onSlotChange());
+		// Fragments swapped in after connection; slotchange is a microtask, too
+		// late for the first layout of a page inserted with its fragment.
+		this.#slot.addEventListener("slotchange", () => this.#applyFragmentPageBox());
 		this.#shadow.appendChild(this.#slot);
 	}
 
@@ -90,6 +93,7 @@ export class PageContainer extends HTMLElement {
 			document.adoptedStyleSheets.push(OVERRIDES);
 		}
 		this.#wrapSlotIfNeeded();
+		this.#applyFragmentPageBox();
 	}
 
 	/**
@@ -137,12 +141,11 @@ export class PageContainer extends HTMLElement {
 	}
 
 	/**
-	 * When a fragment-container is slotted, read its constraints
-	 * and apply the page-box dimensions automatically.
+	 * Read the first slotted fragment-container's constraints and apply
+	 * its page-box dimensions and page states.
 	 */
-	#onSlotChange() {
-		const assigned = this.#slot.assignedElements();
-		for (const node of assigned) {
+	#applyFragmentPageBox() {
+		for (const node of this.children) {
 			const constraints = node.constraints;
 			if (!constraints) continue;
 
