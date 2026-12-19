@@ -52,19 +52,27 @@ jobs:
         run: |
           status=0
           report="$RUNNER_TEMP/benchmark.md"
-          echo "### Fragmentainers benchmark" > "$report"
+          summary="$RUNNER_TEMP/summary.md"
+          echo 'Overall time is the sum of the styled book medians. Changes under 1% overall are shown as neutral.' > "$report"
+          echo >> "$report"
           echo "Base ${BASE_SHA:0:7} → PR ${HEAD_SHA:0:7}" >> "$report"
           echo >> "$report"
-          npm run --silent benchmark -- --compare base books/*/index.html >> "$report" || status=$?
+          npm run --silent benchmark -- --compare base --summary "$summary" books/*/index.html >> "$report" || status=$?
           echo >> "$report"
           npm run --silent benchmark -- --text --repeat 5 --compare base books/moby-dick/index.html >> "$report" || status=$?
           if [ "$status" != 0 ]; then
-            echo -e "\nBenchmark failed. See the workflow log." >> "$report"
+            echo "**Benchmark failed.** See the workflow log." > "$summary"
           fi
-          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$summary"
+          cat "$summary" "$report" >> "$GITHUB_STEP_SUMMARY"
           {
             echo 'report<<END_REPORT'
+            cat "$summary"
+            echo '<details><summary>Full benchmark results</summary>'
+            echo
             cat "$report"
+            echo
+            echo '</details>'
             echo END_REPORT
           } >> "$GITHUB_OUTPUT"
           exit "$status"

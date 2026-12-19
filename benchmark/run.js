@@ -6,10 +6,11 @@
 // preload() times font loading and the image checks. Layouts are the
 // change in Chromium's LayoutCount from Performance.getMetrics.
 import { chromium } from "playwright";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { existsSync, statSync } from "node:fs";
 import { resolve, join, dirname, basename } from "node:path";
 import { parseArgs } from "node:util";
+import { comparisonSummary, timingChange } from "./report.js";
 
 const { values, positionals } = parseArgs({
 	options: {
@@ -20,6 +21,7 @@ const { values, positionals } = parseArgs({
 		repeat: { type: "string" },
 		baseline: { type: "string" },
 		compare: { type: "string" },
+		summary: { type: "string" },
 	},
 	allowPositionals: true,
 });
@@ -50,6 +52,7 @@ Output:
   (default)    TSV of median page count, ms and Chromium layouts per book.
   --baseline   Adds deltas against an earlier TSV of the same mode.
   --compare    Alternates a base checkout with this one and prints Markdown.
+  --summary FILE  With --compare, also write a short Markdown summary to FILE.
   --runs N     Measured runs per book (default 3, or 9 with --article).
 
 Compare runs only on the same machine, browser and fonts.
@@ -61,6 +64,7 @@ if (values.article && values.text) throw Error("Choose --article or --text");
 if (!Number.isSafeInteger(REPEAT) || REPEAT < 1) throw Error("--repeat must be a positive integer");
 if (REPEAT > 1 && !TEXT) throw Error("--repeat needs --text or --article");
 if (values.compare && values.baseline) throw Error("Choose --compare or --baseline");
+if (values.summary && !values.compare) throw Error("--summary needs --compare");
 const BASE = values.compare && resolve(values.compare);
 if (BASE && !existsSync(join(BASE, "src/index.js"))) throw Error("Missing src/index.js in " + BASE);
 const MODE = (values.article ? "article" : TEXT ? "text" : "styled") + (REPEAT > 1 ? "-x" + REPEAT : "");
@@ -225,10 +229,11 @@ async function benchmark(browser, input) {
 	if (BASE) {
 		const a = base.stats;
 		const b = current.stats;
-		const change = a?.ms && b ? ((b.ms / a.ms - 1) * 100).toFixed(1) + "%" : "—";
-		const pair = key => `${a?.[key] ?? "—"} → ${b?.[key] ?? "—"}`;
+		const timing = a?.ms && b ? timingChange(a.ms, b.ms) : null;
+		const change = timing ? `${timing.arrow} ${timing.label}` : "—";
+		const pair = key => a && b && a[key] === b[key] ? a[key] : `${a?.[key] ?? "—"} → ${b?.[key] ?? "—"}`;
 		console.log(`| ${name} | ${a?.ms.toFixed(1) ?? "Failed"} | ${b?.ms.toFixed(1) ?? "Failed"} | ${change} | ${pair("pages")} | ${pair("layouts")} |`);
-		return;
+		return { name, base: a, current: b };
 	}
 	if (current.error) return;
 	const { pages, ms, layouts } = current.stats;
@@ -251,14 +256,18 @@ try {
 	} else {
 		console.log("Book\tMode\tPages\tms\tLayouts" + (values.baseline ? "\tΔpages\tΔms\tΔlayouts" : ""));
 	}
+	const books = [];
 	for (const input of positionals) {
 		try {
-			await benchmark(browser, input);
+			const result = await benchmark(browser, input);
+			if (result) books.push(result);
 		} catch (error) {
 			console.error(input, error.message);
 			process.exitCode = 1;
+			books.push({ name: input });
 		}
 	}
+	if (values.summary) await writeFile(values.summary, comparisonSummary(books) + "\n");
 } finally {
 	await browser.close();
 }
