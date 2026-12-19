@@ -531,6 +531,21 @@ test.describe("layoutFlexContainer", () => {
 		expect(result.nativeBlockSize).toBe(result.blockSizes[0]);
 	});
 
+	test("column flex row-gap is dropped where the container breaks between items", async ({
+		page,
+	}) => {
+		const result = await layoutContainer(page, 100, `
+			<div style="display:flex;flex-direction:column;row-gap:50px">
+				<div style="height:60px;flex:none"></div>
+				<div style="height:60px;flex:none"></div>
+			</div>
+		`);
+
+		// 60px + the 50px gap leaves no room: the second item starts the next page
+		expect(result.blockSizes).toEqual([60, 60]);
+		expect(result.done).toBe(true);
+	});
+
 	test("column flex does not collapse a child's margin through its item", async ({ page }) => {
 		const result = await layoutContainer(page, 400, `
 			<div style="display:flex;flex-direction:column">

@@ -110,7 +110,8 @@ export class FlexAlgorithm {
 			if (lineIdx + 1 >= flexLines.length) break;
 
 			// Class A break between flex lines: if next line doesn't fit, bail.
-			// The gutter is dropped at the break (CSS Box Alignment §8).
+			// The gutter is suppressed at the break, as between grid tracks
+			// (CSS Grid 2 §11.1).
 			if (
 				this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE &&
 				this.#blockOffset + rowGap >=

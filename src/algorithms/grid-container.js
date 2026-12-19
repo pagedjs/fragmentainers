@@ -74,6 +74,10 @@ export class GridAlgorithm {
 
 	*layoutRows(gridRows) {
 		const rowGap = this.#node.rowGap ?? 0;
+		// A continuation numbers its rows from the first one it holds: the rows
+		// left on earlier fragmentainers would otherwise stay as empty tracks,
+		// each still followed by a gutter.
+		const rowShift = this.#breakToken ? firstRowLine(gridRows[this.#startRow]) - 1 : 0;
 		for (let rowIdx = this.#startRow; rowIdx < gridRows.length; rowIdx++) {
 			const rowItems = gridRows[rowIdx];
 
@@ -84,7 +88,12 @@ export class GridAlgorithm {
 				rowIdx === this.#startRow ? (this.#breakToken?.childBreakTokens?.[0] ?? null) : null;
 
 			// Lay out this grid row as parallel flows (table-row pattern)
-			const rowResult = yield* this.layoutGridRow(rowItems, this.#blockOffset, rowBreakToken);
+			const rowResult = yield* this.layoutGridRow(
+				rowItems,
+				this.#blockOffset,
+				rowBreakToken,
+				rowShift,
+			);
 
 			this.#rowFragments.push(rowResult.fragment);
 			this.#blockOffset += rowResult.fragment.blockSize;
@@ -101,7 +110,7 @@ export class GridAlgorithm {
 			if (rowIdx + 1 >= gridRows.length) break;
 
 			// Class A break between grid rows: if next row doesn't fit, bail.
-			// The gutter is dropped at the break (CSS Box Alignment §8).
+			// The gutter is suppressed at the break (CSS Grid 2 §11.1).
 			if (
 				this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE &&
 				this.#blockOffset + rowGap >=
@@ -115,7 +124,7 @@ export class GridAlgorithm {
 		}
 	}
 
-	*layoutGridRow(rowItems, blockOffset, rowBreakToken = null) {
+	*layoutGridRow(rowItems, blockOffset, rowBreakToken = null, rowShift = 0) {
 		const itemFragments = [];
 		const itemBreakTokens = [];
 		let maxItemBlockSize = 0;
@@ -149,6 +158,14 @@ export class GridAlgorithm {
 				this.#earlyBreakTarget,
 			);
 
+			// Only positive line numbers move: auto, span and negative
+			// (end-relative) lines mean the same in the renumbered grid.
+			if (rowShift > 0 && item.gridRowStart > rowShift) {
+				result.fragment.gridRowStart = item.gridRowStart - rowShift;
+				if (item.gridRowEnd > rowShift) {
+					result.fragment.gridRowEnd = item.gridRowEnd - rowShift;
+				}
+			}
 			itemFragments.push(result.fragment);
 			const marginEnd = result.breakToken ? 0 : item.marginBlockEnd || 0;
 			maxItemBlockSize = Math.max(
@@ -215,6 +232,21 @@ export class GridAlgorithm {
 		if (this.#containerBreakToken) fragment.breakToken = this.#containerBreakToken;
 		return { fragment, breakToken: fragment.breakToken || null };
 	}
+}
+
+/**
+ * The lowest numeric `grid-row-start` among a row's items.
+ *
+ * @param {LayoutNode[]} [rowItems] - Items of one grid row
+ * @returns {number} The row's line number, 1 when no item names one
+ */
+function firstRowLine(rowItems = []) {
+	let line = Infinity;
+	for (const item of rowItems) {
+		const start = item.gridRowStart;
+		if (start > 0 && start < line) line = start;
+	}
+	return Number.isFinite(line) ? line : 1;
 }
 
 /**

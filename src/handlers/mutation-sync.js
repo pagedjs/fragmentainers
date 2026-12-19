@@ -16,6 +16,8 @@ const COMPOSITOR_ATTRS = new Set([
 	"data-column-block-size",
 	"data-column-gap",
 	"data-body-margin-offset",
+	"data-grid-row-start",
+	"data-grid-row-end",
 ]);
 
 /**

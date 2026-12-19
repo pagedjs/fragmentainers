@@ -84,6 +84,15 @@ export class Fragment {
 		 * @type {number|null}
 		 */
 		this.bodyMarginOffset = null;
+		/**
+		 * Grid item on a continuation of its container: the `grid-row-start` /
+		 * `grid-row-end` lines it takes once the rows left on earlier
+		 * fragmentainers are dropped. Null keeps the item's own placement.
+		 * @type {number|null}
+		 */
+		this.gridRowStart = null;
+		/** @type {number|null} */
+		this.gridRowEnd = null;
 	}
 
 	/**
@@ -243,7 +252,13 @@ export class Fragment {
 				child.#buildChildren(el, childInputBT, cloneMap);
 				continue;
 			}
+			const previous = el.lastElementChild;
 			child.#buildInto(childInputBT, el, cloneMap);
+			if (child.gridRowStart !== null) {
+				// The item's box here is its clone or the wrapper standing in for it.
+				const built = previous ? previous.nextElementSibling : el.firstElementChild;
+				if (built) applyGridRows(built, child);
+			}
 		}
 	}
 
@@ -610,6 +625,18 @@ export class Fragment {
 			lastTextNode.textContent = t + hyphenateCharacter;
 		}
 	}
+}
+
+/**
+ * Stamp a grid item's renumbered row lines for the override sheet, which
+ * places the item from them.
+ *
+ * @param {Element} el - The item clone, or the wrapper standing in for it
+ * @param {Fragment} item - The grid item's fragment
+ */
+function applyGridRows(el, item) {
+	el.setAttribute("data-grid-row-start", String(item.gridRowStart));
+	if (item.gridRowEnd !== null) el.setAttribute("data-grid-row-end", String(item.gridRowEnd));
 }
 
 function consumedBlockSize(inputBreakToken) {

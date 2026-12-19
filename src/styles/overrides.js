@@ -102,6 +102,16 @@ li[data-split-from] {
   box-shadow: none !important;
 }
 
+/* A grid continuation numbers its rows from the first row present, so the
+   rows left on earlier fragmentainers leave no empty tracks or gutters. */
+[data-grid-row-start] {
+  grid-row-start: attr(data-grid-row-start type(<integer>)) !important;
+}
+
+[data-grid-row-end] {
+  grid-row-end: attr(data-grid-row-end type(<integer>)) !important;
+}
+
 /* Materialized pseudo element suppression */
 
 [data-split-from] > frag-pseudo[data-pseudo="before"] {

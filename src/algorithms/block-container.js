@@ -923,7 +923,9 @@ export class BlockContainerAlgorithm {
 			});
 
 			const blockOffsetBeforeMargin = this.#blockOffset;
-			this.#blockOffset += marginDelta;
+			// Column flex row gap: a gutter precedes every item but the first
+			// placed here, and is dropped with the margin at a break.
+			this.#blockOffset += marginDelta + (isFirstInFlow ? 0 : this.#childGap);
 
 			// If the margin pushed us past the fragmentainer boundary, undo it and push
 			// this child to the next fragmentainer. Margins adjoining a break are truncated.
@@ -1027,11 +1029,6 @@ export class BlockContainerAlgorithm {
 			// Table border-spacing: gap between adjacent rows/sections.
 			if (this.#tableSpacing > 0 && nextChild) {
 				this.#blockOffset += this.#tableSpacing;
-			}
-
-			// Column flex row gap: gutter between adjacent items.
-			if (this.#childGap > 0 && nextChild) {
-				this.#blockOffset += this.#childGap;
 			}
 
 			if (result.breakToken && !childBroke) {

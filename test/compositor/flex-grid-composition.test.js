@@ -2,6 +2,8 @@ import { test, expect } from "../browser-fixture.js";
 
 // Eight 20px lines: breaks inside the item on a 100px fragmentainer.
 const LINES = Array(8).fill("line").join("<br>");
+// Six 20px lines: three fit under a 20px row and a 10px gap.
+const SIX_LINES = Array(6).fill("line").join("<br>");
 
 function composeBox(page, html) {
 	return page.evaluate(async (content) => {
@@ -26,6 +28,38 @@ function composeBox(page, html) {
 					(child) => child.className + (child.hasAttribute("data-past-block-end") ? ":done" : ""),
 				),
 			});
+		}
+		flow.destroy();
+		return out;
+	}, html);
+}
+
+// Border-box offsets relative to each item's fragment container.
+function itemOffsets(page, html) {
+	return page.evaluate(async (content) => {
+		const { Fragmenter } = await import("/src/index.js");
+
+		const template = document.createElement("template");
+		template.innerHTML = content;
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync(".i { margin: 0; font: 10px/20px monospace; }");
+
+		const flow = new Fragmenter(template.content, { width: 300, height: 100, styles: [sheet] });
+		const out = [];
+		for (const el of flow) {
+			document.body.appendChild(el);
+			const origin = el.getBoundingClientRect();
+			out.push(
+				[...el.querySelectorAll(".i")].map((item) => {
+					const rect = item.getBoundingClientRect();
+					return {
+						id: item.id,
+						top: Math.round(rect.top - origin.top),
+						left: Math.round(rect.left - origin.left),
+						done: item.hasAttribute("data-past-block-end"),
+					};
+				}),
+			);
 		}
 		flow.destroy();
 		return out;
@@ -63,6 +97,45 @@ test.describe("Flex line and grid row composition", () => {
 			{ nested: 0, children: ["tall", "short"] },
 			{ nested: 0, children: ["tall", "short:done", "short"] },
 		]);
+	});
+
+	test("grid continuation drops the gutters of rows left behind", async ({ page }) => {
+		const result = await itemOffsets(
+			page,
+			`<div class="box" style="display:grid;row-gap:50px">
+				<div class="i" id="a" style="height:60px;grid-row-start:1"></div>
+				<div class="i" id="b" style="height:60px;grid-row-start:2;grid-row-end:3"></div>
+				<div class="i" id="c" style="height:20px;grid-row-start:3"></div>
+			</div>`,
+		);
+
+		expect(result.map((items) => items.map(({ id, top }) => ({ id, top })))).toEqual([
+			[{ id: "a", top: 0 }],
+			[{ id: "b", top: 0 }],
+			[{ id: "c", top: 0 }],
+		]);
+	});
+
+	test("resumed grid row keeps its completed item and the next row one gap below", async ({
+		page,
+	}) => {
+		const result = await itemOffsets(
+			page,
+			`<div class="box" style="display:grid;grid-template-columns:1fr 1fr;row-gap:10px">
+				<div class="i" id="lead" style="height:20px;grid-row-start:1;grid-column:1 / 3"></div>
+				<div class="i" id="tall" style="grid-row-start:2;grid-column-start:1">${SIX_LINES}</div>
+				<div class="i" id="short" style="height:40px;grid-row-start:2;grid-column-start:2"></div>
+				<div class="i" id="next" style="height:20px;grid-row-start:3;grid-column-start:1"></div>
+			</div>`,
+		);
+
+		// Page 1: the lead row, a 10px gap, then three of the tall item's lines.
+		expect(result).toHaveLength(2);
+		const [tall, short, next] = result[1];
+		expect(tall).toMatchObject({ id: "tall", top: 0, left: 0, done: false });
+		expect(short).toMatchObject({ id: "short", top: 0, left: 150, done: true });
+		// The tall item's last three lines resume the row; the next row sits one gap below.
+		expect(next).toMatchObject({ id: "next", top: 70, left: 0, done: false });
 	});
 
 	test("column flex item resumes where it broke", async ({ page }) => {
