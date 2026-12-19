@@ -248,7 +248,7 @@ test.describe("Specified block-size under fragmentation", () => {
 			expect(sib.blockOffset).toBe(42);
 
 			expect(html[1]).toMatch(
-				/^<div data-split-from="" style="[^"]*height: 42px !important;"><p>7<\/p><p>8<\/p><\/div><p class="sib">after<\/p>$/,
+				/^<div data-split-from="" data-block-size="42"><p>7<\/p><p>8<\/p><\/div><p class="sib">after<\/p>$/,
 			);
 		});
 

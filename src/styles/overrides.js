@@ -13,21 +13,6 @@
  * Pattern from pagedjs (https://github.com/pagedjs/pagedjs).
  */
 
-/** The `text-align-last` keywords `Fragment` can resolve for a split box. */
-const TEXT_ALIGN_LAST_KEYWORDS = [
-	"justify",
-	"center",
-	"left",
-	"right",
-	"start",
-	"end",
-	"match-parent",
-];
-
-const ALIGN_LAST_RULES = TEXT_ALIGN_LAST_KEYWORDS.map(
-	(keyword) => `[data-align-last="${keyword}"] {\n  text-align-last: ${keyword} !important;\n}`,
-).join("\n\n");
-
 const OVERRIDES_TEXT = `
 [data-split-from] {
   text-indent: unset !important;
@@ -95,8 +80,11 @@ li[data-split-from] {
 /* The split box's last line here is not its last line: the compositor tags the
    deepest split element with the keyword resolved from text-align-last and
    text-align. Not gated on [data-split-to] — a box at its block-end carries
-   the keyword while only its overflow continues. */
-${ALIGN_LAST_RULES}
+   the keyword while only its overflow continues. A keyword typed as
+   <custom-ident> is reparsed against text-align-last. */
+[data-align-last] {
+  text-align-last: attr(data-align-last type(<custom-ident>)) !important;
+}
 
 /* Past its block-end a box has no extent and no decorations; what is built
    into it is overflow (CSS Fragmentation §2.1). The shadow is cast by a box
@@ -122,6 +110,64 @@ ${ALIGN_LAST_RULES}
 
 [data-split-to] > frag-pseudo[data-pseudo="after"] {
   display: none !important;
+}
+
+/* Per-fragment geometry. Attribute values are unitless CSS px. Kept after
+   the split-edge margin rules: equal specificity, so source order lets the
+   slice offset win over their margin-block-start. */
+
+/* A table's specified height is a minimum for the whole table, not for each
+   continuation fragment (CSS2 §17.5.3). */
+[data-table-continuation] {
+  height: auto !important;
+  min-height: 0 !important;
+}
+
+/* An independently sized fragment: the value is the used CSS height. */
+[data-block-size] {
+  min-height: 0 !important;
+  max-height: none !important;
+  height: attr(data-block-size px) !important;
+}
+
+/* A clipped slice: the wrapper shows this fragment's extent, and the clone
+   is pulled up past what earlier fragments consumed. */
+[data-block-slice] {
+  height: attr(data-block-slice px) !important;
+  overflow: hidden !important;
+}
+
+[data-slice-offset] {
+  margin-top: calc(attr(data-slice-offset px) * -1) !important;
+}
+
+/* Multicol: native columns off, each column a fixed-size flex item. */
+[data-multicol-block-size] {
+  height: attr(data-multicol-block-size px) !important;
+  columns: auto !important;
+  column-gap: 0 !important;
+  column-fill: initial !important;
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: flex-start !important;
+}
+
+[data-column-block-size] {
+  width: attr(data-column-inline-size px) !important;
+  height: attr(data-column-block-size px) !important;
+  overflow: hidden !important;
+  flex-shrink: 0 !important;
+}
+
+[data-column-gap] {
+  width: attr(data-column-gap px) !important;
+  flex-shrink: 0 !important;
+}
+
+/* The fragment-container host: the first fragmentainer's body margin
+   offset from margin collapsing. */
+:scope[data-body-margin-offset] {
+  margin-block-start: attr(data-body-margin-offset px) !important;
 }
 
 `;

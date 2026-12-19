@@ -174,8 +174,7 @@ export class Fragment {
 			if (node.isTable && consumedBlockSize(inputBreakToken) > 0 && !this.needsBlockClip) {
 				// A table's specified height is a minimum for the whole table, not
 				// for each reconstructed continuation fragment (CSS2 §17.5.3).
-				el.style.setProperty("height", "auto", "important");
-				el.style.setProperty("min-height", "0", "important");
+				el.setAttribute("data-table-continuation", "");
 				parentEl.appendChild(el);
 			} else if (
 				this.hasFixedBlockSize &&
@@ -292,10 +291,9 @@ export class Fragment {
 	#appendWithBlockSlice(el, parentEl, inputBreakToken) {
 		const consumed = consumedBlockSize(inputBreakToken);
 		const wrapper = document.createElement("div");
-		wrapper.style.height = `${this.blockSize}px`;
-		wrapper.style.overflow = "hidden";
+		wrapper.setAttribute("data-block-slice", this.blockSize);
 		if (consumed > 0) {
-			el.style.setProperty("margin-top", `-${consumed}px`, "important");
+			el.setAttribute("data-slice-offset", consumed);
 		}
 		wrapper.appendChild(el);
 		parentEl.appendChild(wrapper);
@@ -320,9 +318,7 @@ export class Fragment {
 			insets += node.paddingBlockEnd + node.borderBlockEnd;
 		}
 		const height = node.boxSizing === "border-box" ? this.blockSize : this.blockSize - insets;
-		el.style.setProperty("min-height", "0", "important");
-		el.style.setProperty("max-height", "none", "important");
-		el.style.setProperty("height", `${Math.max(0, height)}px`, "important");
+		el.setAttribute("data-block-size", Math.max(0, height));
 		parentEl.appendChild(el);
 	}
 
@@ -343,35 +339,23 @@ export class Fragment {
 		// nothing to. The multicol keeps that used size.
 		const insets =
 			node.paddingBlockStart + node.borderBlockStart + node.paddingBlockEnd + node.borderBlockEnd;
-		el.style.setProperty(
-			"height",
-			`${node.boxSizing === "border-box" ? this.blockSize + insets : this.blockSize}px`,
-			"important",
+		el.setAttribute(
+			"data-multicol-block-size",
+			node.boxSizing === "border-box" ? this.blockSize + insets : this.blockSize,
 		);
-		el.style.columns = "auto";
-		el.style.columnCount = "auto";
-		el.style.columnWidth = "auto";
-		el.style.columnGap = "0";
-		el.style.columnFill = "initial";
-		el.style.display = "flex";
-		el.style.flexWrap = "nowrap";
-		el.style.alignItems = "flex-start";
 
 		for (let i = 0; i < this.childFragments.length; i++) {
 			const colFragment = this.childFragments[i];
 
 			if (i > 0 && columnGap > 0) {
 				const gapEl = document.createElement("div");
-				gapEl.style.width = `${columnGap}px`;
-				gapEl.style.flexShrink = "0";
+				gapEl.setAttribute("data-column-gap", columnGap);
 				el.appendChild(gapEl);
 			}
 
 			const colEl = document.createElement("div");
-			colEl.style.width = `${columnWidth}px`;
-			colEl.style.height = `${columnBlockSize}px`;
-			colEl.style.overflow = "hidden";
-			colEl.style.flexShrink = "0";
+			colEl.setAttribute("data-column-inline-size", columnWidth);
+			colEl.setAttribute("data-column-block-size", columnBlockSize);
 
 			// Thread break tokens: col 0 uses inputBreakToken, col N uses col N-1's breakToken
 			const colInputBT = i === 0

@@ -7,6 +7,15 @@ const COMPOSITOR_ATTRS = new Set([
 	"data-split-to",
 	"data-align-last",
 	"data-past-block-end",
+	"data-table-continuation",
+	"data-block-size",
+	"data-block-slice",
+	"data-slice-offset",
+	"data-multicol-block-size",
+	"data-column-inline-size",
+	"data-column-block-size",
+	"data-column-gap",
+	"data-body-margin-offset",
 ]);
 
 /**
