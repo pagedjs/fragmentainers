@@ -433,6 +433,7 @@ export class Measurer {
 
 		const input = { root: slot, segment: segIndex, pass: this.#context.layoutPass };
 		this.#handlers.beforeMeasurement(input);
+		this.#context.styleEpoch++;
 		// The next segment's boundary node is exposed to layout as a
 		// disconnected lookahead. Margin collapsing can cache its child tree
 		// before handlers materialize pseudos when the segment becomes active.

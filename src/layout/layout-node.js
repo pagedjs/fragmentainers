@@ -58,8 +58,14 @@ export class DOMLayoutNode extends LayoutNode {
 	#element;
 	#styleMap = null;
 	#disconnectedStyleMap = null;
+	/** @type {Map<string, CSSStyleValue|null>|null} */
+	#styleValues = null;
+	#styleValuesEpoch = -1;
 	/** @type {LayoutNode[]|null} */
 	#children = null;
+	/** @type {{ nodes: Node[], displays: Array<string|null> }|null} */
+	#flowChildNodes = null;
+	#flowChildNodesEpoch = -1;
 	#isInlineFormattingContext = null;
 	#intrinsicBlockSizeCache = null;
 	#cumulativeHeights = null;
@@ -138,19 +144,43 @@ export class DOMLayoutNode extends LayoutNode {
 		return this.#styleMap;
 	}
 
+	/**
+	 * Cache computed values for the current style epoch. Disconnected elements
+	 * report defaults, and nodes without a flow have no epoch to invalidate
+	 * the cache.
+	 *
+	 * @param {string} property
+	 * @returns {CSSStyleValue|null|undefined}
+	 */
+	#style(property) {
+		const map = this.#getStyleMap();
+		if (!this.hasContext || !this.element.isConnected) return map.get(property);
+		const epoch = this.context.styleEpoch;
+		if (this.#styleValuesEpoch !== epoch) {
+			this.#styleValues = new Map();
+			this.#styleValuesEpoch = epoch;
+		}
+		let value = this.#styleValues.get(property);
+		if (value === undefined) {
+			value = map.get(property) ?? null;
+			this.#styleValues.set(property, value);
+		}
+		return value;
+	}
+
 	getCustomProperty(name) {
-		const v = this.#getStyleMap().get(`--${name}`);
+		const v = this.#style(`--${name}`);
 		if (!v) return null;
 		const s = typeof v.value === "string" ? v.value : v.toString();
 		return s.trim() || null;
 	}
 
 	get position() {
-		return cssKeyword(this.#getStyleMap().get("position"), "static");
+		return cssKeyword(this.#style("position"), "static");
 	}
 
 	get isFloating() {
-		const f = cssKeyword(this.#getStyleMap().get("float"), "none");
+		const f = cssKeyword(this.#style("float"), "none");
 		return f === "left" || f === "right" || f === "inline-start" || f === "inline-end";
 	}
 
@@ -174,16 +204,16 @@ export class DOMLayoutNode extends LayoutNode {
 		if (this.isFloating) return true;
 		const pos = this.position;
 		if (pos === "absolute" || pos === "fixed") return true;
-		const map = this.#getStyleMap();
+		// CSS Overflow 3 §3.1: `clip` on either axis establishes no formatting
+		// context, and `visible` beside a scrolling axis computes to `auto`.
 		const notFlow = (v) => v !== "visible" && v !== "clip";
 		if (
-			notFlow(cssKeyword(map.get("overflow"), "visible")) ||
-			notFlow(cssKeyword(map.get("overflow-y"), "visible")) ||
-			notFlow(cssKeyword(map.get("overflow-x"), "visible"))
+			notFlow(cssKeyword(this.#style("overflow-y"), "visible")) ||
+			notFlow(cssKeyword(this.#style("overflow-x"), "visible"))
 		) {
 			return true;
 		}
-		const contain = cssKeyword(map.get("contain"), "none");
+		const contain = cssKeyword(this.#style("contain"), "none");
 		if (/\b(layout|content|strict|paint)\b/.test(contain)) return true;
 		return false;
 	}
@@ -191,7 +221,7 @@ export class DOMLayoutNode extends LayoutNode {
 	// A non-zero used min-block-size blocks last-child margin collapse
 	// (CSS2 §8.3.1 §3.3). Percent/auto resolve to null here → treated as 0.
 	get hasMinBlockSize() {
-		const v = typedLengthToPx(this.#getStyleMap().get("min-height"));
+		const v = typedLengthToPx(this.#style("min-height"));
 		return v != null && v > 0;
 	}
 
@@ -205,17 +235,14 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	get isScrollable() {
-		const map = this.#getStyleMap();
-		const oy = cssKeyword(map.get("overflow-y"), "visible");
-		const ox = cssKeyword(map.get("overflow-x"), "visible");
+		const oy = cssKeyword(this.#style("overflow-y"), "visible");
+		const ox = cssKeyword(this.#style("overflow-x"), "visible");
 		return oy === "scroll" || oy === "auto" || ox === "scroll" || ox === "auto";
 	}
 
 	get hasOverflowHidden() {
-		const map = this.#getStyleMap();
-		if (cssKeyword(map.get("overflow"), "visible") === "hidden") return true;
-		if (cssKeyword(map.get("overflow-y"), "visible") === "hidden") return true;
-		if (cssKeyword(map.get("overflow-block"), "visible") === "hidden") return true;
+		if (cssKeyword(this.#style("overflow-y"), "visible") === "hidden") return true;
+		if (cssKeyword(this.#style("overflow-block"), "visible") === "hidden") return true;
 		return false;
 	}
 
@@ -223,7 +250,7 @@ export class DOMLayoutNode extends LayoutNode {
 		if (!HAS_TYPED_OM) return false;
 		// A resolvable px length is an explicit height; percent (auto-behaving)
 		// and `auto` are not.
-		return typedLengthToPx(this.#getStyleMap().get("height")) != null;
+		return typedLengthToPx(this.#style("height")) != null;
 	}
 
 	get display() {
@@ -291,15 +318,15 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	get flexDirection() {
-		return cssKeyword(this.#getStyleMap().get("flex-direction"), "row");
+		return cssKeyword(this.#style("flex-direction"), "row");
 	}
 
 	get flexWrap() {
-		return cssKeyword(this.#getStyleMap().get("flex-wrap"), "nowrap");
+		return cssKeyword(this.#style("flex-wrap"), "nowrap");
 	}
 
 	get gridRowStart() {
-		const v = this.#getStyleMap().get("grid-row-start");
+		const v = this.#style("grid-row-start");
 		if (!v) return null;
 		if (v.unit) return v.value;
 		// Chromium Typed OM returns CSSStyleValue (no .unit) for grid line numbers
@@ -308,7 +335,7 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	get gridRowEnd() {
-		const v = this.#getStyleMap().get("grid-row-end");
+		const v = this.#style("grid-row-end");
 		if (!v) return null;
 		if (v.unit) return v.value;
 		const n = parseInt(v.toString(), 10);
@@ -316,29 +343,28 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	get isMulticolContainer() {
-		const map = this.#getStyleMap();
-		const cc = map.get("column-count");
-		const cw = map.get("column-width");
+		const cc = this.#style("column-count");
+		const cw = this.#style("column-width");
 		return (cc && cc.unit && cc.value > 0) || (cw && cw.unit !== undefined);
 	}
 
 	get columnCount() {
-		const v = this.#getStyleMap().get("column-count");
+		const v = this.#style("column-count");
 		return v && v.unit ? v.value : null;
 	}
 
 	get columnWidth() {
-		const v = this.#getStyleMap().get("column-width");
+		const v = this.#style("column-width");
 		return v && v.unit ? v.value : null;
 	}
 
 	get columnGap() {
-		const v = this.#getStyleMap().get("column-gap");
+		const v = this.#style("column-gap");
 		return v && v.unit ? v.value : null;
 	}
 
 	get columnFill() {
-		return cssKeyword(this.#getStyleMap().get("column-fill"), "balance");
+		return cssKeyword(this.#style("column-fill"), "balance");
 	}
 
 	get marginBlockStart() {
@@ -385,7 +411,7 @@ export class DOMLayoutNode extends LayoutNode {
 
 	get page() {
 		if (this.#pageOverride !== undefined) return this.#pageOverride;
-		const val = cssKeyword(this.#getStyleMap().get("page"), "auto");
+		const val = cssKeyword(this.#style("page"), "auto");
 		return val && val !== "auto" ? val : null;
 	}
 
@@ -395,7 +421,7 @@ export class DOMLayoutNode extends LayoutNode {
 
 	get breakBefore() {
 		if (this.#breakBeforeOverride !== null) return this.#breakBeforeOverride;
-		return cssKeyword(this.#getStyleMap().get("break-before"), "auto");
+		return cssKeyword(this.#style("break-before"), "auto");
 	}
 
 	set breakBefore(value) {
@@ -403,12 +429,12 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	get breakAfter() {
-		return cssKeyword(this.#getStyleMap().get("break-after"), "auto");
+		return cssKeyword(this.#style("break-after"), "auto");
 	}
 
 	get breakInside() {
 		if (this.#breakInsideOverride !== null) return this.#breakInsideOverride;
-		return cssKeyword(this.#getStyleMap().get("break-inside"), "auto");
+		return cssKeyword(this.#style("break-inside"), "auto");
 	}
 
 	set breakInside(value) {
@@ -426,23 +452,23 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	get orphans() {
-		const v = this.#getStyleMap().get("orphans");
+		const v = this.#style("orphans");
 		return v && v.unit ? v.value : 2;
 	}
 
 	get widows() {
-		const v = this.#getStyleMap().get("widows");
+		const v = this.#style("widows");
 		return v && v.unit ? v.value : 2;
 	}
 
 	get counterReset() {
-		return cssKeyword(this.#getStyleMap().get("counter-reset"), "none");
+		return cssKeyword(this.#style("counter-reset"), "none");
 	}
 	get counterIncrement() {
-		return cssKeyword(this.#getStyleMap().get("counter-increment"), "none");
+		return cssKeyword(this.#style("counter-increment"), "none");
 	}
 	get counterSet() {
-		return cssKeyword(this.#getStyleMap().get("counter-set"), "none");
+		return cssKeyword(this.#style("counter-set"), "none");
 	}
 
 	// Compositor-accessed styles (snapshot values so they survive detachment)
@@ -462,51 +488,70 @@ export class DOMLayoutNode extends LayoutNode {
 		return this.#whiteSpace ?? "normal";
 	}
 
+	/**
+	 * Flatten `display: contents` so `isInlineFormattingContext` and `children`
+	 * can share one display read per element. Uses the same cache rules as
+	 * `#style()` until the children are built.
+	 *
+	 * @returns {{ nodes: Node[], displays: Array<string|null> }}
+	 */
+	#getFlowChildNodes() {
+		const keep = this.hasContext && this.element.isConnected;
+		if (
+			keep &&
+			this.#flowChildNodes &&
+			this.#flowChildNodesEpoch === this.context.styleEpoch
+		) {
+			return this.#flowChildNodes;
+		}
+		const flow = { nodes: [], displays: [] };
+		collectFlowChildNodes(this.element.childNodes, flow);
+		if (keep) {
+			this.#flowChildNodes = flow;
+			this.#flowChildNodesEpoch = this.context.styleEpoch;
+		}
+		return flow;
+	}
+
 	/** @returns {LayoutNode[]} */
 	get children() {
 		if (this.#children !== null) return this.#children;
 
-		// Flatten display:contents boxes (CSS Display L3 §3.1) so their children
-		// participate in this element's flow instead of being lost.
-		const childNodes = flattenContents(this.element.childNodes);
+		// Read before the node list is released below.
+		const isInlineFormattingContext = this.isInlineFormattingContext;
+		const { nodes: childNodes, displays } = this.#getFlowChildNodes();
+		this.#flowChildNodes = null;
 
-		if (this.isInlineFormattingContext) {
+		if (isInlineFormattingContext) {
 			// Inline-level content only: one anonymous block box holds it all
 			// (CSS 2.1 §9.2.1.1), and this element stays a block container.
 			this.#children = [this.#childNode(new AnonymousBlockNode(this.element, childNodes, this))];
 			return this.#children;
 		}
 
-		// Check for mixed content (inline + block children)
-		let hasInline = false;
-		let hasBlock = false;
-		for (const child of childNodes) {
-			if (isBlockLevelNode(child)) {
-				hasBlock = true;
-			} else if (isSignificantInlineNode(child)) {
-				hasInline = true;
-			}
-			if (hasInline && hasBlock) break;
-		}
+		const kinds = childNodes.map((child, i) => classifyNode(child, displays[i]));
+		const hasInline = kinds.includes(INLINE_LEVEL);
+		const hasBlock = kinds.includes(BLOCK_LEVEL);
 
 		this.#children = [];
 
 		if (hasInline && hasBlock) {
 			// Mixed content: wrap consecutive inline runs in anonymous blocks
 			let inlineGroup = [];
-			for (const child of childNodes) {
-				if (isBlockLevelNode(child)) {
+			for (let i = 0; i < childNodes.length; i++) {
+				const child = childNodes[i];
+				if (kinds[i] === BLOCK_LEVEL) {
 					if (inlineGroup.length > 0) {
-						this.#children.push(this.#childNode(new AnonymousBlockNode(this.element, [...inlineGroup], this)));
+						this.#children.push(this.#childNode(new AnonymousBlockNode(this.element, inlineGroup, this)));
 						inlineGroup = [];
 					}
 					this.#children.push(this.#childNode(new DOMLayoutNode(child)));
-				} else if (isSignificantInlineNode(child)) {
+				} else if (kinds[i] === INLINE_LEVEL) {
 					inlineGroup.push(child);
 				}
 			}
 			if (inlineGroup.length > 0) {
-				this.#children.push(this.#childNode(new AnonymousBlockNode(this.element, [...inlineGroup], this)));
+				this.#children.push(this.#childNode(new AnonymousBlockNode(this.element, inlineGroup, this)));
 			}
 		} else {
 			// Pure block children. Push every non-skipped element — block-level,
@@ -514,8 +559,9 @@ export class DOMLayoutNode extends LayoutNode {
 			// prior element-only enumeration so nothing is dropped, over the
 			// flattened stream so display:contents children are promoted.
 			// Insignificant whitespace and display:none/skip classify as "skip".
-			for (const child of childNodes) {
-				if (child.nodeType === Node.ELEMENT_NODE && classifyNode(child) !== "skip") {
+			for (let i = 0; i < childNodes.length; i++) {
+				const child = childNodes[i];
+				if (child.nodeType === Node.ELEMENT_NODE && kinds[i] !== SKIPPED) {
 					this.#children.push(this.#childNode(new DOMLayoutNode(child)));
 				}
 			}
@@ -541,6 +587,7 @@ export class DOMLayoutNode extends LayoutNode {
 	 */
 	invalidateStructure() {
 		this.#children = null;
+		this.#flowChildNodes = null;
 		this.#isInlineFormattingContext = null;
 		this.#intrinsicBlockSizeCache = null;
 		this.#cumulativeHeights = null;
@@ -587,7 +634,7 @@ export class DOMLayoutNode extends LayoutNode {
 
 		// A resolvable px length is used directly; percent/auto return null so
 		// layout computes the size from content.
-		return typedLengthToPx(this.#getStyleMap().get("height"));
+		return typedLengthToPx(this.#style("height"));
 	}
 
 	/**
@@ -617,9 +664,8 @@ export class DOMLayoutNode extends LayoutNode {
 		if (this.isReplacedElement || this.isMathRoot) {
 			return { specified: measureElementBlockSize(this.element), min: 0, max: Infinity };
 		}
-		const map = this.#getStyleMap();
 		const length = (property) => {
-			const px = typedLengthToPx(map.get(property));
+			const px = typedLengthToPx(this.#style(property));
 			return px == null ? null : this.#toBorderBox(px);
 		};
 		return {
@@ -652,24 +698,21 @@ export class DOMLayoutNode extends LayoutNode {
 		let hasInlineContent = false;
 		let hasBlockContent = false;
 
-		// Flatten display:contents so a contents box wrapping text/inline content
-		// is correctly seen as inline content of this element.
-		for (const child of flattenContents(this.element.childNodes)) {
+		// Flattened, so a display:contents box wrapping text/inline content
+		// counts as inline content of this element.
+		const { nodes, displays } = this.#getFlowChildNodes();
+		for (let i = 0; i < nodes.length && !hasBlockContent; i++) {
+			const child = nodes[i];
 			if (child.nodeType === Node.TEXT_NODE) {
-				if (child.textContent.trim().length > 0) {
-					hasInlineContent = true;
-				}
-				continue;
-			}
-			if (child.nodeType === Node.ELEMENT_NODE) {
-				const tag = child.tagName.toLowerCase();
-				if (tag === "br") {
+				if (child.textContent.trim().length > 0) hasInlineContent = true;
+			} else if (child.nodeType === Node.ELEMENT_NODE) {
+				if (child.tagName.toLowerCase() === "br") {
 					hasInlineContent = true;
 					continue;
 				}
-				const display = getComputedStyle(child).display;
+				const display = displays[i];
 				if (display === "none") continue;
-				if (INLINE_DISPLAYS.has(display) || display === "inline") {
+				if (INLINE_DISPLAYS.has(display)) {
 					hasInlineContent = true;
 				} else {
 					hasBlockContent = true;
@@ -710,57 +753,49 @@ const SKIP_DISPLAYS = new Set(["table-column", "table-column-group", "none"]);
 
 const SKIP_TAGS = new Set(["script", "style", "template"]);
 
-// Single classification so the two predicates stay exact complements: every
-// node is exactly one of "block" / "inline" / "skip". CSS Display L3 §2.5: a
-// flow-root computes to outer display block (still block-level); ruby/inline-*
-// are inline-level. SKIP covers display:none and styling-only boxes. Routing a
-// node through different classification bases here drops text nodes that sit
-// beside a non-listed block value (e.g. flow-root).
-function classifyNode(node) {
+// Child classification (classifyNode)
+const BLOCK_LEVEL = "block";
+const INLINE_LEVEL = "inline";
+const SKIPPED = "skip";
+
+/**
+ * Classify a flattened child node as block-level, inline-level or skipped.
+ * CSS Display L3 §2.5: a flow-root computes to outer display block (still
+ * block-level); ruby/inline-* are inline-level. Skipped covers
+ * insignificant whitespace, display:none and styling-only boxes.
+ *
+ * @param {Node} node
+ * @param {string|null} display - The node's computed display; null for a non-element
+ * @returns {"block"|"inline"|"skip"}
+ */
+function classifyNode(node, display) {
 	if (node.nodeType === Node.TEXT_NODE) {
-		return node.textContent.trim().length > 0 ? "inline" : "skip";
+		return node.textContent.trim().length > 0 ? INLINE_LEVEL : SKIPPED;
 	}
-	if (node.nodeType !== Node.ELEMENT_NODE) return "skip";
+	if (node.nodeType !== Node.ELEMENT_NODE) return SKIPPED;
 	const tag = node.tagName.toLowerCase();
-	if (SKIP_TAGS.has(tag)) return "skip";
-	if (tag === "br") return "inline";
-	const display = getComputedStyle(node).display;
-	if (display === "none" || SKIP_DISPLAYS.has(display)) return "skip";
-	// display:contents elements are unwrapped by flattenContents before reaching
-	// here; the box itself generates nothing.
-	if (display === "contents") return "skip";
-	return BLOCK_DISPLAYS.has(display) ? "block" : "inline";
+	if (SKIP_TAGS.has(tag)) return SKIPPED;
+	if (tag === "br") return INLINE_LEVEL;
+	if (SKIP_DISPLAYS.has(display)) return SKIPPED;
+	return BLOCK_DISPLAYS.has(display) ? BLOCK_LEVEL : INLINE_LEVEL;
 }
 
-function isBlockLevelNode(node) {
-	return classifyNode(node) === "block";
-}
-
-function isSignificantInlineNode(node) {
-	return classifyNode(node) === "inline";
-}
-
-// CSS Display L3 §3.1: display:contents removes the element's own box; its
-// children render as if they were children of the parent. Flatten one level
-// (recursively, since contents can nest) so significant content inside a
-// contents box is not dropped by the element-only enumeration paths. Returns a
-// plain array; falls back to a shallow copy when no contents box is present.
-function flattenContents(childNodes) {
-	let needsFlatten = false;
-	for (const n of childNodes) {
-		if (n.nodeType === Node.ELEMENT_NODE && getComputedStyle(n).display === "contents") {
-			needsFlatten = true;
-			break;
-		}
-	}
-	if (!needsFlatten) return [...childNodes];
-	const out = [];
-	for (const n of childNodes) {
-		if (n.nodeType === Node.ELEMENT_NODE && getComputedStyle(n).display === "contents") {
-			out.push(...flattenContents(n.childNodes));
+/**
+ * Append `childNodes` to `flow`, replacing each display:contents element
+ * with its own children. CSS Display L3 §3.1: the box is removed and its
+ * children render as children of the parent; contents boxes can nest.
+ *
+ * @param {Iterable<Node>} childNodes
+ * @param {{ nodes: Node[], displays: Array<string|null> }} flow - Receives each node and, for an element, its computed display
+ */
+function collectFlowChildNodes(childNodes, flow) {
+	for (const node of childNodes) {
+		const display = node.nodeType === Node.ELEMENT_NODE ? getComputedStyle(node).display : null;
+		if (display === "contents") {
+			collectFlowChildNodes(node.childNodes, flow);
 		} else {
-			out.push(n);
+			flow.nodes.push(node);
+			flow.displays.push(display);
 		}
 	}
-	return out;
 }

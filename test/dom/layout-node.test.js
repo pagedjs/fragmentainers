@@ -60,6 +60,36 @@ test.describe("DOMLayoutNode", () => {
 	});
 
 	test.describe("classification", () => {
+		test("overflow establishes a formatting context unless visible or clip", async ({ page }) => {
+			const result = await page.evaluate(async () => {
+				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const container = document.createElement("div");
+				document.body.appendChild(container);
+				const establishes = (overflow) => {
+					const div = document.createElement("div");
+					div.style.overflow = overflow;
+					container.appendChild(div);
+					return new DOMLayoutNode(div).establishesBlockFormattingContext;
+				};
+				const out = {
+					visible: establishes("visible"),
+					clip: establishes("clip"),
+					clipOneAxis: establishes("visible clip"),
+					hidden: establishes("hidden"),
+					autoOneAxis: establishes("visible auto"),
+				};
+				container.remove();
+				return out;
+			});
+			expect(result).toEqual({
+				visible: false,
+				clip: false,
+				clipOneAxis: false,
+				hidden: true,
+				autoOneAxis: true,
+			});
+		});
+
 		test("img is a replaced element", async ({ page }) => {
 			const result = await page.evaluate(async () => {
 				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");

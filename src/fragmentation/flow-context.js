@@ -28,6 +28,11 @@ export class FlowContext {
 	/** The pass currently being measured and laid out. */
 	layoutPass = 0;
 	/**
+	 * Restarting layout or rearranging the measurement DOM increments this
+	 * counter to invalidate cached styles on layout nodes.
+	 */
+	styleEpoch = 0;
+	/**
 	 * The flow's stylesheets after rule processing, injected sheet included.
 	 * Each rule processing assigns a new array, so compare identities to
 	 * detect a change. Null until rules are first processed.

@@ -693,6 +693,8 @@ export class Fragmenter extends Iterator {
 	#restartLayout(fromIndex, { rebuild = false } = {}) {
 		this.#invalidateComposition();
 		this.#completed = false;
+		// Source styles may have been edited since the last layout.
+		this.#flowContext.styleEpoch++;
 		if (rebuild) {
 			if (this.#initialFlowSnapshots) {
 				const entries = this.#flowContext.handlers.getFlows();
