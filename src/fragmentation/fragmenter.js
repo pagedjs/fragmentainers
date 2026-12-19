@@ -8,7 +8,7 @@ import {
 	requiredPageSide,
 	isSideSpecificBreak,
 } from "../resolvers/page-resolver.js";
-import { CounterState, parseCounterDirective, walkFragmentTree } from "./counter-state.js";
+import { CounterState, declaresCounters, parseCounterDirective, walkFragmentTree } from "./counter-state.js";
 import { ConstraintSpace, FRAGMENTATION_COLUMN } from "./constraint-space.js";
 import { Fragment } from "./fragment.js";
 import "../components/content-measure.js";
@@ -21,7 +21,10 @@ import { locate } from "./locate.js";
 import { isAvoidBreakValue } from "./tokens.js";
 import { defaultHandlers } from "../handlers/catalog.js";
 import { UA_DEFAULTS } from "../styles/ua-defaults.js";
-import { buildCompositeText } from "../styles/composite-sheet.js";
+import { buildCompositeText, buildUaLayerText } from "../styles/composite-sheet.js";
+
+// Content that can declare counters without a processed rule.
+const INLINE_COUNTERS = "[style*=counter i], style, link";
 
 /** @import { LayoutHandler } from "../handlers/handler.js" */
 /** @import { HandlerRegistry } from "../handlers/registry.js" */
@@ -236,6 +239,11 @@ export class Fragmenter extends Iterator {
 	#mainDone = false;
 	#fragmentainerIndex = 0;
 	#counterState = null;
+	// The processed sheets `#countersDeclared` was computed for.
+	#counterStyles = null;
+	#countersDeclared = true;
+	// Whether the content can declare a counter without a processed rule.
+	#inlineCounters = true;
 	#pageCounter = 0;
 	#contentStyles = null;
 	#isPageBased = false;
@@ -245,6 +253,7 @@ export class Fragmenter extends Iterator {
 	#fragments = [];
 	#styleSheet = null;
 	#ownsStyleSheet = false;
+	#uaLayerSheet = null;
 	#compositeRuleIndex = null;
 	#compositeDirty = false;
 	#compositeText = null;
@@ -693,8 +702,11 @@ export class Fragmenter extends Iterator {
 	#restartLayout(fromIndex, { rebuild = false } = {}) {
 		this.#invalidateComposition();
 		this.#completed = false;
-		// Source styles may have been edited since the last layout.
+		// Source styles may have been edited since the last layout, inline
+		// counter declarations included.
 		this.#flowContext.styleEpoch++;
+		this.#inlineCounters = true;
+		this.#counterStyles = null;
 		if (rebuild) {
 			if (this.#initialFlowSnapshots) {
 				const entries = this.#flowContext.handlers.getFlows();
@@ -1242,12 +1254,14 @@ export class Fragmenter extends Iterator {
 
 		// Counter state accumulation
 		const prevBT = this.#prevFragment?.breakToken ?? null;
-		walkFragmentTree(result.fragment, prevBT, this.#counterState, this.#measurer?.contentRoot ?? null,
-			result.fragment.constraints.pageBoxSize ? ({ reset, set, increment }) => {
-				for (const entry of reset) this.#pageCounter = entry.value;
-				for (const entry of set) this.#pageCounter = entry.value;
-				for (const entry of increment) this.#pageCounter += entry.value;
-			} : null);
+		if (!this.#counterState.isEmpty() || this.#mayDeclareCounters()) {
+			walkFragmentTree(result.fragment, prevBT, this.#counterState, this.#measurer?.contentRoot ?? null,
+				result.fragment.constraints.pageBoxSize ? ({ reset, set, increment }) => {
+					for (const entry of reset) this.#pageCounter = entry.value;
+					for (const entry of set) this.#pageCounter = entry.value;
+					for (const entry of increment) this.#pageCounter += entry.value;
+				} : null);
+		}
 		if (result.fragment.constraints.pageBoxSize) result.fragment.page = this.#pageCounter;
 		if (!this.#counterState.isEmpty()) {
 			result.fragment.counterState = this.#counterState.snapshot();
@@ -1359,6 +1373,9 @@ export class Fragmenter extends Iterator {
 			if (!this.#resolver && !this.#constraintSpace) {
 				this.#resolver = PageResolver.fromStyleSheets(styles);
 			}
+			// Read before setup moves the content into the measurer.
+			this.#inlineCounters = content.querySelector(INLINE_COUNTERS) !== null;
+			this.#counterStyles = null;
 			this.#measurer = new Measurer(content, layoutStyles, this.#flowContext);
 			this.#prepared = true;
 			const contentRoot = this.#measurer.setup(this.#seedConstraintSpace());
@@ -1599,12 +1616,22 @@ export class Fragmenter extends Iterator {
 	}
 
 	/**
-	 * Append the composite scoped CSS as a rule on the output sheet. When the
-	 * caller supplied a sheet via `options.styleSheet`, the engine coexists
-	 * with whatever other rules are there. Otherwise the flow creates a sheet
-	 * and adopts it on `document.adoptedStyleSheets`. Reflow replaces the
-	 * previously-installed composite rule.
+	 * Whether an element can carry a counter operation: a processed rule, an
+	 * inline style or a stylesheet inside the content declares one. Without
+	 * one the counter walk changes nothing.
+	 *
+	 * @returns {boolean}
 	 */
+	#mayDeclareCounters() {
+		const styles = this.#flowContext.styles;
+		if (!styles) return true;
+		if (styles !== this.#counterStyles) {
+			this.#counterStyles = styles;
+			this.#countersDeclared = this.#inlineCounters || declaresCounters(styles);
+		}
+		return this.#countersDeclared;
+	}
+
 	/**
 	 * Install the composite sheet if measurement changed it since the last
 	 * composition. Called only at composition points: the composite is
@@ -1614,11 +1641,13 @@ export class Fragmenter extends Iterator {
 	#ensureStyleSheet() {
 		if (!this.#compositeDirty) return;
 		this.#compositeDirty = false;
+		// An owned sheet keeps the UA layer in a static sheet of its own.
+		const withUaLayer = !!this.#styleSheet && !this.#ownsStyleSheet;
 		const text = buildCompositeText(
 			this.#contentStyles,
 			this.#flowContext.handlers.getAdoptedSheets(),
 			this.#flowContext.handlers.getInjectedSheet(),
-			{ isPageBased: this.#isPageBased },
+			{ isPageBased: this.#isPageBased, withUaLayer },
 		);
 		// A segment that added no refs and no normalization rules leaves the
 		// text as it was; reinstalling it would only cost the layout.
@@ -1627,6 +1656,11 @@ export class Fragmenter extends Iterator {
 		if (!this.#styleSheet) {
 			this.#styleSheet = new CSSStyleSheet();
 			this.#ownsStyleSheet = true;
+			if (this.#isPageBased) {
+				this.#uaLayerSheet = new CSSStyleSheet();
+				this.#uaLayerSheet.replaceSync(buildUaLayerText());
+				document.adoptedStyleSheets.push(this.#uaLayerSheet);
+			}
 			document.adoptedStyleSheets.push(this.#styleSheet);
 		}
 		// Replace the previously-installed composite rule rather than appending,
@@ -1647,8 +1681,11 @@ export class Fragmenter extends Iterator {
 		this.#compositeText = null;
 		this.#compositeDirty = false;
 		if (!this.#styleSheet || !this.#ownsStyleSheet) return;
-		document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== this.#styleSheet);
+		document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+			(s) => s !== this.#styleSheet && s !== this.#uaLayerSheet,
+		);
 		this.#styleSheet = null;
+		this.#uaLayerSheet = null;
 		this.#ownsStyleSheet = false;
 	}
 }

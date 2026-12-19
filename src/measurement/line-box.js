@@ -71,14 +71,14 @@ export function getTargetDevicePixelRatio() {
  * on the next line does not. Majority overlap (more than half the shorter
  * box) tolerates baseline shifts without merging adjacent lines.
  */
-function sharesLine(rect, line) {
-	const overlap = Math.min(rect.bottom, line.anchorBottom) - Math.max(rect.top, line.anchorTop);
-	const minHeight = Math.min(rect.bottom - rect.top, line.anchorBottom - line.anchorTop);
+function sharesLine(top, bottom, line) {
+	const overlap = Math.min(bottom, line.anchorBottom) - Math.max(top, line.anchorTop);
+	const minHeight = Math.min(bottom - top, line.anchorBottom - line.anchorTop);
 	return minHeight > 0 && overlap > minHeight / 2;
 }
 
-function overlapsInline(rect, line) {
-	return Math.min(rect.right, line.inlineEnd) > Math.max(rect.left, line.inlineStart);
+function overlapsInline(left, right, line) {
+	return Math.min(right, line.inlineEnd) > Math.max(left, line.inlineStart);
 }
 
 function emptyLines() {
@@ -102,32 +102,42 @@ function reduceRectsToLines(rects) {
 
 	const lines = [];
 	let maxAnchorBottom = -Infinity;
+	// DOMRect fields are accessor calls into Blink: read each one once.
 	for (let i = 0; i < rects.length; i++) {
 		const rect = rects[i];
-		if (rect.width === 0 && rect.height === 0) continue;
+		const width = rect.width;
+		const height = rect.height;
+		if (width === 0 && height === 0) continue;
+		const top = rect.top;
+		const bottom = top + height;
+		const left = rect.left;
+		const right = left + width;
 		// Nested inline rects can arrive out of order. Only rects above the
 		// lowest anchor edge can overlap a previously measured line.
 		let line;
-		if (rect.top < maxAnchorBottom) {
+		if (top < maxAnchorBottom) {
 			const last = lines[lines.length - 1];
-			line = sharesLine(rect, last)
+			line = sharesLine(top, bottom, last)
 				? last
-				: lines.find(candidate => sharesLine(rect, candidate) && overlapsInline(rect, candidate));
+				: lines.find(
+					(candidate) =>
+						sharesLine(top, bottom, candidate) && overlapsInline(left, right, candidate),
+				);
 		}
 		if (line) {
-			line.top = Math.min(line.top, rect.top);
-			line.bottom = Math.max(line.bottom, rect.bottom);
-			line.inlineStart = Math.min(line.inlineStart, rect.left);
-			line.inlineEnd = Math.max(line.inlineEnd, rect.right);
+			if (top < line.top) line.top = top;
+			if (bottom > line.bottom) line.bottom = bottom;
+			if (left < line.inlineStart) line.inlineStart = left;
+			if (right > line.inlineEnd) line.inlineEnd = right;
 		} else {
-			maxAnchorBottom = Math.max(maxAnchorBottom, rect.bottom);
+			if (bottom > maxAnchorBottom) maxAnchorBottom = bottom;
 			lines.push({
-				anchorTop: rect.top,
-				anchorBottom: rect.bottom,
-				top: rect.top,
-				bottom: rect.bottom,
-				inlineStart: rect.left,
-				inlineEnd: rect.right,
+				anchorTop: top,
+				anchorBottom: bottom,
+				top,
+				bottom,
+				inlineStart: left,
+				inlineEnd: right,
 			});
 		}
 	}

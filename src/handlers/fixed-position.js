@@ -7,6 +7,12 @@ import { wrappersActive } from "../styles/walk-rules.js";
 
 const MARKER_OWNER = "fixed-position";
 
+// A position value that can compute to fixed: the keyword itself, a
+// substitution, or a CSS-wide keyword that inherits or rolls back.
+const MAY_BE_FIXED = /\bposition\s*:[^;}]*(fixed|var\(|inherit|unset|revert)/i;
+// Content that can make an element fixed without a processed rule.
+const INLINE_CANDIDATES = "[style*=fixed i], [style*=\"var(\" i], style, link";
+
 const ANCHOR_BLOCK_START = "block-start";
 const ANCHOR_BLOCK_END = "block-end";
 const ANCHOR_OVERLAY = "overlay";
@@ -49,10 +55,16 @@ class FixedPosition extends LayoutHandler {
 	// Marked element → the marker value it had before, null when absent.
 	#marked = new Map();
 	#walk = { rootNode: null, children: null, nodes: [] };
+	// Whether a processed rule, at any nesting depth or in any group, can
+	// make an element fixed.
+	#fixedRule = false;
+	// Whether any element can compute position: fixed; false skips the walk.
+	#possible = true;
 
 	resetRules() {
 		this.#positions = [];
 		this.#nested = [];
+		this.#fixedRule = false;
 	}
 
 	destroy() {
@@ -62,11 +74,19 @@ class FixedPosition extends LayoutHandler {
 	}
 
 	claim({ node }) {
-		return node.position === "fixed";
+		return this.#possible && node.position === "fixed";
 	}
 
 	matchRule({ rule, wrappers = [] }) {
 		const position = rule.style.getPropertyValue("position").trim();
+		// The rule walk stops at style rules, and skips inactive groups only
+		// for the selector list below: nested rules are read from the text.
+		if (!this.#fixedRule && (
+			MAY_BE_FIXED.test(`position:${position}`) ||
+			(rule.cssRules?.length > 0 && MAY_BE_FIXED.test(rule.cssText))
+		)) {
+			this.#fixedRule = true;
+		}
 		if (!position || !wrappersActive(wrappers)) return;
 		const important = rule.style.getPropertyPriority("position") === "important";
 		for (const selector of splitSelectorList(rule.selectorText)) {
@@ -80,6 +100,7 @@ class FixedPosition extends LayoutHandler {
 		for (const rule of this.#positions) {
 			if (rule.position === "fixed") selectors.push(rule.selector);
 		}
+		this.#possible = this.#fixedRule || content.querySelector(INLINE_CANDIDATES) !== null;
 		const candidates = content.querySelectorAll(`:is(${selectors.join(",")})`);
 		this.#nested = [];
 		const fixed = new Set();
@@ -153,6 +174,13 @@ class FixedPosition extends LayoutHandler {
 			return this.#walk.nodes;
 		}
 		const nodes = [];
+		if (!this.#fixedRule && rootNode.element) {
+			this.#possible = rootNode.element.querySelector(INLINE_CANDIDATES) !== null;
+		}
+		if (!this.#possible) {
+			this.#walk = { rootNode, children, nodes };
+			return nodes;
+		}
 		const collect = (node) => {
 			for (const child of node.children) {
 				if (child.element && !child.element.isConnected) continue;

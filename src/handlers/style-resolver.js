@@ -209,6 +209,24 @@ function matchesSingleCompound(el, comp) {
 	return !!pos && matchesAllParts(pos, comp.nthParts);
 }
 
+/**
+ * The elements under `root` that can match a compiled selector: the selector
+ * with its structural pseudos stripped, a superset of what
+ * `matchesCompoundChain` accepts (its greedy walk finds a subset of the
+ * assignments the native matcher considers).
+ *
+ * @param {Element|DocumentFragment} root
+ * @param {string} relaxed
+ * @returns {NodeListOf<Element>|null} Null when the native matcher rejects the selector.
+ */
+function queryCandidates(root, relaxed) {
+	try {
+		return root.querySelectorAll(relaxed);
+	} catch {
+		return null;
+	}
+}
+
 // Serialize a CSSStyleDeclaration as `prop: value !important;` text.
 // `!important` is needed so the per-element override beats unlayered
 // author rules in the document cascade.
@@ -230,7 +248,7 @@ function buildRefSelector(compounds, ref, start = 0) {
 	const last = compounds.length - 1;
 	for (let i = start; i <= last; i++) {
 		const c = compounds[i];
-		const compound = i === last ? `${c.strippedCompound}[data-ref="${ref}"]` : c.strippedCompound;
+		const compound = i === last && ref !== null ? `${c.strippedCompound}[data-ref="${ref}"]` : c.strippedCompound;
 		out += compound;
 		if (i < last) out += c.combinator === " " ? " " : ` ${c.combinator} `;
 	}
@@ -297,6 +315,7 @@ class StyleResolver extends LayoutHandler {
 			if (!compiled) continue;
 			this.#descriptors.push({
 				compounds: compiled.compounds,
+				relaxed: buildRefSelector(compiled.compounds, null),
 				hasSibling: compiled.hasSibling,
 				replayStart: compiled.replayStart,
 				declarations: declarationsAsImportant(rule.style),
@@ -313,16 +332,19 @@ class StyleResolver extends LayoutHandler {
 		}
 		if (siblingDescriptors.length === 0) return;
 
-		for (const el of contentRoot.querySelectorAll("*")) {
+		const all = contentRoot.querySelectorAll("*");
+		for (const el of all) {
 			this.#sourceElements.add(el);
 			this.#sourceSiblingMatches.delete(el);
-			let matched = null;
-			for (const d of siblingDescriptors) {
-				if (!matchesCompoundChain(el, this.#descriptors[d].compounds)) continue;
-				if (!matched) matched = new Set();
-				matched.add(d);
+		}
+		for (const d of siblingDescriptors) {
+			const desc = this.#descriptors[d];
+			for (const el of queryCandidates(contentRoot, desc.relaxed) ?? all) {
+				if (!matchesCompoundChain(el, desc.compounds)) continue;
+				const matched = this.#sourceSiblingMatches.get(el);
+				if (matched) matched.add(d);
+				else this.#sourceSiblingMatches.set(el, new Set([d]));
 			}
-			if (matched) this.#sourceSiblingMatches.set(el, matched);
 		}
 	}
 
@@ -389,20 +411,28 @@ class StyleResolver extends LayoutHandler {
 		// Elements that match the same set of descriptors share one ref (and thus
 		// one selector clause). The map persists while segments are activated so
 		// an identical source match keeps the same stamp throughout the flow.
-		for (const el of contentRoot.querySelectorAll("*")) {
-			let key = "";
-			const matched = [];
-			for (let d = 0; d < this.#descriptors.length; d++) {
-				const desc = this.#descriptors[d];
+		const all = contentRoot.querySelectorAll("*");
+		// Source elements take their sibling matches from prepareContent;
+		// every other (element, descriptor) pair is tested on native candidates.
+		const matchedBy = new Map();
+		for (let d = 0; d < this.#descriptors.length; d++) {
+			const desc = this.#descriptors[d];
+			for (const el of queryCandidates(contentRoot, desc.relaxed) ?? all) {
 				const isMatch =
 					desc.hasSibling && this.#sourceElements.has(el)
-						? (this.#sourceSiblingMatches.get(el)?.has(d) ?? false)
+						? false
 						: matchesCompoundChain(el, desc.compounds);
-				if (isMatch) {
-					matched.push(d);
-					key += `${d},`;
-				}
+				if (!isMatch) continue;
+				const matched = matchedBy.get(el);
+				if (matched) matched.push(d);
+				else matchedBy.set(el, [d]);
 			}
+		}
+		for (const el of all) {
+			let matched = matchedBy.get(el) ?? [];
+			const sourceMatches = this.#sourceElements.has(el) ? this.#sourceSiblingMatches.get(el) : null;
+			if (sourceMatches) matched = [...matched, ...sourceMatches].sort((a, b) => a - b);
+			const key = matched.map((d) => `${d},`).join("");
 			if (matched.length === 0) {
 				if (el.hasAttribute("data-ref")) this.#writeRef(el, null);
 				continue;

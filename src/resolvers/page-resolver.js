@@ -185,6 +185,13 @@ export class PageConstraints {
  * @returns {PageResolver} Page constraint resolver
  */
 export class PageResolver {
+	/** @type {Map<string, object>} Page box by matched rule indices. */
+	#boxes = new Map();
+	/** @type {PageRule[]|null} The rule list `#boxes` was resolved from. */
+	#boxRules = null;
+	/** @type {object|null} The fallback size `#boxes` was resolved with. */
+	#boxSize = null;
+
 	/**
 	 * @param {(PageRule | object)[]} rules - `@page` rules in document order.
 	 *   Plain objects are passed to the `PageRule` constructor.
@@ -242,6 +249,44 @@ export class PageResolver {
 	resolve(pageIndex, rootNode, breakToken, isBlank = false) {
 		const namedPage = rootNode ? resolveNamedPageForBreakToken(rootNode, breakToken) : null;
 		const matchingRules = this.matchRules(pageIndex, namedPage, isBlank);
+		// The page box depends only on which rules matched; pages share it.
+		if (this.#boxRules !== this.pageRules || this.#boxSize !== this.size) {
+			this.#boxRules = this.pageRules;
+			this.#boxSize = this.size;
+			this.#boxes.clear();
+		}
+		const key = matchingRules.map((rule) => this.pageRules.indexOf(rule)).join(",");
+		let box = this.#boxes.get(key);
+		if (!box) {
+			box = this.#resolveBox(matchingRules);
+			this.#boxes.set(key, box);
+		}
+		const verso = this.isVerso(pageIndex);
+		return new PageConstraints({
+			pageIndex,
+			namedPage,
+			pageBoxSize: { ...box.pageBoxSize },
+			margins: { ...box.margins },
+			padding: { ...box.padding },
+			borderWidths: { ...box.borderWidths },
+			contentArea: { ...box.contentArea },
+			isFirst: pageIndex === 0,
+			isVerso: verso,
+			isRecto: !verso,
+			isBlank,
+			matchedRules: matchingRules,
+			counterReset: box.counterReset,
+			counterIncrement: box.counterIncrement,
+		});
+	}
+
+	/**
+	 * Cascade the matched rules into a page box.
+	 *
+	 * @param {PageRule[]} matchingRules
+	 * @returns {object}
+	 */
+	#resolveBox(matchingRules) {
 		const resolved = this.cascadeRules(matchingRules);
 		const pageSize = this.resolveSize(resolved.size);
 		const orientedSize = this.applyOrientation(pageSize, resolved.pageOrientation);
@@ -271,23 +316,15 @@ export class PageResolver {
 			),
 		};
 
-		const verso = this.isVerso(pageIndex);
-		return new PageConstraints({
-			pageIndex,
-			namedPage,
+		return {
 			pageBoxSize: orientedSize,
 			margins,
 			padding,
 			borderWidths,
 			contentArea,
-			isFirst: pageIndex === 0,
-			isVerso: verso,
-			isRecto: !verso,
-			isBlank,
-			matchedRules: matchingRules,
 			counterReset: resolved.counterReset,
 			counterIncrement: resolved.counterIncrement,
-		});
+		};
 	}
 
 	/**

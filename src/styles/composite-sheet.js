@@ -32,23 +32,25 @@ function sheetText(sheet) {
  *   handlers.getAdoptedSheets() (StyleResolver, EmulatePrintPixelRatio)
  * @param {CSSStyleSheet|null} injectedSheet — handler-rule sheet appended
  *   by registry.processRules(); included verbatim, not neutralized
- * @param {{ isPageBased?: boolean }} [options] — `isPageBased` mirrors the flag
- *   the flow measured with. The UA body margin is only restated for page-based
- *   flows, matching the measurement sheet; emitting it for column/region flows
- *   would inset every fragmentainer by a margin layout never accounted for.
+ * @param {{ isPageBased?: boolean, withUaLayer?: boolean }} [options] — `isPageBased`
+ *   mirrors the flag the flow measured with. The UA body margin is only
+ *   restated for page-based flows, matching the measurement sheet; emitting it
+ *   for column/region flows would inset every fragmentainer by a margin layout
+ *   never accounted for. `withUaLayer: false` leaves the UA layer to a sheet
+ *   of its own (see `buildUaLayerText`).
  * @returns {string}
  */
 export function buildCompositeText(
 	contentStyles,
 	handlerSheets,
 	injectedSheet,
-	{ isPageBased = true } = {},
+	{ isPageBased = true, withUaLayer = true } = {},
 ) {
 	const authorSheets = (contentStyles?.sheets ?? []).filter(
 		(s) => s !== UA_DEFAULTS && s !== injectedSheet,
 	);
 
-	const parts = isPageBased ? [`@layer fragmentainers-ua {\n${UA_DEFAULTS_HOST_TEXT}\n}`] : [];
+	const parts = isPageBased && withUaLayer ? [uaLayerText()] : [];
 
 	const injectedText = sheetText(injectedSheet);
 	if (injectedText) parts.push(injectedText);
@@ -64,6 +66,21 @@ export function buildCompositeText(
 	parts.push(OVERRIDES_TEXT);
 
 	return `@scope (fragment-container) {\n${parts.join("\n")}\n}`;
+}
+
+function uaLayerText() {
+	return `@layer fragmentainers-ua {\n${UA_DEFAULTS_HOST_TEXT}\n}`;
+}
+
+/**
+ * Keep the UA defaults in a static sheet. Changing a document sheet that
+ * declares a cascade layer forces Chromium to lay out the measurement
+ * shadow tree again. The composite rule can change between segments.
+ *
+ * @returns {string}
+ */
+export function buildUaLayerText() {
+	return `@scope (fragment-container) {\n${uaLayerText()}\n}`;
 }
 
 /**

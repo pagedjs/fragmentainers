@@ -1,6 +1,32 @@
 import { findChildBreakToken } from "./tokens.js";
 import { rendersNothing } from "./fragment.js";
 import { ensureFlowContext } from "./flow-context.js";
+import { walkSheets } from "../styles/walk-rules.js";
+
+const COUNTER_PROPERTIES = ["counter-reset", "counter-set", "counter-increment"];
+const COUNTER_DECLARATION = /counter-(reset|set|increment)\s*:/i;
+
+/**
+ * Whether any element-level rule in the sheets declares a counter operation.
+ * Page rules are left out: an @page counter operation is applied by the page
+ * resolver, not by an element.
+ *
+ * @param {CSSStyleSheet[]} sheets
+ * @returns {boolean}
+ */
+export function declaresCounters(sheets) {
+	let found = false;
+	walkSheets(sheets, (rule) => {
+		if (found || rule instanceof CSSPageRule || !rule.style) return;
+		if (COUNTER_PROPERTIES.some((name) => rule.style.getPropertyValue(name) !== "")) {
+			found = true;
+		} else if (rule.cssRules?.length > 0 && COUNTER_DECLARATION.test(rule.cssText)) {
+			// The rule walk stops at style rules: nested rules are read from the text.
+			found = true;
+		}
+	});
+	return found;
+}
 
 /** @import { Fragment } from "./fragment.js" */
 /** @import { BreakToken } from "./tokens.js" */
@@ -299,13 +325,15 @@ function walkFragment(fragment, inputBreakToken, counterState, parentScope, dept
 		(inputBreakToken.consumedBlockSize > 0 || inputBreakToken.textOffset > 0 || inputBreakToken.isAtBlockEnd);
 	const scope = scopeFor(node, parentScope, depth, contentRoot);
 
-	if (!isContinuation) {
-		if (node.element) counterState.prepareForElement(node.element);
-
+	const reset = isContinuation ? "none" : node.counterReset;
+	const set = isContinuation ? "none" : node.counterSet;
+	const increment = isContinuation ? "none" : node.counterIncrement;
+	if (!isContinuation && node.element) counterState.prepareForElement(node.element);
+	if (reset !== "none" || set !== "none" || increment !== "none") {
 		const operations = {
-			reset: parseCounterDirective(node.counterReset),
-			set: parseCounterDirective(node.counterSet),
-			increment: parseCounterDirective(node.counterIncrement, 1),
+			reset: parseCounterDirective(reset),
+			set: parseCounterDirective(set),
+			increment: parseCounterDirective(increment, 1),
 		};
 		if (applyPageCounter) {
 			applyPageCounter(Object.fromEntries(Object.entries(operations).map(([kind, entries]) =>
