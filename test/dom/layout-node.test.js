@@ -428,6 +428,33 @@ test.describe("DOMLayoutNode", () => {
 			expect(result.child2IsAnonymousBlockNode).toBe(true);
 		});
 
+		test("keeps a non-breaking space between blocks, drops collapsible white space", async ({ page }) => {
+			const result = await page.evaluate(async () => {
+				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { AnonymousBlockNode } = await import("/src/layout/anonymous-block-node.js");
+				const container = document.createElement("div");
+				document.body.appendChild(container);
+				const kinds = (html) => {
+					const parent = document.createElement("div");
+					parent.innerHTML = html;
+					container.appendChild(parent);
+					return new DOMLayoutNode(parent).children.map((child) =>
+						child instanceof AnonymousBlockNode ? "anon" : "block",
+					);
+				};
+				const out = {
+					nbsp: kinds("<p>a</p>\u00A0<p>b</p>"),
+					emSpace: kinds("<p>a</p>\u2003<p>b</p>"),
+					collapsible: kinds("<p>a</p> \t\n<p>b</p>"),
+				};
+				container.remove();
+				return out;
+			});
+			expect(result.nbsp).toEqual(["block", "anon", "block"]);
+			expect(result.emSpace).toEqual(["block", "anon", "block"]);
+			expect(result.collapsible).toEqual(["block", "block"]);
+		});
+
 		// LAY-6a: a flow-root child is block-level, so adjacent text must be
 		// wrapped in an AnonymousBlockNode instead of silently dropped.
 		test("wraps inline text adjacent to a flow-root sibling (does not drop text)", async ({ page }) => {

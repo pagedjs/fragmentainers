@@ -4,7 +4,7 @@ import {
 	measureCellIntrinsicBlockSize,
 } from "../measurement/block-size.js";
 import { computedStyleMap, HAS_TYPED_OM } from "../styles/computed-style-map.js";
-import { typedLengthToPx } from "../styles/css-values.js";
+import { hasNonCollapsibleText, typedLengthToPx } from "../styles/css-values.js";
 import { buildCumulativeHeights, isReplacedElement } from "./layout-helpers.js";
 import { AnonymousBlockNode } from "./anonymous-block-node.js";
 import { LayoutNode } from "./layout-node-base.js";
@@ -704,7 +704,7 @@ export class DOMLayoutNode extends LayoutNode {
 		for (let i = 0; i < nodes.length && !hasBlockContent; i++) {
 			const child = nodes[i];
 			if (child.nodeType === Node.TEXT_NODE) {
-				if (child.textContent.trim().length > 0) hasInlineContent = true;
+				if (hasNonCollapsibleText(child.textContent)) hasInlineContent = true;
 			} else if (child.nodeType === Node.ELEMENT_NODE) {
 				if (child.tagName.toLowerCase() === "br") {
 					hasInlineContent = true;
@@ -770,7 +770,7 @@ const SKIPPED = "skip";
  */
 function classifyNode(node, display) {
 	if (node.nodeType === Node.TEXT_NODE) {
-		return node.textContent.trim().length > 0 ? INLINE_LEVEL : SKIPPED;
+		return hasNonCollapsibleText(node.textContent) ? INLINE_LEVEL : SKIPPED;
 	}
 	if (node.nodeType !== Node.ELEMENT_NODE) return SKIPPED;
 	const tag = node.tagName.toLowerCase();

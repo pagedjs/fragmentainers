@@ -340,6 +340,30 @@ test.describe("Fragmenter.flow() (browser)", () => {
 		expect(result.lengthMatchesCount).toBe(true);
 	});
 
+	test("a non-breaking space between blocks takes a line and pushes content to the next page", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+			await import("/src/components/fragment-container.js");
+
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync("p, div { font: 16px/24px serif; margin: 0; padding: 0; }");
+			const template = document.createElement("template");
+			template.innerHTML = "<div><p>1</p>\u00A0<p>2</p>\u00A0<p>3</p></div>";
+			// Five 24px lines against a 100px page: four fit.
+			const layout = new Fragmenter(template.content, { width: 300, height: 100, styles: [sheet] });
+			const pages = Array.from(layout);
+			const r = {
+				text: pages.map((el) => el.textContent),
+				blockSizes: layout.fragments.map((fragment) => fragment.blockSize),
+			};
+			layout.destroy();
+			return r;
+		});
+
+		expect(result.text).toEqual(["1\u00A02\u00A0", "3"]);
+		expect(result.blockSizes).toEqual([96, 24]);
+	});
+
 	test("flow() with start/stop creates a subset of elements", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");

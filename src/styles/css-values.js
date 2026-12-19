@@ -225,3 +225,22 @@ export function contentRendersAsText(raw) {
 
 	return parts > 0;
 }
+
+/**
+ * Whether text holds anything other than collapsible white space. CSS Text 3
+ * §4.1.1 collapses spaces, tabs and segment breaks only: a non-breaking or
+ * fixed-width space (U+00A0, U+2003, …) generates a line box of its own,
+ * which `String.prototype.trim` would discard.
+ *
+ * @param {string} text
+ * @returns {boolean}
+ */
+export function hasNonCollapsibleText(text) {
+	for (let i = 0; i < text.length; i++) {
+		const code = text.charCodeAt(i);
+		if (code !== 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d && code !== 0x0c) {
+			return true;
+		}
+	}
+	return false;
+}

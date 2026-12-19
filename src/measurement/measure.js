@@ -7,6 +7,7 @@ import { uaDisplay } from "../styles/ua-defaults.js";
 import { FlowContext } from "../fragmentation/flow-context.js";
 import { SourceOrder } from "../fragmentation/source-order.js";
 import "../components/content-measure.js";
+import { hasNonCollapsibleText } from "../styles/css-values.js";
 
 export {
 	measureElementBlockSize,
@@ -362,7 +363,7 @@ export class Measurer {
 			const element = this.#flowElements[i];
 			const style = getComputedStyle(element);
 			if (
-				element.children.length > 0 || element.textContent.trim() ||
+				element.children.length > 0 || hasNonCollapsibleText(element.textContent) ||
 				element.getBoundingClientRect().height > 0 ||
 				parseFloat(style.marginTop) || parseFloat(style.marginBottom)
 			) return false;

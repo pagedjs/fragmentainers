@@ -1,6 +1,6 @@
 import { measureLines, getLineHeight, measurementRange } from "./line-box.js";
 import { computedStyleMap } from "../styles/computed-style-map.js";
-import { typedLengthToPx } from "../styles/css-values.js";
+import { hasNonCollapsibleText, typedLengthToPx } from "../styles/css-values.js";
 
 /**
  * Measure the rendered block size (height) of a DOM element.
@@ -72,7 +72,7 @@ export function measureCellIntrinsicBlockSize(element) {
 			spanTop = Math.min(spanTop, rect.top - parsePx(childCs.marginTop));
 			spanBottom = Math.max(spanBottom, rect.bottom + parsePx(childCs.marginBottom));
 			if (BLOCK_DISPLAYS_FOR_INTRINSIC.has(childCs.display)) hasBlockChild = true;
-		} else if (child.nodeType === Node.TEXT_NODE && child.textContent.trim()) {
+		} else if (child.nodeType === Node.TEXT_NODE && hasNonCollapsibleText(child.textContent)) {
 			// Text outside any block child still contributes to the content span.
 			const range = measurementRange();
 			range.selectNodeContents(child);

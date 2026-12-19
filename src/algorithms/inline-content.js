@@ -5,6 +5,7 @@ import { INLINE_TEXT, INLINE_CONTROL, INLINE_ATOMIC } from "../measurement/colle
 import { DEFAULT_OVERFLOW_THRESHOLD } from "../fragmentation/fragmentation-context.js";
 import { FRAGMENTATION_NONE } from "../fragmentation/constraint-space.js";
 import { computeLineExtents } from "../measurement/line-box.js";
+import { hasNonCollapsibleText } from "../styles/css-values.js";
 
 /** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
@@ -429,7 +430,7 @@ export class InlineContentAlgorithm {
 						Math.max(item.startOffset, this.#textOffset),
 						item.endOffset,
 					);
-					if (text.trim().length > 0) {
+					if (hasNonCollapsibleText(text)) {
 						actuallyRemains = true;
 						break;
 					}
