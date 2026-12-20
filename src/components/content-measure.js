@@ -15,6 +15,8 @@ const MEASURE_HOST_STYLES = `
   }
 `;
 
+let hostSheet = null;
+
 /**
  * Off-screen measurement container with Shadow DOM.
  *
@@ -47,9 +49,11 @@ export class ContentMeasureElement extends HTMLElement {
 	 */
 	#ensureSetup() {
 		if (this.#slot) return;
-		const style = document.createElement("style");
-		style.textContent = MEASURE_HOST_STYLES;
-		this.#shadow.appendChild(style);
+		if (!hostSheet) {
+			hostSheet = new CSSStyleSheet();
+			hostSheet.replaceSync(MEASURE_HOST_STYLES);
+		}
+		this.#shadow.adoptedStyleSheets = [hostSheet];
 		this.#slot = document.createElement("slot");
 		this.#shadow.appendChild(this.#slot);
 		this.#syncLangDir();
@@ -141,7 +145,7 @@ export class ContentMeasureElement extends HTMLElement {
 	setupEmpty(styles = []) {
 		this.#ensureSetup();
 		this.#slot.innerHTML = "";
-		this.#shadow.adoptedStyleSheets = [...styles];
+		this.#shadow.adoptedStyleSheets = [hostSheet, ...styles];
 		this.#syncLangDir();
 		return this.#slot;
 	}
@@ -163,7 +167,7 @@ export class ContentMeasureElement extends HTMLElement {
 	 */
 	getContentStyles() {
 		return {
-			sheets: [...this.#shadow.adoptedStyleSheets],
+			sheets: this.#shadow.adoptedStyleSheets.filter((sheet) => sheet !== hostSheet),
 		};
 	}
 }
