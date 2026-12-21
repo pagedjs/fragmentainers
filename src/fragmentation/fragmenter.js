@@ -492,6 +492,18 @@ export class Fragmenter extends Iterator {
 	}
 
 	/**
+	 * Index of the segment that the next call to `next()` will fragment.
+	 * Advances before measurement of the new segment, so callers can append
+	 * the preceding pages in one batch.
+	 *
+	 * @returns {number} Zero for an unsegmented source.
+	 */
+	get segment() {
+		if (!(this.#measurer instanceof Measurer)) return 0;
+		return this.#measurer.segmentFor(this.#breakToken);
+	}
+
+	/**
 	 * Lay out the next fragmentainer and return an iterator result.
 	 *
 	 * Returns `{ value: <fragment-container>, done: false }` for each
@@ -854,12 +866,13 @@ export class Fragmenter extends Iterator {
 		this.#setTotalPages();
 	}
 
-	#restartLayout(fromIndex, { rebuild = false } = {}) {
+	#restartLayout(fromIndex, { rebuild = false, retree = false } = {}) {
 		this.#invalidateComposition();
 		this.#completed = false;
 		// Source styles may have been edited since the last layout, inline
 		// counter declarations included.
 		this.#flowContext.styleEpoch++;
+		this.#flowContext.layoutEpoch++;
 		this.#inlineCounters = true;
 		this.#counterStyles = null;
 		if (rebuild) {
@@ -876,8 +889,13 @@ export class Fragmenter extends Iterator {
 			this.#tree = null;
 			this.#initialFlowSnapshots = null;
 			this.#layout(true);
-		} else {
-			this.#layout();
+		} else if (retree || !this.#tree || !this.#measureElement) {
+			// Setting up or reattaching the measurer builds the style cache.
+			this.#layout(retree);
+		} else if (this.#measurer instanceof Measurer) {
+			// The cache an attached measurer holds was built from the sheets
+			// before any edit this restart is meant to pick up.
+			this.#measurer.refreshStyleCache();
 		}
 
 		const requested = Math.min(
@@ -1375,8 +1393,8 @@ export class Fragmenter extends Iterator {
 		// space may be reused for another run. CSS2 §8.3.1: block-start padding
 		// or border keeps it from collapsing with the first child's margin, so
 		// it is plain space above the body instead.
-		const bodyMargin = this.#tree.marginBlockStart;
-		if (!this.#breakToken && bodyMargin) {
+		const bodyMargin = this.#breakToken ? 0 : this.#tree.marginBlockStart;
+		if (bodyMargin) {
 			constraintSpace = Object.assign(new ConstraintSpace(), constraintSpace);
 			if (this.#tree.paddingBlockStart || this.#tree.borderBlockStart) {
 				constraintSpace.availableBlockSize -= bodyMargin;
@@ -1437,12 +1455,20 @@ export class Fragmenter extends Iterator {
 	 * Called lazily on first next() call. Can also be called explicitly
 	 * to force re-initialization (e.g. after structural DOM changes).
 	 *
+	 * Forcing it once layout has begun rebuilds the layout tree over the
+	 * current source, without preparing it again for handlers, and discards
+	 * every fragment laid out so far, since their break tokens name nodes of
+	 * the old tree. Layout and iteration start again from the first
+	 * fragmentainer; contexts from earlier calls stop composing.
+	 *
 	 * @param {boolean} [forceUpdate=false] - Force re-initialization
+	 * @returns {void}
 	 */
 	layout(forceUpdate = false) {
-		if (forceUpdate) {
-			this.#invalidateComposition();
-			this.#completed = false;
+		if (forceUpdate && this.#tree) {
+			this.#restartLayout(this.#startIndex, { retree: true });
+			this.#issued = 0;
+			return;
 		}
 		this.#layout(forceUpdate);
 	}
@@ -1511,6 +1537,7 @@ export class Fragmenter extends Iterator {
 			this.#measureElement = { applyConstraintSpace: () => {} };
 			this.#contentStyles = this.#measurer.getContentStyles();
 			if (forceUpdate) {
+				this.#measurer.indexSource();
 				this.#tree = this.#rootNode(contentRoot);
 			}
 			const initialChildren = this.#measurer.initialChildren;
@@ -1521,8 +1548,15 @@ export class Fragmenter extends Iterator {
 		}
 
 		if (this.#measureElement) {
-			// Rebuild layout tree from existing measurer (content already injected)
-			this.#tree = this.#rootNode(this.#measureElement.contentRoot);
+			// Rebuild the layout tree over the attached measurer, whose current
+			// arrangement it starts from. #measureElement is only a stub.
+			this.#measurer.indexSource();
+			this.#measurer.refreshStyleCache();
+			this.#tree = this.#rootNode(this.#measurer.contentRoot);
+			const initialChildren = this.#measurer.initialChildren;
+			if (initialChildren) {
+				this.#tree.setChildren(initialChildren);
+			}
 		} else if (typeof DocumentFragment !== "undefined" && content instanceof DocumentFragment) {
 			// Delegate to the Measurer class, which handles segmented
 			// measurement when top-level children have forced breaks.

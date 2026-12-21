@@ -115,12 +115,14 @@ export class ContentMeasureElement extends HTMLElement {
 	 * No-ops when the inline size hasn't changed.
 	 *
 	 * @param {ConstraintSpace} constraintSpace
+	 * @returns {boolean} whether the inline size changed
 	 */
 	applyConstraintSpace(constraintSpace) {
 		const inlineSize = constraintSpace.availableInlineSize;
-		if (this.#currentInlineSize === inlineSize) return;
+		if (this.#currentInlineSize === inlineSize) return false;
 		this.#currentInlineSize = inlineSize;
 		this.style.inlineSize = constraintSpace.cssInlineSize || `${inlineSize}px`;
+		return true;
 	}
 
 	/**

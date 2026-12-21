@@ -1,16 +1,19 @@
 import {
-	measureElementBlockSize,
-	measureElementInlineSize,
 	measureCellContentBlockSize,
 	measureCellIntrinsicBlockSize,
 } from "../measurement/block-size.js";
 import { resolveLineHeight } from "../measurement/line-box.js";
 import { computedStyleMap, HAS_TYPED_OM } from "../styles/computed-style-map.js";
 import { hasNonCollapsibleText, typedLengthToPx } from "../styles/css-values.js";
-import { buildCumulativeHeights, isReplacedElement } from "./layout-helpers.js";
+import {
+	buildCumulativeHeights,
+	isReplacedElement,
+	MIN_CHILDREN_FOR_ESTIMATE,
+} from "./layout-helpers.js";
 import { AnonymousBlockNode } from "./anonymous-block-node.js";
 import { flowAxes, HORIZONTAL_AXES } from "./flow-axes.js";
 import { LayoutNode } from "./layout-node-base.js";
+import { boxValue } from "../measurement/box-tree.js";
 import { collectThroughMarginEnd } from "./margin-collapsing.js";
 
 // Box decoration break (node.boxDecorationBreak)
@@ -58,11 +61,10 @@ function cssPx(value) {
 	return typedLengthToPx(value) ?? 0;
 }
 
-function paddingPx(element, map, property) {
-	// Typed OM preserves percentages. The resolved style uses the containing block's inline size.
-	const px = typedLengthToPx(map.get(property));
-	if (px !== null) return px;
-	const resolved = getComputedStyle(element).getPropertyValue(property);
+// The resolved value of a percentage padding is its used px value, which
+// depends on the containing block's inline size.
+function resolvedPaddingPx(style, property) {
+	const resolved = style.getPropertyValue(property);
 	return resolved.endsWith("px") ? parseFloat(resolved) : 0;
 }
 
@@ -94,7 +96,7 @@ export class DOMLayoutNode extends LayoutNode {
 	#parent;
 	#styleMap = null;
 	#disconnectedStyleMap = null;
-	/** @type {Map<string, CSSStyleValue|null>|null} */
+	/** @type {Record<string, object|null>|null} */
 	#styleValues = null;
 	#styleValuesEpoch = -1;
 	/** @type {LayoutNode[]|null} */
@@ -103,23 +105,8 @@ export class DOMLayoutNode extends LayoutNode {
 	#flowChildNodes = null;
 	#flowChildNodesEpoch = -1;
 	#isInlineFormattingContext = null;
-	#intrinsicBlockSizeCache = null;
-	#cumulativeHeights = null;
-	#display = null;
-	#textAlign = null;
-	#textAlignLast = null;
-	#whiteSpace = null;
-	#boxDecorationBreak = null;
-	#boxSizing = null;
-	#writingMode = null;
-	#hasOrthogonalFlow = null;
-	#writingModeDiffers = null;
-	#marginBlockStart = null;
-	#marginBlockEnd = null;
-	#paddingBlockStart = null;
-	#paddingBlockEnd = null;
-	#borderBlockStart = null;
-	#borderBlockEnd = null;
+	/** @type {{ epoch: number, rect: DOMRect|null, intrinsicBlockSize: number|null, cumulativeHeights: Float64Array|null, padding: number[]|null, lineHeight: number|null }|null} */
+	#box = null;
 	/** @type {number|undefined} */
 	#borderSpacingBlock = undefined;
 	#breakBeforeOverride = null;
@@ -153,56 +140,67 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	#getStyleMap() {
-		if (this.#styleMap) return this.#styleMap;
-		// Snapshot only while connected: computed styles are unresolved
-		// off-document. A disconnected read returns a live (default-valued) map
-		// without caching, so a later connected read still takes the real
-		// snapshot and the cached scalars (#display, margins, …) stay null →
-		// their getters report documented defaults rather than stale values.
+		const context = this.hasContext ? this.context : null;
+		const epoch = context?.styleEpoch ?? 0;
+		if (this.#styleValuesEpoch === epoch) return this.#styleMap;
 		if (!this.element.isConnected) {
-			// Cache the fallback so repeated disconnected reads don't re-allocate a
-			// computed-style map; it is dropped on the first connected read below.
-			if (!this.#disconnectedStyleMap) {
-				this.#disconnectedStyleMap = computedStyleMap(this.element);
-			}
+			// Detached lookahead nodes have no computed style until their segment is attached.
+			if (this.#styleMap) return this.#styleMap;
+			this.#disconnectedStyleMap ??= computedStyleMap(this.element);
 			return this.#disconnectedStyleMap;
 		}
+
 		this.#disconnectedStyleMap = null;
-		this.#styleMap = computedStyleMap(this.element);
+		this.#styleMap ??= computedStyleMap(this.element);
+		this.#styleValuesEpoch = epoch;
+		this.#styleValues = context?.styleCache?.values(this.element, epoch) ?? Object.create(null);
+		this.#styleValues.snapshot ??= this.#readSnapshot();
+		return this.#styleMap;
+	}
+
+	get #boxStyle() {
+		this.#getStyleMap();
+		return this.#styleValues?.snapshot;
+	}
+
+	#readSnapshot() {
+		const snapshot = {};
 		const map = this.#styleMap;
-		this.#display = cssKeyword(map.get("display"), "block");
-		this.#textAlign = cssKeyword(map.get("text-align"), "start");
-		this.#textAlignLast = cssKeyword(map.get("text-align-last"), "auto");
-		this.#whiteSpace = cssKeyword(map.get("white-space"), "normal");
-		this.#boxDecorationBreak = cssKeyword(map.get("box-decoration-break"), BOX_DECORATION_SLICE);
-		this.#boxSizing = cssKeyword(map.get("box-sizing"), "content-box");
+		snapshot.display = cssKeyword(map.get("display"), "block");
+		snapshot.textAlign = cssKeyword(map.get("text-align"), "start");
+		snapshot.textAlignLast = cssKeyword(map.get("text-align-last"), "auto");
+		snapshot.whiteSpace = cssKeyword(map.get("white-space"), "normal");
+		snapshot.boxDecorationBreak = cssKeyword(map.get("box-decoration-break"), BOX_DECORATION_SLICE);
+		snapshot.boxSizing = cssKeyword(map.get("box-sizing"), "content-box");
 		const inherited = this.#parent?.writingMode ?? null;
 		const ruleTargets = this.hasContext ? this.context.writingModeElements : null;
-		this.#writingMode =
+		snapshot.writingMode =
 			inherited !== null &&
 			ruleTargets !== null &&
 			!ruleTargets.has(this.element) &&
 			!this.element.hasAttribute("style")
 				? inherited
 				: cssKeyword(map.get("writing-mode"), "horizontal-tb");
-		const parentWritingMode = inherited ?? this.#writingMode;
-		if (TABLE_TRACK_DISPLAYS.has(this.#display)) this.#writingMode = parentWritingMode;
-		this.#writingModeDiffers = this.#writingMode !== parentWritingMode;
-		this.#hasOrthogonalFlow =
-			blockFlowDirection(this.#writingMode) !== blockFlowDirection(parentWritingMode);
+		const parentWritingMode = inherited ?? snapshot.writingMode;
+		if (TABLE_TRACK_DISPLAYS.has(snapshot.display)) snapshot.writingMode = parentWritingMode;
+		snapshot.writingModeDiffers = snapshot.writingMode !== parentWritingMode;
+		snapshot.hasOrthogonalFlow =
+			blockFlowDirection(snapshot.writingMode) !== blockFlowDirection(parentWritingMode);
 		// Orthogonal box: its margins in the flow lie on the flow's block axis,
 		// so a logical read would return its own block axis.
 		const axes = this.#axes;
-		const [marginStart, marginEnd] = this.#hasOrthogonalFlow
+		const [marginStart, marginEnd] = snapshot.hasOrthogonalFlow
 			? [`margin-${axes.blockStartSide}`, `margin-${axes.blockEndSide}`]
 			: ["margin-block-start", "margin-block-end"];
-		this.#marginBlockStart = cssPx(map.get(marginStart));
-		this.#marginBlockEnd = cssPx(map.get(marginEnd));
-		this.#paddingBlockStart = paddingPx(this.element, map, "padding-block-start");
-		this.#paddingBlockEnd = paddingPx(this.element, map, "padding-block-end");
-		this.#borderBlockStart = cssBorderWidth(map, "block-start");
-		this.#borderBlockEnd = cssBorderWidth(map, "block-end");
-		return this.#styleMap;
+		snapshot.marginBlockStart = cssPx(map.get(marginStart));
+		snapshot.marginBlockEnd = cssPx(map.get(marginEnd));
+		snapshot.paddingBlock = [
+			typedLengthToPx(map.get("padding-block-start")),
+			typedLengthToPx(map.get("padding-block-end")),
+		];
+		snapshot.borderBlockStart = cssBorderWidth(map, "block-start");
+		snapshot.borderBlockEnd = cssBorderWidth(map, "block-end");
+		return snapshot;
 	}
 
 	/**
@@ -219,20 +217,12 @@ export class DOMLayoutNode extends LayoutNode {
 		const map = this.#getStyleMap();
 		if (!this.hasContext) return map.get(property);
 		if (!this.element.isConnected) {
-			const cached = this.#styleValues?.get(property);
+			const cached = this.#styleValues?.[property];
 			return cached === undefined ? map.get(property) : cached;
 		}
-		const epoch = this.context.styleEpoch;
-		if (this.#styleValuesEpoch !== epoch) {
-			this.#styleValues = new Map();
-			this.#styleValuesEpoch = epoch;
-		}
-		let value = this.#styleValues.get(property);
-		if (value === undefined) {
-			value = map.get(property) ?? null;
-			this.#styleValues.set(property, value);
-		}
-		return value;
+		const values = this.#styleValues;
+		if (values[property] === undefined) values[property] = map.get(property) ?? null;
+		return values[property];
 	}
 
 	get #axes() {
@@ -245,8 +235,7 @@ export class DOMLayoutNode extends LayoutNode {
 	 * @returns {string}
 	 */
 	get writingMode() {
-		if (this.#writingMode === null) this.#getStyleMap();
-		return this.#writingMode ?? "horizontal-tb";
+		return this.#boxStyle?.writingMode ?? "horizontal-tb";
 	}
 
 	/**
@@ -258,8 +247,7 @@ export class DOMLayoutNode extends LayoutNode {
 	 * @returns {boolean}
 	 */
 	get hasOrthogonalFlow() {
-		if (this.#hasOrthogonalFlow === null) this.#getStyleMap();
-		return this.#hasOrthogonalFlow ?? false;
+		return this.#boxStyle?.hasOrthogonalFlow ?? false;
 	}
 
 	getCustomProperty(name) {
@@ -286,8 +274,7 @@ export class DOMLayoutNode extends LayoutNode {
 	get establishesBlockFormattingContext() {
 		// CSS Writing Modes 4 §3.2: a block container whose writing mode differs
 		// from its parent's establishes an independent formatting context.
-		if (this.#writingModeDiffers === null) this.#getStyleMap();
-		if (this.#writingModeDiffers) return true;
+		if (this.#boxStyle?.writingModeDiffers) return true;
 		const d = this.display;
 		if (
 			d === "flex" ||
@@ -357,8 +344,7 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	get display() {
-		if (this.#display === null) this.#getStyleMap();
-		return this.#display ?? "block";
+		return this.#boxStyle?.display ?? "block";
 	}
 
 	get isTable() {
@@ -477,13 +463,11 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	get marginBlockStart() {
-		if (this.#marginBlockStart === null) this.#getStyleMap();
-		return this.#marginBlockStart ?? 0;
+		return this.#boxStyle?.marginBlockStart ?? 0;
 	}
 
 	get marginBlockEnd() {
-		if (this.#marginBlockEnd === null) this.#getStyleMap();
-		return this.#marginBlockEnd ?? 0;
+		return this.#boxStyle?.marginBlockEnd ?? 0;
 	}
 
 	/**
@@ -497,23 +481,45 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	get paddingBlockStart() {
-		if (this.#paddingBlockStart === null) this.#getStyleMap();
-		return this.#paddingBlockStart ?? 0;
+		return this.#paddingBlockSide(0);
 	}
 
 	get paddingBlockEnd() {
-		if (this.#paddingBlockEnd === null) this.#getStyleMap();
-		return this.#paddingBlockEnd ?? 0;
+		return this.#paddingBlockSide(1);
+	}
+
+	#paddingBlockSide(index) {
+		const style = this.#boxStyle;
+		if (!style) return 0;
+		return style.paddingBlock[index] ?? this.#resolvedPadding()[index];
+	}
+
+	// A disconnected element keeps the padding resolved while it was connected.
+	#resolvedPadding() {
+		if (!this.element.isConnected && this.#box?.padding) return this.#box.padding;
+		return boxValue(
+			this,
+			this.#currentBox(),
+			"padding",
+			() => this.#readResolvedPadding(),
+			(padding) => padding,
+		);
+	}
+
+	#readResolvedPadding() {
+		const style = getComputedStyle(this.element);
+		return [
+			resolvedPaddingPx(style, "padding-block-start"),
+			resolvedPaddingPx(style, "padding-block-end"),
+		];
 	}
 
 	get borderBlockStart() {
-		if (this.#borderBlockStart === null) this.#getStyleMap();
-		return this.#borderBlockStart ?? 0;
+		return this.#boxStyle?.borderBlockStart ?? 0;
 	}
 
 	get borderBlockEnd() {
-		if (this.#borderBlockEnd === null) this.#getStyleMap();
-		return this.#borderBlockEnd ?? 0;
+		return this.#boxStyle?.borderBlockEnd ?? 0;
 	}
 
 	// Fragmentation CSS
@@ -551,13 +557,11 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	get boxDecorationBreak() {
-		if (this.#boxDecorationBreak === null) this.#getStyleMap();
-		return this.#boxDecorationBreak ?? BOX_DECORATION_SLICE;
+		return this.#boxStyle?.boxDecorationBreak ?? BOX_DECORATION_SLICE;
 	}
 
 	get boxSizing() {
-		if (this.#boxSizing === null) this.#getStyleMap();
-		return this.#boxSizing ?? "content-box";
+		return this.#boxStyle?.boxSizing ?? "content-box";
 	}
 
 	get orphans() {
@@ -583,27 +587,35 @@ export class DOMLayoutNode extends LayoutNode {
 	// Compositor-accessed styles (snapshot values so they survive detachment)
 
 	get textAlign() {
-		if (this.#textAlign === null) this.#getStyleMap();
-		return this.#textAlign ?? "start";
+		return this.#boxStyle?.textAlign ?? "start";
 	}
 
 	get textAlignLast() {
-		if (this.#textAlignLast === null) this.#getStyleMap();
-		return this.#textAlignLast ?? "auto";
+		return this.#boxStyle?.textAlignLast ?? "auto";
 	}
 
 	get whiteSpace() {
-		if (this.#whiteSpace === null) this.#getStyleMap();
-		return this.#whiteSpace ?? "normal";
+		return this.#boxStyle?.whiteSpace ?? "normal";
 	}
 
 	/**
 	 * Computed line height in px, as `getLineHeight` resolves it, read from
-	 * this node's style map.
+	 * this node's style map. `line-height: normal` resolves from the element's
+	 * line boxes, so the value is kept in the box record.
 	 *
 	 * @returns {number}
 	 */
 	get lineHeight() {
+		return boxValue(
+			this,
+			this.#currentBox(),
+			"lineHeight",
+			() => this.#readLineHeight(),
+			(value) => [value],
+		);
+	}
+
+	#readLineHeight() {
 		return resolveLineHeight(this.element, (property) => this.#style(property), this.#axes);
 	}
 
@@ -696,7 +708,7 @@ export class DOMLayoutNode extends LayoutNode {
 
 	setChildren(children) {
 		this.#children = children;
-		this.#cumulativeHeights = null;
+		if (this.#box) this.#box.cumulativeHeights = null;
 	}
 
 	/**
@@ -708,12 +720,42 @@ export class DOMLayoutNode extends LayoutNode {
 		this.#children = null;
 		this.#flowChildNodes = null;
 		this.#isInlineFormattingContext = null;
-		this.#intrinsicBlockSizeCache = null;
-		this.#cumulativeHeights = null;
+		if (this.#box) {
+			this.#box.intrinsicBlockSize = null;
+			this.#box.cumulativeHeights = null;
+		}
+	}
+
+	// A node with no flow context gets a fresh record on every call, so each
+	// of its box reads is live.
+	#currentBox() {
+		const epoch = this.hasContext ? this.context.layoutEpoch : -1;
+		if (epoch < 0 || this.#box?.epoch !== epoch) {
+			this.#box = {
+				epoch,
+				rect: null,
+				intrinsicBlockSize: null,
+				cumulativeHeights: null,
+				padding: null,
+				lineHeight: null,
+			};
+		}
+		return this.#box;
+	}
+
+	get #rect() {
+		const axes = this.#axes;
+		return boxValue(
+			this,
+			this.#currentBox(),
+			"rect",
+			() => this.element.getBoundingClientRect(),
+			(rect) => [axes.blockSize(rect), axes.inlineSize(rect)],
+		);
 	}
 
 	get blockSize() {
-		return measureElementBlockSize(this.element, this.#axes);
+		return this.#axes.blockSize(this.#rect);
 	}
 
 	/**
@@ -722,7 +764,7 @@ export class DOMLayoutNode extends LayoutNode {
 	 * size rather than an even split of the container.
 	 */
 	get inlineSize() {
-		return measureElementInlineSize(this.element, this.#axes);
+		return this.#axes.inlineSize(this.#rect);
 	}
 
 	/**
@@ -733,13 +775,21 @@ export class DOMLayoutNode extends LayoutNode {
 	 */
 	get intrinsicBlockSize() {
 		if (!this.isTableCell) return this.blockSize;
-		if (this.#intrinsicBlockSizeCache !== null) return this.#intrinsicBlockSizeCache;
+		return boxValue(
+			this,
+			this.#currentBox(),
+			"intrinsicBlockSize",
+			() => this.#readCellIntrinsicBlockSize(),
+			(value) => [value],
+		);
+	}
+
+	#readCellIntrinsicBlockSize() {
 		const axes = this.#axes;
 		// Rotated cell: its own padding, border and block size run across the
 		// flow, so it is measured on the flow's physical sides.
 		if (flowAxes(this.writingMode).isVertical !== axes.isVertical) {
-			this.#intrinsicBlockSizeCache = measureCellIntrinsicBlockSize(this.element, axes);
-			return this.#intrinsicBlockSizeCache;
+			return measureCellIntrinsicBlockSize(this.element, axes);
 		}
 		const contentBlockSize = measureCellContentBlockSize(this.element, () => this.lineHeight, {
 			inlineOnly: this.isInlineFormattingContext,
@@ -752,16 +802,15 @@ export class DOMLayoutNode extends LayoutNode {
 		const sizeProperty = axes.isVertical ? "width" : "height";
 		const specified = typedLengthToPx(this.#style(sizeProperty)) ?? 0;
 		const min = typedLengthToPx(this.#style(`min-${sizeProperty}`)) ?? 0;
-		this.#intrinsicBlockSizeCache = Math.max(contentBlockSize + insets, specified, min);
-		return this.#intrinsicBlockSizeCache;
+		return Math.max(contentBlockSize + insets, specified, min);
 	}
 
 	/** @type {Float64Array|null} Prefix sum of child block sizes (lazy, >= 20 children) */
 	get cumulativeHeights() {
-		if (this.#cumulativeHeights === null && this.children.length >= 20) {
-			this.#cumulativeHeights = buildCumulativeHeights(this);
-		}
-		return this.#cumulativeHeights;
+		if (this.children.length < MIN_CHILDREN_FOR_ESTIMATE) return null;
+		const box = this.#currentBox();
+		box.cumulativeHeights ??= buildCumulativeHeights(this);
+		return box.cumulativeHeights;
 	}
 
 	/**
@@ -774,7 +823,7 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	computedBlockSize(_availableInlineSize) {
-		if (this.#hasRenderedBlockSize) return measureElementBlockSize(this.element, this.#axes);
+		if (this.#hasRenderedBlockSize) return this.blockSize;
 
 		// A resolvable px length is used directly; percent/auto return null so
 		// layout computes the size from content.
@@ -792,7 +841,7 @@ export class DOMLayoutNode extends LayoutNode {
 	borderBoxBlockSize() {
 		const cssBlockSize = this.computedBlockSize();
 		if (cssBlockSize == null) return null;
-		// Rendered sizes: measureElementBlockSize already yields border-box.
+		// Rendered sizes: blockSize already yields border-box.
 		if (this.#hasRenderedBlockSize) return cssBlockSize;
 		return this.#toBorderBox(cssBlockSize);
 	}
@@ -808,7 +857,7 @@ export class DOMLayoutNode extends LayoutNode {
 	blockSizeLimits() {
 		if (this.#hasRenderedBlockSize) {
 			return {
-				specified: measureElementBlockSize(this.element, this.#axes),
+				specified: this.blockSize,
 				min: 0,
 				max: Infinity,
 			};

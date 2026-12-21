@@ -375,3 +375,55 @@ test.describe("FragmentFlow", () => {
 		expect(result.mainText).toEqual(["MAIN", ""]);
 	});
 });
+
+test.describe("flow.segment", () => {
+	test("names the segment each next() fragments, as the measurement hooks see it", async ({
+		page,
+	}) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+			const { LayoutHandler } = await import("/src/handlers/handler.js");
+			const measured = [];
+			Fragmenter.handlers.push(
+				class extends LayoutHandler {
+					beforeMeasurement({ segment }) {
+						measured.push(segment);
+					}
+				},
+			);
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync(`
+				@page { size: 300px 260px; margin: 0; }
+				@page wide { size: 400px 260px; }
+				div { height: 100px; margin: 0; }
+				h2 { height: 50px; margin: 0; break-before: page; }
+				.wide { page: wide; }
+			`);
+			const frag = document.createDocumentFragment();
+			frag.append(
+				document.createElement("div"),
+				document.createElement("div"),
+				document.createElement("div"),
+			);
+			frag.append(document.createElement("h2"), document.createElement("div"));
+			const wide = document.createElement("div");
+			wide.className = "wide";
+			frag.append(wide);
+
+			const flow = new Fragmenter(frag, { styles: [sheet] });
+			const segments = [];
+			const hooks = [];
+			for (;;) {
+				const segment = flow.segment;
+				if (flow.next().done) break;
+				segments.push(segment);
+				hooks.push(measured.at(-1));
+			}
+			flow.destroy();
+			return { segments, hooks };
+		});
+
+		expect(result.segments).toEqual([0, 0, 1, 2]);
+		expect(result.hooks).toEqual(result.segments);
+	});
+});

@@ -291,6 +291,10 @@ export class LayoutNode {
 			inkBlockSizes: [],
 		};
 	}
+	/** @returns {number[]} Block-start of each line in the viewport as it is now */
+	lineBlockStarts() {
+		return this.measureLines().blockStarts;
+	}
 	/** @returns {number|null} */
 	get contentBoxExtent() {
 		return null;

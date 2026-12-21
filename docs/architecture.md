@@ -49,6 +49,32 @@ can't be known there: one that uses `var()`, or one from a rule inside
 Layout reads its break properties from computed style once its segment is
 connected.
 
+A layout node reads its box snapshot (display, margins, padding, borders,
+writing mode and the other values layout branches on) once per style epoch.
+A reflow starts a new epoch, so it sees style edits made since the last
+layout.
+
+[StyleCache](../src/styles/style-cache.js) cuts the computed-style reads.
+A selected non-inherited property that no measurement sheet declares takes
+its initial value without a read. Siblings under one parent with the same
+tag, class and `data-ref` can share one record of read values, snapshot
+included, for the epoch. Selectors that can tell such siblings apart, such
+as `:has()` or a sibling combinator the engine does not rewrite, turn
+sharing off; an element carrying an attribute some selector matches on does
+not share. An element with an inline style or a presentational attribute,
+or one that hosts a shadow tree or is slotted into one, reads its own
+values. A source that contains a `<style>` or `<link>` gets no cache. Every
+restart of layout rebuilds the cache from the sheets as they stand.
+
+The box tree consists of measurements cached on the layout nodes. Layout
+reads each box on demand. A new arrangement, a change in inline size,
+a resource load or a reflow invalidates the measurements.
+
+`flow.segment` gives the segment index for the next call to `next()`, or 0
+for an unsegmented source. To batch DOM writes, append the accumulated pages
+when the index changes and once more when iteration ends. The browser can
+then lay out the inserted pages and the next segment together.
+
 ### Writing modes
 
 Layout uses inline and block sizes, so vertical text runs through the same

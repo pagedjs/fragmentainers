@@ -19,6 +19,12 @@ import { HORIZONTAL_AXES, flowAxes } from "../layout/flow-axes.js";
  * @returns {FlowContext} Flow context
  */
 export class FlowContext {
+	/**
+	 * Test seam: when set, a box served from a node's record is also read
+	 * live. A difference indicates a missed cache invalidation.
+	 */
+	static verifyBoxes = false;
+
 	#layoutPassBudget = 0;
 	#principalWritingMode = { writingMode: "horizontal-tb", direction: "ltr" };
 
@@ -35,6 +41,12 @@ export class FlowContext {
 	 * counter to invalidate cached styles on layout nodes.
 	 */
 	styleEpoch = 0;
+	/** @type {import("../styles/style-cache.js").StyleCache|null} */
+	styleCache = null;
+	/**
+	 * Cached geometry is valid only for the current layout epoch.
+	 */
+	layoutEpoch = 0;
 	/**
 	 * The flow's stylesheets after rule processing, injected sheet included.
 	 * Each rule processing assigns a new array, so compare identities to
@@ -95,6 +107,11 @@ export class FlowContext {
 	 */
 	get principalWritingMode() {
 		return this.#principalWritingMode;
+	}
+
+	/** @returns {boolean} The class's `verifyBoxes` */
+	get verifyBoxes() {
+		return FlowContext.verifyBoxes;
 	}
 
 	/**

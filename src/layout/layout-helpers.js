@@ -10,9 +10,8 @@
  *   compute cumulative heights and estimate fragmentainer break points
  *   in O(log N) per query. The estimates are approximate: they account
  *   for collapsed sibling margins but not forced breaks, named page
- *   changes, or break-inside/before/after rules. The block container
- *   algorithm uses them as a fast-path hint, never as a substitute for
- *   the full per-child loop.
+ *   changes, or break-inside/before/after rules. Block layout accumulates
+ *   the same advances as it visits each child.
  */
 
 import { collapseMargins } from "./margin-collapsing.js";
@@ -20,6 +19,8 @@ import { collapseMargins } from "./margin-collapsing.js";
 /** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
 /** @import { LayoutNode } from "./layout-node-base.js" */
 /** @import { DOMLayoutNode } from "./layout-node.js" */
+
+export const MIN_CHILDREN_FOR_ESTIMATE = 20;
 
 const REPLACED_ELEMENTS = new Set(["img", "video", "canvas", "iframe", "embed", "object", "svg"]);
 
@@ -67,6 +68,22 @@ export function getMonolithicBlockSize(node, constraintSpace) {
 }
 
 /**
+ * Estimated block advance through one child, including the gap before it.
+ *
+ * @param {LayoutNode[]} children - Siblings in layout order
+ * @param {number} index - Child to measure
+ * @param {number} tableSpacing - Block-axis border spacing in px
+ * @returns {number} Block advance in px
+ */
+export function childBlockAdvance(children, index, tableSpacing) {
+	const child = children[index];
+	const start = child.marginBlockStart || 0;
+	const margin = index > 0 ? collapseMargins(children[index - 1].marginBlockEnd || 0, start) : start;
+	const spacing = index > 0 && tableSpacing > 0 ? tableSpacing : 0;
+	return margin + spacing + (child.blockSize || 0);
+}
+
+/**
  * Build a prefix sum of block sizes for a node's children.
  *
  * Includes the first child's start margin, collapsed margins between
@@ -82,13 +99,7 @@ export function buildCumulativeHeights(node) {
 	const tableSpacing = node.borderSpacingBlock;
 
 	for (let i = 0; i < n; i++) {
-		const child = children[i];
-		const margin =
-			i > 0
-				? collapseMargins(children[i - 1].marginBlockEnd || 0, child.marginBlockStart || 0)
-				: child.marginBlockStart || 0;
-		const spacing = tableSpacing > 0 && i > 0 ? tableSpacing : 0;
-		cumulative[i + 1] = cumulative[i] + margin + spacing + (child.blockSize || 0);
+		cumulative[i + 1] = cumulative[i] + childBlockAdvance(children, i, tableSpacing);
 	}
 
 	return cumulative;
