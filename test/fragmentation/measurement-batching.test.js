@@ -68,8 +68,8 @@ test.describe("measurement write batching", () => {
 		// segment, and one for installing the composite sheet at composition.
 		// The width is known at setup, so none is spent on it.
 		expect(layouts).toBeLessThanOrEqual(segments + 1);
-		// Materialization reads once before and once after its inserts, and
-		// the arrangement's reflow recalcs once more, per segment.
+		// At most: materialization reads once before and once after its
+		// inserts, and the arrangement's reflow recalcs once more, per segment.
 		expect(recalcs).toBeLessThanOrEqual(4 * segments + 2);
 	});
 

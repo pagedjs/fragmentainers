@@ -80,6 +80,57 @@ function resolveDisplayValues(elements, rules) {
 	});
 }
 
+// HTML elements whose UA display is a box whatever their attributes.
+const UA_BOX_TAGS = new Set([
+	"a", "abbr", "address", "article", "aside", "b", "bdi", "bdo", "blockquote", "br",
+	"button", "canvas", "center", "cite", "code", "data", "dd", "details", "dfn", "div",
+	"dl", "dt", "em", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2",
+	"h3", "h4", "h5", "h6", "header", "hgroup", "hr", "i", "iframe", "img", "kbd", "label",
+	"li", "main", "mark", "menu", "nav", "object", "ol", "p", "picture", "pre",
+	"q", "ruby", "s", "samp", "search", "section", "select", "small", "span", "strong",
+	"sub", "sup", "table", "textarea", "time", "u", "ul", "var", "video", "wbr",
+]);
+const HTML_NS = "http://www.w3.org/1999/xhtml";
+
+/**
+ * Whether a connected top-level element generates a box, read from the
+ * cascade so building a segment's children forces no style update after the
+ * handlers' `beforeMeasurement` writes. The match runs against the live
+ * element, so a class, attribute or inline style a handler wrote counts.
+ *
+ * Null where only computed style can tell: a `var()` or unevaluated group
+ * wins, `inherit` takes the slot's value, a UA display this table does not
+ * know, an open shadow root's `:host` rules, or a value blockification or
+ * `display: contents` on an unusual element could turn into a skipped one
+ * (CSS Display 3 §2.7, §2.8). A closed shadow root's `:host` display is out
+ * of reach and goes unread.
+ *
+ * @param {Element} el
+ * @param {import("../styles/rule-cascade.js").CollectedRules} rules - The
+ *   measurement sheets' `display` declarations
+ * @returns {boolean|null}
+ */
+function cascadedGeneratesBox(el, rules) {
+	if (el.shadowRoot) return null;
+	const declarations = elementDeclarations(el, rules)("display");
+	if (el.hasAttribute("hidden")) {
+		// HTML §15.3.1: `until-found` and `embed` keep their box.
+		if (el.localName === "embed" || el.getAttribute("hidden").toLowerCase() === "until-found") {
+			return null;
+		}
+		declarations.unshift({ value: "none", layer: PRESENTATIONAL_HINT, rank: -1 });
+	}
+	const html = el.namespaceURI === HTML_NS;
+	const ua = uaDisplay(el) ?? (html && UA_BOX_TAGS.has(el.localName) ? "block" : null);
+	// Only box generation is read: "block" stands for any UA box.
+	const display = cascadedValue(declarations, { initial: "inline", parent: null, ua });
+	if (display === null) return null;
+	const keyword = display.trim().toLowerCase();
+	if (keyword === "none") return false;
+	if (keyword === "contents" || SKIP_DISPLAYS.has(keyword)) return null;
+	return true;
+}
+
 /**
  * Find segment boundaries among top-level children.
  * A segment boundary starts at index i (i > 0) when:
@@ -396,16 +447,28 @@ export class Measurer {
 		const keep = breakToken ? unfinishedElements(breakToken) : new Set();
 		const slot = this.#measureElement.contentRoot;
 		const activating = [];
+		const kept = [];
 		for (const node of this.#nodes) {
 			const seg = this.#segmentOf.get(node);
 			if (seg === PERSISTENT || seg === segIndex || (seg < segIndex && keep.has(node))) {
-				slot.appendChild(node);
+				kept.push(node);
 				if (node.nodeType === Node.ELEMENT_NODE && !this.#activatedElements.has(node)) {
 					activating.push(node);
 				}
 			} else {
 				node.remove();
 			}
+		}
+		// The kept nodes end the slot in canonical order, after any node the
+		// slot holds that measurement does not own. A node already followed by
+		// its canonical successor stays attached: re-inserting it would restyle
+		// its subtree, and counter-bearing content dirties the document's
+		// counters.
+		let next = null;
+		for (let i = kept.length - 1; i >= 0; i--) {
+			const node = kept[i];
+			if (node.parentNode !== slot || node.nextSibling !== next) slot.insertBefore(node, next);
+			next = node;
 		}
 		this.#currentSegment = segIndex;
 
@@ -490,8 +553,8 @@ export class Measurer {
 		for (const el of slot.children) {
 			const tag = el.tagName.toLowerCase();
 			if (SKIP_TAGS.has(tag)) continue;
-			const display = getComputedStyle(el).display;
-			if (display === "none" || SKIP_DISPLAYS.has(display)) continue;
+			const box = cascadedGeneratesBox(el, this.#displayRules) ?? !SKIP_DISPLAYS.has(getComputedStyle(el).display);
+			if (!box) continue;
 			let node = this.#nodeMap.get(el);
 			if (!node) {
 				node = this.#createNode(el);

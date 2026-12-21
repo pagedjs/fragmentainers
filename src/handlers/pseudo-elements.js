@@ -1,7 +1,8 @@
 import { LayoutHandler } from "./handler.js";
 import { hasNativePseudo } from "../markers.js";
 import { splitSelectorList } from "../styles/selector-utils.js";
-import { rewriteSiblingSelectors } from "../styles/sibling-selectors.js";
+import { parseSiblingSelectors, rewriteSiblingSelectors } from "../styles/sibling-selectors.js";
+import { walkSheets } from "../styles/walk-rules.js";
 import { StyleResolver } from "./style-resolver.js";
 import { contentRendersAsText, parseContentValue } from "../styles/css-values.js";
 // Materialized pseudos are upgraded elements, so the class has to be
@@ -16,6 +17,10 @@ const PSEUDO_END_RE = /::(before|after)\s*$/;
 const NESTING_RE = /(["'])(?:\\.|(?!\1)[^\\])*\1|\\.|&/g;
 // Parses candidate selectors: querySelector throws on one it cannot match.
 const HOST_PROBE = document.createDocumentFragment();
+// Selector state an inserted child changes for its parent.
+const CHILD_STATE_RE = /:(?:empty|blank|has)\b/i;
+// Grouping preambles whose condition an inserted child could change.
+const STRUCTURAL_WRAPPER_RE = /^@container\b|:(?:empty|blank|has|nth-|first-|last-|only-)|[+~]/i;
 
 /**
  * Check whether an element is a materialized pseudo element.
@@ -87,6 +92,14 @@ export class PseudoElements extends LayoutHandler {
 	#relocating = { before: false, after: false };
 	/** @type {{ before: string|null, after: string|null }|null} */
 	#hostSelectors = null;
+	/**
+	 * Whether no measurement rule's match depends on an element's children
+	 * or siblings, so inserting a `<frag-pseudo>` changes no host's computed
+	 * pseudo. Null until read off `context.styles`.
+	 *
+	 * @type {boolean|null}
+	 */
+	#insertionInert = null;
 	/** @type {Element[]} */
 	#synthetics = [];
 	/** @type {Array<{ el: Element, attribute: string }>} */
@@ -100,6 +113,7 @@ export class PseudoElements extends LayoutHandler {
 		this.#hosts = { before: new Set(), after: new Set() };
 		this.#relocating = { before: false, after: false };
 		this.#hostSelectors = null;
+		this.#insertionInert = null;
 		this.#siblingTokens = !!this.context?.handlers?.get(StyleResolver);
 	}
 
@@ -269,50 +283,108 @@ export class PseudoElements extends LayoutHandler {
 		this.#hostSelectors ??= this.#resolveHostSelectors();
 		if (!this.#hostSelectors.before && !this.#hostSelectors.after) return;
 
-		// Reads, then writes, then the one read those writes make necessary.
-		// Interleaving them per element costs a style recalc per element; in
-		// passes the whole root costs two.
-		const pending = [];
+		const candidates = [];
 		for (const which of PSEUDOS) {
 			const selector = this.#hostSelectors[which];
 			if (!selector) continue;
 			for (const el of contentRoot.querySelectorAll(selector)) {
 				if (el.tagName === PSEUDO_TAG) continue;
-				const entry = pendingPseudo(el, which);
-				if (entry) pending.push(entry);
+				if (isMaterialized(el, which) || hasNativePseudo(el, which)) continue;
+				candidates.push({ el, which });
 			}
 		}
-		if (pending.length === 0) return;
+		if (candidates.length === 0) return;
 
-		for (const entry of pending) {
-			const synthetic = document.createElement("frag-pseudo");
-			synthetic.setAttribute("role", "none");
-			synthetic.dataset.pseudo = entry.which;
-			if (entry.which === "before") {
-				entry.el.insertBefore(synthetic, entry.el.firstChild);
-			} else {
-				entry.el.appendChild(synthetic);
+		// Each read after a write forces a style update, and one that follows
+		// counter-bearing content walks the whole document. Inserting every
+		// candidate's synthetic first lets one update serve the host reads and
+		// the relocation reads; that needs hosts whose selectors cannot see
+		// the insertion, and a known host set (`*` would insert everywhere).
+		this.#insertionInert ??= this.#readInsertionInert();
+		const early =
+			this.#insertionInert &&
+			this.#hostSelectors.before !== "*" &&
+			!contentRoot.querySelector("style, link");
+
+		if (early) {
+			for (const entry of candidates) insertSynthetic(entry);
+			for (const entry of candidates) readPseudo(entry);
+			for (const entry of candidates) {
+				if (entry.text !== null) this.#readRelocation(entry);
 			}
-			entry.synthetic = synthetic;
-			this.#synthetics.push(synthetic);
+		} else {
+			for (const entry of candidates) readPseudo(entry);
+			for (const entry of candidates) {
+				if (entry.text !== null) insertSynthetic(entry);
+			}
+			for (const entry of candidates) {
+				if (entry.text !== null) this.#readRelocation(entry);
+			}
 		}
 
-		// The relocation rule cascades against the same declarations as the
-		// source rule, so its computed result is the winning mode: `none`
-		// means a string/attr rule won and the text belongs in the DOM.
-		// An empty string still relocates — `var(--x, "")` fills in on a
-		// later layout pass once the custom property resolves.
-		for (const entry of pending) {
-			if (!this.#relocating[entry.which]) continue;
-			const relocated = getComputedStyle(entry.synthetic, "::" + entry.which).content;
-			entry.relocates = relocated !== "" && relocated !== "none" && relocated !== "normal";
-		}
-
-		for (const entry of pending) {
+		for (const entry of candidates) {
+			if (entry.text === null) {
+				entry.synthetic?.remove();
+				continue;
+			}
+			this.#synthetics.push(entry.synthetic);
 			const attribute = `data-frag-resolved-${entry.which}`;
 			if (!entry.el.hasAttribute(attribute)) this.#resolved.push({ el: entry.el, attribute });
 			materializePseudo(entry);
 		}
+	}
+
+	/**
+	 * Read whether the relocation rule wins on the inserted synthetic. It
+	 * cascades against the same declarations as the source rule, so its
+	 * computed result is the winning mode: `none` means a string/attr rule
+	 * won and the text belongs in the DOM. An empty string still relocates —
+	 * `var(--x, "")` fills in on a later layout pass once the custom property
+	 * resolves.
+	 *
+	 * @param {{ which: string, synthetic: Element, relocates?: boolean }} entry
+	 */
+	#readRelocation(entry) {
+		if (!this.#relocating[entry.which]) return;
+		const relocated = getComputedStyle(entry.synthetic, "::" + entry.which).content;
+		entry.relocates = relocated !== "" && relocated !== "none" && relocated !== "normal";
+	}
+
+	/**
+	 * Whether no rule the measurement applies matches by state a child
+	 * insertion changes: `:empty`, `:has()`, or siblings, unless StyleResolver
+	 * rewrote the branch to match by a stamped token; nor sits in an
+	 * `@container`, whose size an inserted synthetic can change.
+	 *
+	 * @returns {boolean}
+	 */
+	#readInsertionInert() {
+		const styles = this.context?.styles;
+		if (!styles) return false;
+		let inert = true;
+		const check = (rule, wrappers) => {
+			if (!inert || !(rule instanceof CSSStyleRule)) return;
+			if (wrappers.some((w) => STRUCTURAL_WRAPPER_RE.test(w))) {
+				inert = false;
+				return;
+			}
+			for (const branch of parseSiblingSelectors(rule.selectorText)) {
+				if (branch.rewritten) continue;
+				if (branch.token || CHILD_STATE_RE.test(branch.selector)) {
+					inert = false;
+					return;
+				}
+			}
+			for (const child of rule.cssRules) {
+				if (child instanceof CSSStyleRule) check(child, wrappers);
+				else if (child.cssRules) {
+					const preamble = child.cssText.slice(0, child.cssText.indexOf("{")).trim();
+					for (const nested of child.cssRules) check(nested, [...wrappers, preamble]);
+				}
+			}
+		};
+		walkSheets(styles, check);
+		return inert;
 	}
 
 	/**
@@ -348,26 +420,44 @@ export class PseudoElements extends LayoutHandler {
 }
 
 /**
- * What materializing `which` on `el` needs, read from computed style, or null
- * when the pseudo resolves to nothing, is already materialized, or is left
- * native. Reads only.
+ * Whether `el` already holds the synthetic for `which`, from an earlier
+ * arrangement.
  *
  * @param {Element} el
  * @param {"before"|"after"} which
- * @returns {{ el: Element, which: string, text: string, display: string }|null}
+ * @returns {boolean}
  */
-function pendingPseudo(el, which) {
-	// Already materialized (an earlier arrangement) or native: decided
-	// without the style read.
+function isMaterialized(el, which) {
 	const candidate = which === "before" ? el.firstElementChild : el.lastElementChild;
-	if (candidate?.tagName === PSEUDO_TAG && candidate.dataset.pseudo === which) return null;
-	if (hasNativePseudo(el, which)) return null;
+	return candidate?.tagName === PSEUDO_TAG && candidate.dataset.pseudo === which;
+}
 
-	const pseudoStyle = getComputedStyle(el, "::" + which);
+/** Write only: insert the entry's empty synthetic where its pseudo renders. */
+function insertSynthetic(entry) {
+	const synthetic = document.createElement("frag-pseudo");
+	synthetic.setAttribute("role", "none");
+	synthetic.dataset.pseudo = entry.which;
+	if (entry.which === "before") {
+		entry.el.insertBefore(synthetic, entry.el.firstChild);
+	} else {
+		entry.el.appendChild(synthetic);
+	}
+	entry.synthetic = synthetic;
+}
+
+/**
+ * Read only: what materializing the entry's pseudo needs, from computed
+ * style. `text` stays null when the pseudo resolves to nothing.
+ *
+ * @param {{ el: Element, which: string, text?: string|null, display?: string }} entry
+ */
+function readPseudo(entry) {
+	const pseudoStyle = getComputedStyle(entry.el, "::" + entry.which);
 	const content = pseudoStyle.content;
-	if (!content || content === "none" || content === "normal") return null;
-
-	return { el, which, text: parseContentValue(content).text, display: pseudoStyle.display };
+	entry.text = null;
+	if (!content || content === "none" || content === "normal") return;
+	entry.text = parseContentValue(content).text;
+	entry.display = pseudoStyle.display;
 }
 
 /** Writes only: fill the inserted synthetic and mark its element resolved. */
