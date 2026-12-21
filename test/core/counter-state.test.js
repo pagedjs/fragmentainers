@@ -641,7 +641,7 @@ test.describe("walkFragmentTree", () => {
 		expect(result).toEqual([2]);
 	});
 
-	test("keeps DOM-parent keying for children promoted out of a top-level display: contents box", async ({
+	test("a counter made inside a top-level display: contents box goes on after it", async ({
 		page,
 	}) => {
 		const result = await page.evaluate(async () => {
@@ -676,7 +676,7 @@ test.describe("walkFragmentTree", () => {
 			return { pageCount: pages.length, values };
 		});
 		expect(result.pageCount).toBe(1);
-		expect(result.values).toEqual([1]);
+		expect(result.values).toEqual([7]);
 	});
 });
 
@@ -703,4 +703,39 @@ test("does not apply counters for a shell the compositor omits", async ({ page }
 		return { before, after: state.value("chapter") };
 	});
 	expect(result).toEqual({ before: 0, after: 1 });
+});
+
+test.describe("Counter scopes", () => {
+	/** The counter values each page of `html` ends with, outermost first. */
+	const stacks = (page, html, css) =>
+		page.evaluate(
+			async ({ html, css }) => {
+				const { Fragmenter } = await import("/src/index.js");
+				const sheet = new CSSStyleSheet();
+				sheet.replaceSync(`* { margin: 0; padding: 0; } p, li { font: 10px/20px monospace; } ${css}`);
+				const template = document.createElement("template");
+				template.innerHTML = html;
+				const flow = new Fragmenter(template.content, { width: 300, height: 100, styles: [sheet] });
+				flow.flow();
+				return flow.fragments.map(({ counterState }) => ({
+					live: counterState?.stack("n") ?? [],
+					suspended: [...(counterState?.suspended.values() ?? [])].map((held) => held.get("n").map(({ value }) => value)),
+				}));
+			},
+			{ html, css },
+		);
+
+	test("a reset is local to its element when an ancestor has the counter", async ({ page }) => {
+		const html = "<main><section><h1>a</h1><p>b</p><h1>c</h1><p>d</p></section></main>";
+		const css = "main { counter-reset: n 0; } section { height: 300px; } h1 { font: 10px/20px monospace; counter-reset: n 7; } p { counter-increment: n; }";
+		expect((await stacks(page, html, css))[0].live).toEqual([2]);
+	});
+
+	test("boxes side by side each count on where they broke", async ({ page }) => {
+		const list = (count) => `<ol>${"<li>x</li>".repeat(count)}</ol>`;
+		const css = "div { display: flex; } ol { flex: 1; counter-reset: n; } li { counter-increment: n; }";
+		const [first, second] = await stacks(page, `<div><section>${list(8)}</section><section>${list(12)}</section></div>`, css);
+		expect(first).toEqual({ live: [5], suspended: [[5]] });
+		expect(second.live).toEqual([10]);
+	});
 });

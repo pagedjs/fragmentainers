@@ -44,9 +44,18 @@ function breakTokensEqual(left, right) {
 
 function counterSnapshotsEqual(left, right) {
 	if (left === null || right === null) return left === right;
-	if (left.frames.size !== right.frames.size) return false;
-	for (const [name, frames] of left.frames) {
-		const other = right.frames.get(name);
+	if (left.suspended.size !== right.suspended.size) return false;
+	for (const [box, stacks] of left.suspended) {
+		const other = right.suspended.get(box);
+		if (!other || !counterStacksEqual(stacks, other)) return false;
+	}
+	return counterStacksEqual(left.frames, right.frames);
+}
+
+function counterStacksEqual(left, right) {
+	if (left.size !== right.size) return false;
+	for (const [name, frames] of left) {
+		const other = right.get(name);
 		if (!other || other.length !== frames.length) return false;
 		for (let i = 0; i < frames.length; i++) {
 			if (frames[i].value !== other[i].value || frames[i].scope !== other[i].scope) return false;

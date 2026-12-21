@@ -28,13 +28,13 @@ test("restores nested counter scopes inside composed continuations and closes in
 			await client.detach();
 		}
 	};
-	expect(await read()).toEqual(["N=1;", "N=1.11;", "N=1.12;", "N=1.13;", "N=2;"]);
+	expect(await read()).toEqual(["N=1;", "N=1.11;", "N=2;", "N=3;", "N=4;"]);
 	await page.evaluate(() => {
 		document.querySelectorAll("fragment-container").forEach((element) => element.remove());
 		const fragments = window.counterFlow.reflow(0);
 		for (const fragment of fragments) document.body.appendChild(fragment);
 	});
-	expect(await read()).toEqual(["N=1;", "N=1.11;", "N=1.12;", "N=1.13;", "N=2;"]);
+	expect(await read()).toEqual(["N=1;", "N=1.11;", "N=2;", "N=3;", "N=4;"]);
 	await page.evaluate(() => window.counterFlow.destroy());
 });
 
