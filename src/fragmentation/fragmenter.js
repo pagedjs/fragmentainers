@@ -866,7 +866,7 @@ export class Fragmenter extends Iterator {
 		this.#setTotalPages();
 	}
 
-	#restartLayout(fromIndex, { rebuild = false } = {}) {
+	#restartLayout(fromIndex, { rebuild = false, retree = false } = {}) {
 		this.#invalidateComposition();
 		this.#completed = false;
 		// Source styles may have been edited since the last layout, inline
@@ -889,9 +889,9 @@ export class Fragmenter extends Iterator {
 			this.#tree = null;
 			this.#initialFlowSnapshots = null;
 			this.#layout(true);
-		} else if (!this.#tree || !this.#measureElement) {
+		} else if (retree || !this.#tree || !this.#measureElement) {
 			// Setting up or reattaching the measurer builds the style cache.
-			this.#layout();
+			this.#layout(retree);
 		} else if (this.#measurer instanceof Measurer) {
 			// The cache an attached measurer holds was built from the sheets
 			// before any edit this restart is meant to pick up.
@@ -1455,12 +1455,20 @@ export class Fragmenter extends Iterator {
 	 * Called lazily on first next() call. Can also be called explicitly
 	 * to force re-initialization (e.g. after structural DOM changes).
 	 *
+	 * Forcing it once layout has begun rebuilds the layout tree over the
+	 * current source, without preparing it again for handlers, and discards
+	 * every fragment laid out so far, since their break tokens name nodes of
+	 * the old tree. Layout and iteration start again from the first
+	 * fragmentainer; contexts from earlier calls stop composing.
+	 *
 	 * @param {boolean} [forceUpdate=false] - Force re-initialization
+	 * @returns {void}
 	 */
 	layout(forceUpdate = false) {
-		if (forceUpdate) {
-			this.#invalidateComposition();
-			this.#completed = false;
+		if (forceUpdate && this.#tree) {
+			this.#restartLayout(this.#startIndex, { retree: true });
+			this.#issued = 0;
+			return;
 		}
 		this.#layout(forceUpdate);
 	}
@@ -1529,6 +1537,7 @@ export class Fragmenter extends Iterator {
 			this.#measureElement = { applyConstraintSpace: () => {} };
 			this.#contentStyles = this.#measurer.getContentStyles();
 			if (forceUpdate) {
+				this.#measurer.indexSource();
 				this.#tree = this.#rootNode(contentRoot);
 			}
 			const initialChildren = this.#measurer.initialChildren;
@@ -1539,8 +1548,15 @@ export class Fragmenter extends Iterator {
 		}
 
 		if (this.#measureElement) {
-			// Rebuild layout tree from existing measurer (content already injected)
-			this.#tree = this.#rootNode(this.#measureElement.contentRoot);
+			// Rebuild the layout tree over the attached measurer, whose current
+			// arrangement it starts from. #measureElement is only a stub.
+			this.#measurer.indexSource();
+			this.#measurer.refreshStyleCache();
+			this.#tree = this.#rootNode(this.#measurer.contentRoot);
+			const initialChildren = this.#measurer.initialChildren;
+			if (initialChildren) {
+				this.#tree.setChildren(initialChildren);
+			}
 		} else if (typeof DocumentFragment !== "undefined" && content instanceof DocumentFragment) {
 			// Delegate to the Measurer class, which handles segmented
 			// measurement when top-level children have forced breaks.
