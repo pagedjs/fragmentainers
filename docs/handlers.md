@@ -101,7 +101,9 @@ the same context.
   `applyConstraintSpace({ constraintSpace })`. Write to the measurement DOM
   in `beforeMeasurement({ root, segment, pass })` and read geometry in
   `afterMeasurement({ root, segment, pass })` to avoid forcing additional
-  browser layouts.
+  browser layouts. Layout caches measurements as it reaches each box.
+  Keep the measurement DOM and adopted sheets unchanged during the read
+  phase and subsequent fragmentation.
 - **Release.** `releaseMeasurement()` runs when the flow disconnects its
   measurement DOM: on completion, an early exit, a failed settlement, before
   a rebuild and at `destroy()`. Disconnect auxiliary measurement containers here; keep

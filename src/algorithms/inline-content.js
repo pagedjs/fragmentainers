@@ -301,18 +301,21 @@ export class InlineContentAlgorithm {
 		// than divided by a nominal line height, so lines of differing extent
 		// do not accumulate an error in the resume index.
 		let resumeLine = 0;
+		let liveStarts;
 		if (this.#textOffset > 0) {
+			// Resume and break probes share one set of viewport coordinates.
+			liveStarts = this.#node.lineBlockStarts();
 			const loc = findItemAtOffset(inlineItems.items, this.#textOffset);
 			if (loc) {
 				const charStart = measurer.charBlockStart(loc.item.domNode, loc.localOffset);
-				resumeLine = lineIndexAtBlockStart(measured.blockStarts, charStart);
+				resumeLine = lineIndexAtBlockStart(liveStarts, charStart);
 			} else {
 				// The token resumes at a box that starts its line: an atomic inline
 				// or a `<br>`, which has no glyph to snap.
 				const box = findBoxAtOffset(inlineItems.items, this.#textOffset);
 				if (box) {
 					const center = measurer.boxBlockCenter(box.element ?? box.domNode);
-					resumeLine = lineIndexAtBlockStart(measured.blockStarts, center);
+					resumeLine = lineIndexAtBlockStart(liveStarts, center);
 				}
 			}
 		}
@@ -400,7 +403,7 @@ export class InlineContentAlgorithm {
 		const breakLineIndex = this.#consumedLines + linesToPlace;
 		let breakFlatOffset = measurer.offsetAtLine(
 			inlineItems.items,
-			measured.blockStarts,
+			liveStarts ?? this.#node.lineBlockStarts(),
 			breakLineIndex,
 		);
 		if (breakFlatOffset == null) {

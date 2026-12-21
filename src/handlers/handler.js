@@ -142,10 +142,9 @@ export class LayoutHandler {
 	applyConstraintSpace() {}
 
 	/**
-	 * The arrangement's write phase, before the one reflow layout's geometry
-	 * reads depend on. Mutate the measurement DOM here; a geometry read forces
-	 * a layout of its own in the middle of the batch. A segment may be
-	 * arranged more than once.
+	 * Mutate the measurement DOM here. A geometry read during this write
+	 * phase can force an extra browser layout. A segment may be arranged
+	 * more than once.
 	 *
 	 * @param {object} input
 	 * @param {Element} input.root - The measurement slot.
@@ -156,8 +155,8 @@ export class LayoutHandler {
 	beforeMeasurement() {}
 
 	/**
-	 * The arrangement's read phase. The live DOM is styled; read geometry and
-	 * computed style here without writing to the DOM or adopted sheets.
+	 * Read geometry and computed style here. Writes to the measurement DOM
+	 * or adopted sheets can invalidate boxes already cached by layout.
 	 *
 	 * @param {object} input
 	 * @param {Element} input.root - The measurement slot.

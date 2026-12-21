@@ -1,3 +1,4 @@
+import { StyleCache } from "../styles/style-cache.js";
 import { DOMLayoutNode } from "../layout/layout-node.js";
 import { isForcedBreakValue } from "../fragmentation/tokens.js";
 import { isPersistent } from "../markers.js";
@@ -174,6 +175,7 @@ const PERSISTENT = -1;
 
 const SKIP_TAGS = new Set(["script", "style", "template"]);
 const SKIP_DISPLAYS = new Set(["table-column", "table-column-group", "none"]);
+const EMBEDDED_SHEETS = "style, link";
 
 /**
  * Measurer — owns the <content-measure> lifecycle for layout.
@@ -209,6 +211,9 @@ export class Measurer {
 	#activatedElements = new WeakSet();
 	// Pending input for afterMeasurement().
 	#unsettled = null;
+	#onResourceLoad = () => {
+		this.#context.layoutEpoch++;
+	};
 
 	#context;
 	#inheritWritingMode;
@@ -270,6 +275,7 @@ export class Measurer {
 		// relocation, and suppression rules via matchRule/appendRules.
 		this.#styles = this.#handlers.processRules(this.#styles);
 		this.#handlers.prepareContent({ content: this.#content });
+		this.refreshStyleCache();
 		this.indexSource();
 
 		const elements = Array.from(this.#content.children);
@@ -319,6 +325,7 @@ export class Measurer {
 		this.#contentStyles = measurer.getContentStyles();
 
 		this.#handlers.afterMeasurement(input);
+		this.#context.layoutEpoch++;
 
 		return measurer.contentRoot;
 	}
@@ -496,6 +503,7 @@ export class Measurer {
 		this.#unsettled = null;
 		void this.#measureElement.offsetHeight;
 		this.#handlers.afterMeasurement(input);
+		this.#context.layoutEpoch++;
 	}
 
 	/**
@@ -612,6 +620,8 @@ export class Measurer {
 		this.#measureElement = null;
 		this.#unsettled = null;
 		this.#content = frag;
+		this.#context.styleCache = null;
+		document.fonts?.removeEventListener("loadingdone", this.#onResourceLoad);
 
 		return { content: frag };
 	}
@@ -629,6 +639,7 @@ export class Measurer {
 	reattach(constraintSpace = null) {
 		if (this.#measureElement) return this.#measureElement.contentRoot;
 
+		this.refreshStyleCache();
 		const measurer = this.#createMeasurer();
 		if (this.#segments) measurer.setupEmpty(this.#styles);
 		else measurer.injectFragment(this.#content, this.#styles);
@@ -642,17 +653,34 @@ export class Measurer {
 			this.#settle();
 		} else {
 			void measurer.offsetHeight;
+			this.#context.layoutEpoch++;
 		}
 
 		return measurer.contentRoot;
 	}
 
 	/**
-	 * Sync the measurement container's inline size with the constraint space
-	 * and hand the space to the handlers, whose own measurers follow it. Then
-	 * reflow a pending arrangement, so its layout uses the new size.
+	 * Rebuild `context.styleCache` from the measurement sheets as they stand,
+	 * for a caller that knows a rule may have changed. The source carries no
+	 * cache while it holds a `<style>` or `<link>`: those sheets style the
+	 * measurement tree and the cache cannot see their rules.
+	 *
+	 * @returns {void}
+	 */
+	refreshStyleCache() {
+		const embedded = this.sourceNodes.some(
+			(node) =>
+				node.nodeType === Node.ELEMENT_NODE &&
+				(node.matches(EMBEDDED_SHEETS) || node.querySelector(EMBEDDED_SHEETS) !== null),
+		);
+		this.#context.styleCache = embedded ? null : new StyleCache(this.#styles);
+	}
+
+	/**
+	 * Apply all size changes before measuring the pending arrangement.
 	 *
 	 * @param {import('../fragmentation/constraint-space.js').ConstraintSpace} constraintSpace
+	 * @returns {void}
 	 */
 	applyConstraintSpace(constraintSpace) {
 		if (!this.#measureElement) return;
@@ -683,7 +711,11 @@ export class Measurer {
 	}
 
 	#applyConstraintSpace(measurer, constraintSpace) {
-		measurer.applyConstraintSpace(constraintSpace);
+		if (measurer.applyConstraintSpace(constraintSpace)) {
+			// Container queries can change computed values as well as geometry.
+			this.#context.styleEpoch++;
+			this.#context.layoutEpoch++;
+		}
 		this.#handlers.applyConstraintSpace({ constraintSpace });
 	}
 
@@ -729,6 +761,12 @@ export class Measurer {
 	}
 
 	#createMeasurer() {
-		return document.createElement("content-measure");
+		const measurer = document.createElement("content-measure");
+		// Load and error neither bubble nor leave the shadow tree, so they are
+		// caught in the capture phase on the shadow root.
+		measurer.shadowRoot.addEventListener("load", this.#onResourceLoad, true);
+		measurer.shadowRoot.addEventListener("error", this.#onResourceLoad, true);
+		document.fonts?.addEventListener("loadingdone", this.#onResourceLoad);
+		return measurer;
 	}
 }

@@ -534,3 +534,82 @@ test.describe("createMeasurer", () => {
 		});
 	});
 });
+
+test.describe("box measurements", () => {
+	test("a block-size change reuses the box and probes line positions once", async ({ page }) => {
+		const reads = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const { FlowContext } = await import("/src/fragmentation/flow-context.js");
+			const verify = FlowContext.verifyBoxes;
+			FlowContext.verifyBoxes = false;
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync(`
+				@page { margin: 0; }
+				@page :right { size: 300px 100px; }
+				@page :left { size: 300px 140px; }
+				body, p { margin: 0; font: 16px/20px monospace; }
+			`);
+			const template = document.createElement("template");
+			template.innerHTML = `<p>${"word ".repeat(200)}</p>`;
+			const p = template.content.firstChild;
+			const flow = new Fragmenter(template.content, { styles: [sheet] });
+			const rect = p.getBoundingClientRect.bind(p);
+			const lines = window.Range.prototype.getClientRects;
+			const bounds = window.Range.prototype.getBoundingClientRect;
+			const counts = { boxes: 0, lines: 0, bounds: 0 };
+			try {
+				window.Range.prototype.getBoundingClientRect = function () {
+					if (this.startContainer === p) counts.bounds++;
+					return bounds.call(this);
+				};
+				flow.next();
+				p.getBoundingClientRect = () => {
+					counts.boxes++;
+					return rect();
+				};
+				window.Range.prototype.getClientRects = function () {
+					// Character probes start on the text node.
+					if (this.startContainer === p) counts.lines++;
+					return lines.call(this);
+				};
+				flow.next();
+				return counts;
+			} finally {
+				window.Range.prototype.getClientRects = lines;
+				window.Range.prototype.getBoundingClientRect = bounds;
+				FlowContext.verifyBoxes = verify;
+				flow.destroy();
+			}
+		});
+		expect(reads).toEqual({ boxes: 0, lines: 1, bounds: 0 });
+	});
+
+	for (const [display, expected] of [
+		["block", ["A", "BXCDE", "F"]],
+		["none", ["A", "BCDEF"]],
+	]) {
+		test(`a container query sets display: ${display} on page two`, async ({ page }) => {
+			const pages = await page.evaluate(async (display) => {
+				const { Fragmenter } = await import("/src/index.js");
+				const sheet = new CSSStyleSheet();
+				sheet.replaceSync(`
+					@page { margin: 0; }
+					@page :right { size: 300px 100px; }
+					@page :left { size: 200px 100px; }
+					body, p, div { margin: 0; font: 16px/20px monospace; }
+					section { container-type: inline-size; }
+					p:first-child { display: ${display === "block" ? "none" : "block"}; }
+					@container (max-width: 250px) { p:first-child { display: ${display}; } }
+				`);
+				const template = document.createElement("template");
+				template.innerHTML = `<section><div style="height:100px">A</div><div>B</div>
+					<article><p>X</p><p>C</p><p>D</p><p>E</p></article><div>F</div></section>`;
+				const flow = new Fragmenter(template.content, { styles: [sheet] });
+				const texts = [...flow].map((el) => el.textContent);
+				flow.destroy();
+				return texts;
+			}, display);
+			expect(pages).toEqual(expected);
+		});
+	}
+});

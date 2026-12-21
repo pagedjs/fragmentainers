@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import YAML from "yaml";
+import { applyVerifyBoxes } from "../../test/verify-boxes.js";
 
 /**
  * Create a visual regression spec suite from a tests.yml file.
@@ -37,6 +38,7 @@ export function createSpecSuite(
 				await page.goto(`/specs/${suiteName}/${name}.html`, {
 					waitUntil: "load",
 				});
+				await applyVerifyBoxes(page);
 				await page.evaluate((t) => {
 					document.documentElement.dataset.specType = t;
 				}, type);

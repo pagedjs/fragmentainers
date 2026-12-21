@@ -222,7 +222,7 @@ export function measureLinesAcrossNodes(nodes, axes = HORIZONTAL_AXES) {
 // Sub-pixel slack. Layout snaps line positions to 1/64 px, and a computed
 // line-height such as `0.9 * 48px` does not reproduce the used advance
 // exactly, so a difference below this is noise rather than a short line box.
-const EXTENT_TOLERANCE = 0.0625;
+export const EXTENT_TOLERANCE = 0.0625;
 
 /**
  * Redistribute block extent from over-tall lines onto lines that came out

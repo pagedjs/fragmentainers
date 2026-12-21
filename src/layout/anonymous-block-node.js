@@ -6,6 +6,7 @@ import {
 	measurementRange,
 } from "../measurement/line-box.js";
 import { LayoutNode } from "./layout-node-base.js";
+import { boxValue } from "../measurement/box-tree.js";
 import { HORIZONTAL_AXES } from "./flow-axes.js";
 
 /** @import { DOMLayoutNode } from "./layout-node.js" */
@@ -22,7 +23,8 @@ export class AnonymousBlockNode extends LayoutNode {
 	#parentElement;
 	#childNodes;
 	#inlineItemsData = null;
-	#lineHeightCache = null;
+	/** @type {{ epoch: number, lineHeight: number|null, lines: import("../measurement/line-box.js").MeasuredLines|null, contentRect: DOMRect|null }|null} */
+	#box = null;
 
 	#parentNode;
 
@@ -85,13 +87,14 @@ export class AnonymousBlockNode extends LayoutNode {
 
 	/** @returns {number} */
 	get lineHeight() {
-		// `line-height: normal` resolves via Range getClientRects (a forced
-		// layout); cache it like DOMLayoutNode since it's read repeatedly per pass.
-		if (this.#lineHeightCache === null) {
-			this.#lineHeightCache =
-				this.#parentNode?.lineHeight ?? getLineHeight(this.#parentElement, this.#axes);
+		// Composition uses the last measured strut after the segment detaches.
+		if (this.#box?.lineHeight != null && !this.#parentElement.isConnected) {
+			return this.#box.lineHeight;
 		}
-		return this.#lineHeightCache;
+		const box = this.#currentBox();
+		box.lineHeight ??=
+			this.#parentNode?.lineHeight ?? getLineHeight(this.#parentElement, this.#axes);
+		return box.lineHeight;
 	}
 
 	get #axes() {
@@ -112,6 +115,12 @@ export class AnonymousBlockNode extends LayoutNode {
 	get contentRect() {
 		const nodes = this.#childNodes;
 		if (nodes.length === 0) return { top: 0, right: 0, bottom: 0, left: 0, width: 0, height: 0 };
+		const sizes = (rect) => [this.#axes.blockSize(rect), this.#axes.inlineSize(rect)];
+		return boxValue(this, this.#currentBox(), "contentRect", () => this.#readContentRect(), sizes);
+	}
+
+	#readContentRect() {
+		const nodes = this.#childNodes;
 		const range = measurementRange();
 		range.setStartBefore(nodes[0]);
 		range.setEndAfter(nodes[nodes.length - 1]);
@@ -135,19 +144,45 @@ export class AnonymousBlockNode extends LayoutNode {
 	 */
 	get contentBoxExtent() {
 		if (!this.#parentNode?.isInlineFormattingContext) return null;
-		const element = this.#parentElement;
-		if (!element || typeof element.getBoundingClientRect !== "function") return null;
 		const parent = this.#parentNode;
 		const insets =
 			parent.borderBlockStart +
 			parent.paddingBlockStart +
 			parent.borderBlockEnd +
 			parent.paddingBlockEnd;
-		const extent = this.#axes.blockSize(element.getBoundingClientRect()) - insets;
+		const extent = parent.blockSize - insets;
 		return extent > 0 ? extent : null;
 	}
 
 	measureLines() {
-		return measureLinesAcrossNodes(this.#childNodes, this.#axes);
+		const read = () => measureLinesAcrossNodes(this.#childNodes, this.#axes);
+		// Relative to the first line: scrolling or content inserted above the
+		// source moves every line without changing the box tree.
+		const flat = (lines) => [
+			lines.count,
+			...lines.blockStarts.map((start) => start - lines.blockStarts[0]),
+			...lines.inkBlockStarts.map((start) => start - lines.blockStarts[0]),
+			...lines.inkBlockSizes,
+		];
+		return boxValue(this, this.#currentBox(), "lines", read, flat);
+	}
+
+	/**
+	 * Live line positions for comparison with a glyph or atomic inline.
+	 * Scrolling can move the cached positions relative to the viewport.
+	 *
+	 * @returns {number[]}
+	 */
+	lineBlockStarts() {
+		if (!this.hasContext) return this.measureLines().blockStarts;
+		return measureLinesAcrossNodes(this.#childNodes, this.#axes).blockStarts;
+	}
+
+	#currentBox() {
+		const epoch = this.hasContext ? this.context.layoutEpoch : -1;
+		if (epoch < 0 || this.#box?.epoch !== epoch) {
+			this.#box = { epoch, lineHeight: null, lines: null, contentRect: null };
+		}
+		return this.#box;
 	}
 }

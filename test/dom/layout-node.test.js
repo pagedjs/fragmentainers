@@ -882,3 +882,55 @@ test.describe("AnonymousBlockNode", () => {
 		expect(result.textContent).toBe("hello");
 	});
 });
+
+test.describe("box record", () => {
+	test("reads a box once per layout epoch", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { FlowContext } = await import("/src/fragmentation/flow-context.js");
+			const verifyBoxes = FlowContext.verifyBoxes;
+			FlowContext.verifyBoxes = false;
+			const counts = { rect: 0, lines: 0 };
+			const rect = Element.prototype.getBoundingClientRect;
+			const lines = window.Range.prototype.getClientRects;
+			Element.prototype.getBoundingClientRect = function () {
+				counts.rect++;
+				return rect.call(this);
+			};
+			window.Range.prototype.getClientRects = function () {
+				counts.lines++;
+				return lines.call(this);
+			};
+			const container = document.createElement("div");
+			container.style.width = "100px";
+			container.innerHTML = "text that wraps over several lines<div style='height:20px'></div>";
+			document.body.appendChild(container);
+			try {
+				const node = new DOMLayoutNode(container);
+				const context = new FlowContext();
+				node.context = context;
+				const anon = node.children[0];
+
+				void node.blockSize;
+				anon.measureLines();
+				const once = { ...counts };
+				void node.blockSize;
+				anon.measureLines();
+				const repeated = { ...counts };
+				context.layoutEpoch++;
+				void node.blockSize;
+				anon.measureLines();
+				return { once, repeated, bumped: { ...counts } };
+			} finally {
+				Element.prototype.getBoundingClientRect = rect;
+				window.Range.prototype.getClientRects = lines;
+				FlowContext.verifyBoxes = verifyBoxes;
+				container.remove();
+			}
+		});
+		expect(result.once.rect).toBe(1);
+		expect(result.once.lines).toBeGreaterThan(0);
+		expect(result.repeated).toEqual(result.once);
+		expect(result.bumped).toEqual({ rect: 2, lines: result.once.lines * 2 });
+	});
+});

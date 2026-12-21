@@ -860,6 +860,7 @@ export class Fragmenter extends Iterator {
 		// Source styles may have been edited since the last layout, inline
 		// counter declarations included.
 		this.#flowContext.styleEpoch++;
+		this.#flowContext.layoutEpoch++;
 		this.#inlineCounters = true;
 		this.#counterStyles = null;
 		if (rebuild) {
@@ -876,8 +877,13 @@ export class Fragmenter extends Iterator {
 			this.#tree = null;
 			this.#initialFlowSnapshots = null;
 			this.#layout(true);
-		} else {
+		} else if (!this.#tree || !this.#measureElement) {
+			// Setting up or reattaching the measurer builds the style cache.
 			this.#layout();
+		} else if (this.#measurer instanceof Measurer) {
+			// The cache an attached measurer holds was built from the sheets
+			// before any edit this restart is meant to pick up.
+			this.#measurer.refreshStyleCache();
 		}
 
 		const requested = Math.min(
@@ -1375,8 +1381,8 @@ export class Fragmenter extends Iterator {
 		// space may be reused for another run. CSS2 §8.3.1: block-start padding
 		// or border keeps it from collapsing with the first child's margin, so
 		// it is plain space above the body instead.
-		const bodyMargin = this.#tree.marginBlockStart;
-		if (!this.#breakToken && bodyMargin) {
+		const bodyMargin = this.#breakToken ? 0 : this.#tree.marginBlockStart;
+		if (bodyMargin) {
 			constraintSpace = Object.assign(new ConstraintSpace(), constraintSpace);
 			if (this.#tree.paddingBlockStart || this.#tree.borderBlockStart) {
 				constraintSpace.availableBlockSize -= bodyMargin;
