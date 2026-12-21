@@ -161,3 +161,26 @@ test.describe("EmulatePrintPixelRatio sheet", () => {
 		expect(result.b).toBe("60px");
 	});
 });
+
+test.describe("EmulatePrintPixelRatio selectors", () => {
+	// The sheet is written only for Blink, which the headless user agent hides.
+	test.use({ deviceScaleFactor: 2, userAgent: "Chrome/160.0.0.0" });
+
+	test("a selector list inside :is() stays whole", async ({ page }) => {
+		const lineHeights = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync(":is(div, section) p { font-size: 30px; font-family: monospace; }");
+			document.adoptedStyleSheets.push(sheet);
+			const template = document.createElement("template");
+			template.innerHTML = "<div>text<p>x</p></div><nav>text</nav>";
+			const flow = new Fragmenter(template.content, { styles: [sheet] });
+			const [el] = [...flow];
+			document.body.append(el);
+			return ["div", "nav", "p"].map((name) => getComputedStyle(el.querySelector(name)).lineHeight);
+		});
+		const [div, nav, p] = lineHeights;
+		expect(div).toBe(nav);
+		expect(p).not.toBe(nav);
+	});
+});

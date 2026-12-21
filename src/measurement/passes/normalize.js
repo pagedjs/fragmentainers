@@ -1,5 +1,6 @@
 import { getLineHeight, setTargetDevicePixelRatio } from "../line-box.js";
 import { parseNumeric } from "../../styles/css-values.js";
+import { splitSelectorList } from "../../styles/selector-utils.js";
 
 const BODY_HTML_RE = /^(body|html)\b/i;
 
@@ -7,9 +8,8 @@ const BODY_HTML_RE = /^(body|html)\b/i;
  * Wrap each comma-separated selector part in :where() for zero specificity.
  */
 function wrapInWhere(selectorText) {
-	return selectorText
-		.split(",")
-		.map((s) => `:where(${s.trim()})`)
+	return splitSelectorList(selectorText)
+		.map((s) => `:where(${s})`)
 		.join(", ");
 }
 
