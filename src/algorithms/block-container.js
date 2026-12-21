@@ -440,10 +440,13 @@ export class BlockContainerAlgorithm {
 		// Report the quality of the break this container produced so an ancestor
 		// can push the whole container to the next fragmentainer when it scored
 		// worse than an earlier breakpoint of its own (orphans/widows two-pass).
+		const breakScore = this.#strandsCaption()
+			? Math.max(this.#breakScore, BreakScore.VIOLATING_BREAK_AVOID)
+			: this.#breakScore;
 		return {
 			fragment,
 			breakToken: fragment.breakToken || null,
-			breakScore: fragment.breakToken ? this.#breakScore : BreakScore.PERFECT,
+			breakScore: fragment.breakToken ? breakScore : BreakScore.PERFECT,
 		};
 	}
 
@@ -856,6 +859,26 @@ export class BlockContainerAlgorithm {
 		return null;
 	}
 
+	#hasPlacedBodyRow() {
+		return this.#childFragments.some((fragment) => {
+			const node = fragment.node;
+			if (node.isTableHeaderGroup || node.display === "table-caption") return false;
+			if (node.isTableSection) {
+				return fragment.childFragments.some((row) => row.node?.isTableRow && row.blockSize > 0);
+			}
+			return fragment.blockSize > 0;
+		});
+	}
+
+	/** Whether a break here would leave a table's caption without a row of its body. */
+	#strandsCaption() {
+		return (
+			this.#node.isTable &&
+			this.#childFragments.some((fragment) => fragment.node.display === "table-caption") &&
+			!this.#hasPlacedBodyRow()
+		);
+	}
+
 	#updateBestEarlyBreak(i) {
 		if (
 			this.#constraintSpace.fragmentationType === FRAGMENTATION_NONE ||
@@ -870,14 +893,7 @@ export class BlockContainerAlgorithm {
 			this.#constraintSpace.fragmentationType === FRAGMENTATION_PAGE &&
 			this.#node.isTable &&
 			this.#node.children.some((child) => child.isTableHeaderGroup) &&
-			!this.#childFragments.some((fragment) => {
-				const node = fragment.node;
-				if (node.isTableHeaderGroup || node.display === "table-caption") return false;
-				if (node.isTableSection) {
-					return fragment.childFragments.some((row) => row.node?.isTableRow && row.blockSize > 0);
-				}
-				return fragment.blockSize > 0;
-			})
+			!this.#hasPlacedBodyRow()
 		) {
 			return;
 		}

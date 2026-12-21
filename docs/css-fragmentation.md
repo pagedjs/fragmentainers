@@ -34,6 +34,10 @@ If no permitted break prevents overflow, CSS relaxes `orphans` and
 `widows` first, then the break avoidance rules.
 [CSS Fragmentation §§4.4–4.5](https://www.w3.org/TR/css-break-3/#unforced-breaks)
 
+A break that leaves a table's caption without a row of the table's body
+counts as violating break avoidance, so the table moves to the next
+fragmentainer when an earlier breakpoint allows it.
+
 ### Break avoidance in block layout
 
 | Engine | Break decision | Source |
