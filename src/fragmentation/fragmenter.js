@@ -492,6 +492,18 @@ export class Fragmenter extends Iterator {
 	}
 
 	/**
+	 * Index of the segment that the next call to `next()` will fragment.
+	 * Advances before measurement of the new segment, so callers can append
+	 * the preceding pages in one batch.
+	 *
+	 * @returns {number} Zero for an unsegmented source.
+	 */
+	get segment() {
+		if (!(this.#measurer instanceof Measurer)) return 0;
+		return this.#measurer.segmentFor(this.#breakToken);
+	}
+
+	/**
 	 * Lay out the next fragmentainer and return an iterator result.
 	 *
 	 * Returns `{ value: <fragment-container>, done: false }` for each

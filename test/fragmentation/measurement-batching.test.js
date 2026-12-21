@@ -97,6 +97,36 @@ test.describe("measurement write batching", () => {
 		expect(layouts).toBeLessThanOrEqual(2);
 	});
 
+	test("appending pages at segment boundaries shares each segment's layout", async ({ page }) => {
+		const { layouts, result } = await countDuring(page, async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync("section { break-before: page; } p { margin: 0; font: 16px/20px monospace; }");
+			const template = document.createElement("template");
+			template.innerHTML = `<section>${"<p>text</p>".repeat(20)}</section>`.repeat(3);
+			window.flow = new Fragmenter(template.content, { width: 300, height: 100, styles: [sheet] });
+			const pending = [];
+			const batches = [];
+			let segment = window.flow.segment;
+			for (const el of window.flow) {
+				pending.push(el);
+				if (window.flow.segment === segment) continue;
+				batches.push(pending.length);
+				document.body.append(...pending);
+				pending.length = 0;
+				segment = window.flow.segment;
+			}
+			batches.push(pending.length);
+			document.body.append(...pending);
+			void document.body.offsetHeight;
+			return batches;
+		});
+
+		expect(result).toEqual([4, 4, 4]);
+		// The last batch has no following segment to share a layout with.
+		expect(layouts).toBeLessThanOrEqual(result.length + 1);
+	});
+
 	test("a resolver flow spends no layout on the width", async ({ page }) => {
 		const { layouts, result } = await countDuring(page, async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");

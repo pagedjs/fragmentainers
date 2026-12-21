@@ -755,6 +755,18 @@ export class Measurer {
 		return this.#segments !== null && this.#segments.length > 1;
 	}
 
+	/**
+	 * The segment the fragment resuming from `breakToken` is measured in; 0
+	 * when the content is not segmented. A null token keeps the current one.
+	 *
+	 * @param {import('../fragmentation/tokens.js').BlockBreakToken|null} breakToken
+	 * @returns {number}
+	 */
+	segmentFor(breakToken) {
+		if (!this.#segments) return 0;
+		return breakToken ? this.#segmentForToken(breakToken) : this.#currentSegment;
+	}
+
 	/** Whether a measurement element is currently live. */
 	get isActive() {
 		return this.#measureElement !== null;

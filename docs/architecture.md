@@ -70,6 +70,11 @@ The box tree consists of measurements cached on the layout nodes. Layout
 reads each box on demand. A new arrangement, a change in inline size,
 a resource load or a reflow invalidates the measurements.
 
+`flow.segment` gives the segment index for the next call to `next()`, or 0
+for an unsegmented source. To batch DOM writes, append the accumulated pages
+when the index changes and once more when iteration ends. The browser can
+then lay out the inserted pages and the next segment together.
+
 ### Writing modes
 
 Layout uses inline and block sizes, so vertical text runs through the same
