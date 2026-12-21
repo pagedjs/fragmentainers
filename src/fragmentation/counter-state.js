@@ -318,6 +318,8 @@ export function walkFragmentTree(fragment, inputBreakToken, counterState, conten
 function walkFragment(fragment, inputBreakToken, counterState, parentScope, depth, contentRoot, applyPageCounter) {
 	const node = fragment.node;
 	if (!node || rendersNothing(fragment, inputBreakToken)) return;
+	// The content counted where it was first laid out.
+	if (fragment.isRepeated) return;
 
 	// A break-before token means the node produced no fragment on the previous
 	// fragmentainer, so its operations have not run yet.
@@ -353,16 +355,42 @@ function walkFragment(fragment, inputBreakToken, counterState, parentScope, dept
 	}
 
 	const ownScope = depth === 0 ? DOCUMENT_SCOPE : childScope(node, parentScope);
-	for (const child of fragment.childFragments) {
-		if (!child.node) continue;
-		const childBT = findChildBreakToken(inputBreakToken, child.node);
+	const walkChild = (child, childBT) =>
 		walkFragment(child, childBT, counterState, ownScope, depth + 1, contentRoot, applyPageCounter);
-	}
+	walkChildren(fragment, inputBreakToken, walkChild);
 
 	// A counter created by an element also covers that element's following
 	// siblings, so a completed fragment closes only what its children created.
 	// Document-level counters have no such end: the root never closes them.
 	if (depth > 0 && fragment.breakToken === null) counterState.closeScope(ownScope);
+}
+
+/**
+ * Visit the boxes inside a fragment. Columns, grid rows and flex lines are no
+ * boxes of their own: what they hold belongs to the container.
+ *
+ * @param {Fragment} fragment
+ * @param {BreakToken|null} inputBreakToken
+ * @param {(child: Fragment, inputBreakToken: BreakToken|null) => void} visit
+ */
+function walkChildren(fragment, inputBreakToken, visit) {
+	const { node, multicolData, childFragments } = fragment;
+	if (multicolData) {
+		// Columns are fragmentainers: each resumes where the last one broke.
+		let columnBT = inputBreakToken?.childBreakTokens?.[0] ?? null;
+		for (const column of childFragments) {
+			walkChildren(column, columnBT, visit);
+			columnBT = column.breakToken;
+		}
+		return;
+	}
+	const taken = inputBreakToken ? new Set() : null;
+	for (const child of childFragments) {
+		if (!child.node) continue;
+		const childBT = findChildBreakToken(inputBreakToken, child.node, taken);
+		if (child.node === node) walkChildren(child, childBT, visit);
+		else visit(child, childBT);
+	}
 }
 
 /**
