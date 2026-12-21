@@ -15,6 +15,16 @@ function contains(ancestor, descendant) {
 	);
 }
 
+// A fragment's descendants come from its element's subtree, so one whose
+// element is neither the target, inside it, nor around it holds no match.
+function isUnrelated(element, target) {
+	return (
+		typeof element?.contains === "function" &&
+		!element.contains(target) &&
+		!target.contains(element)
+	);
+}
+
 function isContinuation(token) {
 	return token !== null && !token.isBreakBefore;
 }
@@ -129,6 +139,7 @@ function locateInFragment(fragment, inputToken, target, ranges) {
 	for (const child of fragment.childFragments ?? []) {
 		if (!child.node) continue;
 		const childToken = childInputToken(inputToken, child.node, taken);
+		if (isUnrelated(child.node.element, target)) continue;
 		childMatches.push(locateInFragment(child, childToken, target, ranges));
 	}
 
