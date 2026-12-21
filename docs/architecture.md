@@ -37,6 +37,18 @@ offscreen `<content-measure>` element at the available width. The browser
 wraps the text. The inline algorithm measures the lines to determine
 how many fit.
 
+A forced break or a named page on a top-level element splits the source
+into segments, and the browser lays out one segment at a time. The Measurer
+finds these before the content is connected, when there is no computed
+style to read. It matches the stylesheet rules against each top-level
+element and cascades `break-before`, `break-after`, `page` and `display`
+itself ([rule-cascade.js](../src/styles/rule-cascade.js)), with cascade
+layers, nested rules, `!important` and the CSS-wide keywords. Some values
+can't be known there: one that uses `var()`, or one from a rule inside
+`@scope` or `@container`. An element with such a value starts no segment.
+Layout reads its break properties from computed style once its segment is
+connected.
+
 ### Writing modes
 
 Layout uses inline and block sizes, so vertical text runs through the same

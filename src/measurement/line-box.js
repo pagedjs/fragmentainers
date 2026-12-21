@@ -17,7 +17,7 @@
  */
 
 import { computedStyleMap } from "../styles/computed-style-map.js";
-import { INLINE_TEXT } from "./collect-inlines.js";
+import { INLINE_ATOMIC, INLINE_CONTROL, INLINE_TEXT } from "./collect-inlines.js";
 import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
 
 /** @import { FlowAxes } from "../layout/flow-axes.js" */
@@ -402,9 +402,49 @@ function charBlockStart(range, axes, textNode, offset, missing = Infinity) {
 }
 
 /**
+ * Block-axis center of the box an atomic inline or `<br>` renders: the point
+ * that tells its line. A box is as tall as its own content, so its block
+ * start says nothing about a line anchored on a shorter neighbour; its
+ * center always lies inside the line box that holds it.
+ *
+ * @param {Element} element
+ * @param {FlowAxes} axes
+ * @param {number|null} [missing] - Returned when the element renders no box
+ * @returns {number|null}
+ */
+function boxBlockCenter(element, axes, missing = Infinity) {
+	const rects = element.getClientRects();
+	// An inline box split across lines starts on the line of its first piece.
+	let first = null;
+	for (let i = 0; i < rects.length; i++) {
+		if (!first || axes.blockStart(rects[i]) < axes.blockStart(first)) first = rects[i];
+	}
+	return first ? (axes.blockStart(first) + axes.blockEnd(first)) / 2 : missing;
+}
+
+/**
+ * Whether an atomic inline is taken out of the line it is declared on:
+ * floated (CSS2 §9.5) or absolutely positioned (§9.6). Its box then tells
+ * nothing about where that line starts.
+ *
+ * @param {Element} element
+ * @returns {boolean}
+ */
+function isOutOfFlow(element) {
+	const style = getComputedStyle(element);
+	return style.float !== "none" || style.position === "absolute" || style.position === "fixed";
+}
+
+// Sub-pixel slack when comparing a box's center with a measured line start.
+const LINE_START_TOLERANCE = 0.0625;
+
+/**
  * @typedef {object} InlineOffsetMeasurer
  * @property {(textNode: Text, offset: number) => number} charBlockStart
  *   Block-start offset of the glyph at `offset`, Infinity past the end.
+ * @property {(element: Element) => number} boxBlockCenter
+ *   Block-axis center of an atomic inline's or `<br>`'s box, Infinity when it
+ *   renders none.
  * @property {(items: object[], lineBlockStarts: number[], targetLineIndex: number) => (number|null)} offsetAtLine
  */
 
@@ -420,10 +460,13 @@ export function createMeasurer(axes = HORIZONTAL_AXES) {
 	return {
 		charBlockStart: (textNode, offset) => charBlockStart(range, axes, textNode, offset),
 
+		boxBlockCenter: (element) => boxBlockCenter(element, axes),
+
 		/**
-		 * Flat textContent offset of the first character that renders on
-		 * `targetLineIndex`. Binary-searches the text against the measured
-		 * block start of that line.
+		 * Flat textContent offset of the first character or box that renders
+		 * on `targetLineIndex`. Binary-searches the text against the measured
+		 * block start of that line, then steps back over the atomic inlines and
+		 * `<br>`s that start the line ahead of its first character.
 		 *
 		 * `getClientRects()` works for offscreen elements, so this works
 		 * for `content-measure`'s offscreen layout harness.
@@ -436,7 +479,13 @@ export function createMeasurer(axes = HORIZONTAL_AXES) {
 		offsetAtLine(items, lineBlockStarts, targetLineIndex) {
 			if (targetLineIndex <= 0 || targetLineIndex >= lineBlockStarts.length) return null;
 
-			const textItems = items.filter((it) => it.type === INLINE_TEXT);
+			const textItems = [];
+			const textItemIndexes = [];
+			for (let i = 0; i < items.length; i++) {
+				if (items[i].type !== INLINE_TEXT) continue;
+				textItems.push(items[i]);
+				textItemIndexes.push(i);
+			}
 			if (textItems.length === 0) return null;
 
 			// Search text characters only: a flat offset inside a <br> or atomic
@@ -456,7 +505,7 @@ export function createMeasurer(axes = HORIZONTAL_AXES) {
 					if (textStarts[mid] <= index) low = mid;
 					else high = mid - 1;
 				}
-				return { item: textItems[low], local: index - textStarts[low] };
+				return { item: textItems[low], local: index - textStarts[low], itemIndex: textItemIndexes[low] };
 			};
 
 			// The search needs a test that turns true once, at the line start. A
@@ -483,9 +532,44 @@ export function createMeasurer(axes = HORIZONTAL_AXES) {
 				if (onTargetLine(mid)) hi = mid;
 				else lo = mid + 1;
 			}
-			if (lo >= textLength) return textItems[textItems.length - 1].endOffset;
-			const { item, local } = locate(lo);
-			return item.startOffset + local;
+			let offset = textItems[textItems.length - 1].endOffset;
+			let itemIndex = items.length;
+			let local = 0;
+			if (lo < textLength) {
+				const found = locate(lo);
+				offset = found.item.startOffset + found.local;
+				itemIndex = found.itemIndex;
+				local = found.local;
+			}
+
+			// Leading boxes: a box has no glyph for the search to find, so the
+			// first character can sit behind boxes that start the target line,
+			// or lines after it when that line holds no text at all. Walk back
+			// from the character over white space that renders nothing, and
+			// take the earliest box at or after the line start.
+			const lineStart = lineBlockStarts[targetLineIndex] - LINE_START_TOLERANCE;
+			for (;;) {
+				if (local > 0) {
+					local -= 1;
+					if (charBlockStart(range, axes, items[itemIndex].domNode, local, null) !== null) break;
+					continue;
+				}
+				itemIndex -= 1;
+				if (itemIndex < 0) break;
+				const item = items[itemIndex];
+				if (item.type === INLINE_TEXT) {
+					local = item.endOffset - item.startOffset;
+				} else if (item.type === INLINE_ATOMIC || item.type === INLINE_CONTROL) {
+					const element = item.element ?? item.domNode;
+					// Out of flow: the box sits on no line, so it neither ends the
+					// walk nor starts the line.
+					if (item.type === INLINE_ATOMIC && isOutOfFlow(element)) continue;
+					const center = boxBlockCenter(element, axes, null);
+					if (center === null || center < lineStart) break;
+					offset = item.startOffset;
+				}
+			}
+			return offset;
 		},
 	};
 }

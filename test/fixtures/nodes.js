@@ -168,7 +168,8 @@ function computeMockLines(text, measureFn, availableInlineSize) {
 /**
  * Create a node with inline formatting context.
  *
- * The mock node provides a measurer with charBlockStart() and a contentRect,
+ * The mock node provides a measurer with charBlockStart() and
+ * boxBlockCenter(), and a contentRect,
  * matching the anonymous inline node's measurement contract so the
  * browser-height code path is exercised in tests.
  *
@@ -215,6 +216,17 @@ export function inlineNode({
 					}
 				}
 				return MOCK_TOP + (mockLines.length - 1) * lineHeight;
+			},
+			// Block-axis center of the mock line that holds the box's flat
+			// offset, Infinity for an element that is not one of the items.
+			boxBlockCenter(element) {
+				const item = inlineItemsData?.items.find(
+					(candidate) => (candidate.element ?? candidate.domNode) === element,
+				);
+				if (!item) return Infinity;
+				let line = mockLines.findIndex((mockLine) => item.startOffset < mockLine.endOffset);
+				if (line < 0) line = mockLines.length - 1;
+				return MOCK_TOP + (line + 0.5) * lineHeight;
 			},
 		},
 		...overrides,

@@ -231,6 +231,24 @@ point where layout resumes: `boundary.node` is the source node there and
 `boundary.isAtOrAfter(node)` reports whether a node starts at or after it.
 An ancestor of the resume point started before it.
 
+An empty inline element has no text for a break offset to fall before or
+after, so the boundary places it where the browser's line breaker renders
+it. At a soft wrap it stays at the end of the line before the break. It
+starts the line after the break when that line begins at a forced line
+break, or when it is the first thing in an inline whose content begins
+after the break. The composed fragments and `locate()` follow the same
+rule. An element whose only content is generated (`::before` or `::after`)
+is a box of its own and wraps like any other content.
+
+Parallel flows each resume at their own point: the cells of a table row, the
+items of a flex line or grid row, and the content laid out beside a box whose
+overflow continues. `isAtOrAfter(node)` answers by the flow that holds the
+node, so a cell that finished is before the boundary while a cell ahead of it
+in source order continues. `boundary.node` is the resume point of the first
+unfinished flow. Flex lines and grid rows are ordered by their source
+position: with `order` or out-of-order grid placement the boundary follows
+the source, not the layout.
+
 `findBreakBefore({ fragment, anchor, breakToken, boundary })`, from
 `@pagedjs/fragmentainers/fragmentation.js`, returns the main-flow extent
 that ends before the line (`"line"`) or block (`"block"`) holding an inline

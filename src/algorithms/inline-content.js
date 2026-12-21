@@ -27,6 +27,22 @@ function findItemAtOffset(items, flatOffset) {
 	return null;
 }
 
+/**
+ * The atomic inline or `<br>` that occupies a flat textContent offset, or
+ * null when the offset is a text character's.
+ *
+ * @param {object[]} items - InlineItemsData.items
+ * @param {number} flatOffset - Offset into the flat textContent
+ * @returns {object|null} The INLINE_ATOMIC or INLINE_CONTROL item
+ */
+function findBoxAtOffset(items, flatOffset) {
+	for (const item of items) {
+		if (item.type !== INLINE_ATOMIC && item.type !== INLINE_CONTROL) continue;
+		if (flatOffset >= item.startOffset && flatOffset < item.endOffset) return item;
+	}
+	return null;
+}
+
 // White-space values that collapse trailing space at a soft wrap
 // (CSS Text §4.1.1).
 const COLLAPSING_WHITE_SPACE = new Set(["normal", "nowrap", "pre-line", "pre-wrap"]);
@@ -76,7 +92,8 @@ function computeHyphenation(items, textContent, flatOffset) {
 
 	const before = textContent.charCodeAt(flatOffset - 1);
 	const after = textContent.charCodeAt(flatOffset);
-	const isWordChar = (c) => c > 0x20 && c !== 0x00ad;
+	// U+FFFC stands for an atomic inline in the flat text: no word runs through it.
+	const isWordChar = (c) => c > 0x20 && c !== 0x00ad && c !== 0xfffc;
 	const softHyphenBefore = before === 0x00ad;
 	const midWord = isWordChar(before) && isWordChar(after);
 
@@ -289,6 +306,14 @@ export class InlineContentAlgorithm {
 			if (loc) {
 				const charStart = measurer.charBlockStart(loc.item.domNode, loc.localOffset);
 				resumeLine = lineIndexAtBlockStart(measured.blockStarts, charStart);
+			} else {
+				// The token resumes at a box that starts its line: an atomic inline
+				// or a `<br>`, which has no glyph to snap.
+				const box = findBoxAtOffset(inlineItems.items, this.#textOffset);
+				if (box) {
+					const center = measurer.boxBlockCenter(box.element ?? box.domNode);
+					resumeLine = lineIndexAtBlockStart(measured.blockStarts, center);
+				}
 			}
 		}
 		const availableBlockSpace = this.#availableBlockSpace();

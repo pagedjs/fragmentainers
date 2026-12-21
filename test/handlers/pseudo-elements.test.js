@@ -645,6 +645,32 @@ test.describe("PseudoElements through a flow", () => {
 		});
 		expect(result).toEqual({ synthetics: 1, text: "N", color: "rgb(0, 128, 0)", native: "none" });
 	});
+
+	test("keeps an inline's pseudos when its paragraph splits around it", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync(`
+				p { margin: 0; font: 20px/20px monospace; orphans: 1; widows: 1; }
+				p::before { content: "[P"; }
+				p::after { content: "P]"; }
+				a::before { content: "[A"; }
+				a::after { content: "A]"; }
+			`);
+			const template = document.createElement("template");
+			template.innerHTML = "<p>one <a>early</a><br>L2<br>L3<br>L4<br>L5 <a>late</a><br>L6</p>";
+			const flow = new Fragmenter(template.content, {
+				width: 400, height: 60, type: "page", styles: [sheet],
+			});
+			try {
+				return [...flow].map((el) => el.querySelector("p").textContent);
+			} finally {
+				flow.destroy();
+			}
+		});
+		// The paragraph's own pseudos open its first fragment and close its last.
+		expect(result).toEqual(["[Pone [AearlyA]L2L3", "L4L5 [AlateA]L6P]"]);
+	});
 });
 
 test.describe("registry rule injection", () => {

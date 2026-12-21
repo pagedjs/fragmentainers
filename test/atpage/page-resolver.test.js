@@ -1616,3 +1616,32 @@ test("distinguishes author-origin revert from layer rollback", async ({ page }) 
 	});
 	expect(result).toEqual({ revert: 0, revertLayer: 11 });
 });
+
+test("resolves initial, unset and inherit in the page context to the initial value", async ({ page }) => {
+	const result = await page.evaluate(async () => {
+		const { PageResolver } = await import("/src/resolvers/page-resolver.js");
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync(`
+			@page { size: 300px 200px; margin: 10px; border: 5px solid; counter-reset: chapter 3; }
+			@page :first { border-top-style: initial; border-left-style: unset; border-right-style: inherit; }
+			@page :first { margin-top: initial; margin-left: unset; margin-right: inherit; counter-reset: unset; }
+		`);
+		const resolver = PageResolver.fromStyleSheets([sheet]);
+		const first = resolver.resolve(0, null, null);
+		const second = resolver.resolve(1, null, null);
+		return {
+			first: { borders: first.borderWidths, margins: first.margins, counterReset: first.counterReset },
+			second: { borders: second.borderWidths, margins: second.margins, counterReset: second.counterReset },
+		};
+	});
+	expect(result.first).toEqual({
+		borders: { top: 0, right: 0, bottom: 5, left: 0 },
+		margins: { top: 0, right: 0, bottom: 10, left: 0 },
+		counterReset: null,
+	});
+	expect(result.second).toEqual({
+		borders: { top: 5, right: 5, bottom: 5, left: 5 },
+		margins: { top: 10, right: 10, bottom: 10, left: 10 },
+		counterReset: "chapter 3",
+	});
+});

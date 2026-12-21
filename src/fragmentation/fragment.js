@@ -12,6 +12,7 @@ import {
 	INLINE_ATOMIC,
 } from "../measurement/collect-inlines.js";
 import { isPseudoElement } from "../handlers/pseudo-elements.js";
+import { closesAroundEmptyInlineWithin, emptyInlineIsWithin } from "./inline-break.js";
 import { ensureFlowContext } from "./flow-context.js";
 import { isMonolithic } from "../layout/layout-helpers.js";
 import { CloneMap } from "./clone-map.js";
@@ -505,7 +506,8 @@ export class Fragment {
 	 * @param {Element|DocumentFragment} container - Target for the reconstructed nodes
 	 * @param {Object} [options]
 	 * @param {{isContinuation: boolean, willContinue: boolean}|null} [options.pseudoContext=null] -
-	 *   Suppress `::before` on continuations and `::after` when another fragment follows.
+	 *   Suppress the containing block's `::before` on continuations and its
+	 *   `::after` when another fragment follows.
 	 * @param {boolean} [options.hasTrailingCollapsibleSpace=false] - trim one
 	 *   trailing space from the last rendered text node
 	 * @param {boolean} [options.isHyphenated=false] - append a hyphen glyph
@@ -530,6 +532,12 @@ export class Fragment {
 		const stack = [];
 		let lastTextNode = null;
 		let i = 0;
+		// The containing block's own pseudos are top-level items. A nested
+		// inline's sit at the ends of its range, so their offsets already place
+		// them in the fragment that starts or ends that inline.
+		const ownPseudo = (element) =>
+			pseudoContext !== null && stack.length === 0 && isPseudoElement(element);
+		const continues = endOffset < textContent.length;
 
 		while (i < items.length) {
 			const item = items[i];
@@ -553,10 +561,29 @@ export class Fragment {
 					current.appendChild(lastTextNode);
 				}
 			} else if (item.type === INLINE_OPEN_TAG) {
-				if (
-					item.startOffset < item.endOffset &&
-					(item.endOffset <= startOffset || item.startOffset >= endOffset)
-				) {
+				// An empty inline occupies no offset of its own: it belongs to the
+				// one fragment whose lines render it, the side of a break that
+				// `SourceOrder.boundary()` puts it on. An inline whose content
+				// ended before this fragment still opens here, as a shell, around
+				// an empty inline that starts this fragment's first line.
+				let outside;
+				if (item.startOffset === item.endOffset) {
+					outside = !emptyInlineIsWithin(items, textContent, i, startOffset, endOffset, continues);
+				} else if (item.startOffset >= endOffset) {
+					outside = true;
+				} else if (item.endOffset > startOffset) {
+					outside = false;
+				} else {
+					outside = !closesAroundEmptyInlineWithin(
+						items,
+						textContent,
+						i,
+						startOffset,
+						endOffset,
+						continues,
+					);
+				}
+				if (outside) {
 					let depth = 1;
 					i++;
 					while (i < items.length && depth > 0) {
@@ -566,7 +593,7 @@ export class Fragment {
 					}
 					continue;
 				}
-				if (pseudoContext && isPseudoElement(item.element)) {
+				if (ownPseudo(item.element)) {
 					const which = item.element.dataset.pseudo;
 					const skip =
 						(which === "before" && pseudoContext.isContinuation) ||
@@ -594,7 +621,7 @@ export class Fragment {
 				}
 			} else if (item.type === INLINE_ATOMIC) {
 				if (item.startOffset >= startOffset && item.startOffset < endOffset) {
-					if (pseudoContext && isPseudoElement(item.element)) {
+					if (ownPseudo(item.element)) {
 						const which = item.element.dataset.pseudo;
 						const skip =
 							(which === "before" && pseudoContext.isContinuation) ||

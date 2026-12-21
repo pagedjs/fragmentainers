@@ -442,6 +442,66 @@ test.describe("createMeasurer", () => {
 			);
 		}
 
+		// Flat offsets of the line starts `offsetAtLine` finds in a 110px
+		// paragraph of 12px monospace glyphs, by line index from 1.
+		async function boxLineStarts(page, html) {
+			return page.evaluate(async (sourceHTML) => {
+				const { createMeasurer, measureLines } = await import("/src/measurement/line-box.js");
+				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const p = document.createElement("p");
+				p.style.cssText = "font: 20px/20px monospace; width: 110px; margin: 0;";
+				p.innerHTML = sourceHTML;
+				document.body.appendChild(p);
+				const { items, textContent } = new DOMLayoutNode(p).children[0].inlineItemsData;
+				const { blockStarts } = measureLines(p);
+				const measurer = createMeasurer();
+				const starts = [];
+				for (let line = 1; line < blockStarts.length; line++) {
+					starts.push(measurer.offsetAtLine(items, blockStarts, line));
+				}
+				p.remove();
+				return { starts, flat: textContent.replaceAll("\uFFFC", "#").replaceAll("\n", "|") };
+			}, html);
+		}
+
+		const BOX = '<span style="display:inline-block;width:12px;height:10px"></span>';
+
+		test("takes an atomic inline that wraps ahead of the line's first character", async ({ page }) => {
+			const result = await boxLineStarts(page, `BBBBBBBBB ${BOX}tail`);
+			expect(result.flat).toBe("BBBBBBBBB #tail");
+			expect(result.starts).toEqual([10]);
+		});
+
+		test("takes the first of several boxes that start the line", async ({ page }) => {
+			const result = await boxLineStarts(page, `BBBBBBBBB ${BOX}${BOX}tail`);
+			expect(result.flat).toBe("BBBBBBBBB ##tail");
+			expect(result.starts).toEqual([10]);
+		});
+
+		test("finds a line that holds only a box and its line break", async ({ page }) => {
+			const result = await boxLineStarts(page, `BBBBBBBBB ${BOX}<br>tail`);
+			expect(result.flat).toBe("BBBBBBBBB #|tail");
+			expect(result.starts).toEqual([10, 12]);
+		});
+
+		test("finds an empty line between two line breaks", async ({ page }) => {
+			const result = await boxLineStarts(page, "one<br><br>two");
+			expect(result.flat).toBe("one||two");
+			expect(result.starts).toEqual([4, 5]);
+		});
+
+		test("leaves a box that ends the previous line on that line", async ({ page }) => {
+			const result = await boxLineStarts(page, `BBBBBBBB${BOX} tail<br>${BOX}<br>end`);
+			expect(result.flat).toBe("BBBBBBBB# tail|#|end");
+			expect(result.starts).toEqual([9, 15, 17]);
+		});
+
+		test("steps over collapsed white space between the box and the first character", async ({ page }) => {
+			const result = await boxLineStarts(page, `BBBBBBBBB ${BOX}\n\t<b>\n</b>tail`);
+			expect(result.flat).toBe("BBBBBBBBB #|\t|tail");
+			expect(result.starts[0]).toBe(10);
+		});
+
 		const WORDS =
 			"lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua".split(
 				" ",

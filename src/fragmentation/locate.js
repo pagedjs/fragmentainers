@@ -4,7 +4,8 @@ import {
 	INLINE_OPEN_TAG,
 	INLINE_TEXT,
 } from "../measurement/collect-inlines.js";
-import { BREAK_TOKEN_INLINE, findChildBreakToken } from "./tokens.js";
+import { emptyInlineIsWithin } from "./inline-break.js";
+import { BREAK_TOKEN_BLOCK, BREAK_TOKEN_INLINE, findChildBreakToken } from "./tokens.js";
 
 function contains(ancestor, descendant) {
 	return (
@@ -43,16 +44,26 @@ function includeRange(range, start, end) {
 	range.end = Math.max(range.end, end);
 }
 
-/** Return the flat text range occupied by an element in InlineItemsData. */
+/**
+ * The flat text range an element occupies in InlineItemsData.
+ *
+ * @param {Object[]} items - InlineItemsData.items array
+ * @param {Element} target
+ * @returns {{ start: number, end: number, emptyInlines: number[] }|null}
+ *   `emptyInlines`: item indexes of the empty inlines in the element, itself
+ *   included, which no offset places. Null when the element has no item.
+ */
 function inlineTargetRange(items, target) {
-	const range = { start: Infinity, end: -Infinity };
+	const range = { start: Infinity, end: -Infinity, emptyInlines: [] };
 	const openRanges = new Map();
 
-	for (const item of items) {
+	for (let index = 0; index < items.length; index++) {
+		const item = items[index];
 		if (item.type === INLINE_OPEN_TAG) {
 			openRanges.set(item.element, [item.startOffset, item.endOffset]);
 			if (item.element === target || contains(target, item.element)) {
 				includeRange(range, item.startOffset, item.endOffset);
+				if (item.startOffset === item.endOffset) range.emptyInlines.push(index);
 			}
 		} else if (item.type === INLINE_CLOSE_TAG) {
 			if (item.element === target || contains(target, item.element)) {
@@ -81,16 +92,21 @@ function locateInline(fragment, inputToken, target, ranges) {
 
 	if (!ranges.has(data)) ranges.set(data, inlineTargetRange(data.items, target));
 	const range = ranges.get(data);
-	if (!range || range.start >= range.end) {
+	if (!range || range.start > range.end) {
 		return { found: false, precise: false, continuation: false };
 	}
 
 	const start = inputToken?.type === BREAK_TOKEN_INLINE ? inputToken.textOffset : 0;
-	const end =
-		fragment.breakToken?.type === BREAK_TOKEN_INLINE
-			? fragment.breakToken.textOffset
-			: data.textContent.length;
-	const found = range.start < end && range.end > start;
+	const continues = fragment.breakToken?.type === BREAK_TOKEN_INLINE;
+	const end = continues ? fragment.breakToken.textOffset : data.textContent.length;
+	// An empty inline occupies no offset: it is in the one fragment whose
+	// lines render it, as `Fragment.buildInlineContent()` composes it. An
+	// inline that closes around one is composed there too, as a shell.
+	const found =
+		(range.start < range.end && range.start < end && range.end > start) ||
+		range.emptyInlines.some((index) =>
+			emptyInlineIsWithin(data.items, data.textContent, index, start, end, continues),
+		);
 	return {
 		found,
 		precise: found,
@@ -126,8 +142,11 @@ function locateInFragment(fragment, inputToken, target, ranges) {
 		return { found: true, precise: false, continuation: isContinuation(inputToken) };
 	}
 
+	// Past its block-end the box is composed as an emptied shell: a cell or
+	// item that finished on an earlier fragmentainer renders no descendant here.
+	const isPastBlockEnd = inputToken?.type === BREAK_TOKEN_BLOCK && inputToken.isAtBlockEnd;
 	const hasNodeChildren = (fragment.childFragments ?? []).some((child) => child.node);
-	if (element && !hasNodeChildren && contains(element, target)) {
+	if (element && !hasNodeChildren && !isPastBlockEnd && contains(element, target)) {
 		// A leaf block is composed with cloneNode(true), so a source descendant
 		// with no LayoutNode of its own occupies the same fragment interval.
 		return { found: true, precise: false, continuation: isContinuation(inputToken) };

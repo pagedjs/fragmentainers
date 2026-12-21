@@ -118,6 +118,42 @@ export function tokenizeSelector(selector) {
 }
 
 /**
+ * Replace every nesting selector (`&`, CSS Nesting 1 §4) in a selector,
+ * leaving an ampersand inside a string or an attribute selector alone.
+ *
+ * @param {string} selector
+ * @param {string} replacement - Selector text to stand in for `&`
+ * @returns {string}
+ */
+export function replaceNestingSelector(selector, replacement) {
+	let out = "";
+	let inString = null;
+	let bracket = 0;
+	for (let i = 0; i < selector.length; i++) {
+		const ch = selector[i];
+		if (ch === "\\") {
+			out += selector.slice(i, i + 2);
+			i++;
+			continue;
+		}
+		if (inString) {
+			if (ch === inString) inString = null;
+		} else if (ch === '"' || ch === "'") {
+			inString = ch;
+		} else if (ch === "[") {
+			bracket++;
+		} else if (ch === "]") {
+			bracket--;
+		} else if (ch === "&" && bracket === 0) {
+			out += replacement;
+			continue;
+		}
+		out += ch;
+	}
+	return out;
+}
+
+/**
  * Compare selector specificity in ascending cascade order.
  * @param {number[]} a
  * @param {number[]} b

@@ -1,4 +1,5 @@
 import { BREAK_TOKEN_INLINE } from "./tokens.js";
+import { emptyInlineFollowsBreak } from "./inline-break.js";
 import { INLINE_CLOSE_TAG, INLINE_OPEN_TAG } from "../measurement/collect-inlines.js";
 
 /** @import { BreakToken } from "./tokens.js" */
@@ -33,6 +34,24 @@ function resumeToken(token) {
 		current = next;
 	}
 	return current;
+}
+
+/**
+ * The child tokens that each continue a flow of their own. A flex line or
+ * grid row token wraps its items' tokens under the container's own node, so
+ * its children stand in for it.
+ *
+ * @param {BreakToken} token
+ * @returns {BreakToken[]}
+ */
+function flowTokens(token) {
+	const flows = [];
+	for (const child of token.childBreakTokens ?? []) {
+		if (child.isRepeated) continue;
+		if (child.node === token.node) flows.push(...flowTokens(child));
+		else flows.push(child);
+	}
+	return flows;
 }
 
 /**
@@ -130,16 +149,69 @@ export class SourceOrder {
 	/**
 	 * The source position where layout resumes after a break token.
 	 *
+	 * Parallel flows (CSS Fragmentation 3 §2.1) each resume at their own
+	 * point: the cells of a table row, the items of a flex line or grid row,
+	 * and the content beside a box whose overflow continues. The boundary
+	 * answers for a node by the flow that holds it, so a cell that finished
+	 * is before the boundary even when a cell ahead of it in source order
+	 * still continues.
+	 *
 	 * @param {BreakToken|null} breakToken
 	 * @returns {SourceBoundary|null} Null for a null token.
 	 * @throws {Error} when the token names a node outside the indexed source
 	 */
 	boundary(breakToken) {
 		if (!breakToken) return null;
-		const token = resumeToken(breakToken);
+		const resolved = this.#resolve(resumeToken(breakToken));
+		return new SourceBoundary(resolved.node, (node) => {
+			const position = this.position(node);
+			if (position === null) throw new Error("Node is outside the source order");
+			return this.#startsAtOrAfter(breakToken, node, position);
+		});
+	}
+
+	#resolve(token) {
 		const resolved = token.type === BREAK_TOKEN_INLINE ? this.#inlineBoundary(token) : this.#blockBoundary(token);
 		if (!resolved) throw new Error(`Break token for ${token.node?.debugName ?? "unknown node"} is outside the source order`);
-		return new SourceBoundary(this, resolved);
+		return resolved;
+	}
+
+	/**
+	 * Whether `node` starts at or after the point where `token` resumes the
+	 * flow that holds it. A child token speaks for the nodes in its own
+	 * subtree; the rest of the box is ordered against the last child token,
+	 * the one in-flow layout stopped at if it stopped.
+	 *
+	 * @param {BreakToken} token
+	 * @param {Node} node
+	 * @param {number} position - `node`'s source position
+	 * @returns {boolean}
+	 */
+	#startsAtOrAfter(token, node, position) {
+		const flows = token.type === BREAK_TOKEN_INLINE || token.isBreakBefore ? [] : flowTokens(token);
+		let last = null;
+		// Children the box has not reached follow every child token.
+		let stopped = !(token.hasSeenAllChildren || token.isAtBlockEnd);
+		for (const child of flows) {
+			const range = this.#range(child.node);
+			if (!range) continue;
+			// A node inserted after indexing sits half a step past its
+			// predecessor, still short of the next subtree's first index. Past
+			// the subtree's last index that is either its last child or its
+			// next sibling, which belongs to this flow.
+			const inside =
+				position <= range.end || !range.container || range.container.contains(node);
+			if (inside && position >= range.start && position < range.end + 1) {
+				return !child.isComplete && this.#startsAtOrAfter(child, node, position);
+			}
+			if (!last || range.start > last.start) last = range;
+			if (child.continuesInFlow) stopped = true;
+		}
+		if (last) return position > last.end && stopped;
+
+		const { position: at, inclusive, container } = this.#resolve(token);
+		if (container && (container === node || container.contains(node))) return false;
+		return inclusive ? position >= at : position > at;
 	}
 
 	// Break before: the box starts at the boundary. Otherwise a box whose
@@ -151,6 +223,13 @@ export class SourceOrder {
 		if (token.isBreakBefore) {
 			return { node: token.node.element, position: range.start, inclusive: true, container: null };
 		}
+		// Break between flex lines or grid rows: no item has a token, and the
+		// container names the line it resumes at by its first item.
+		const item = token.algorithmData?.resumeItem;
+		const itemRange = item ? this.#range(item) : null;
+		if (itemRange) {
+			return { node: item.element, position: itemRange.start, inclusive: true, container: null };
+		}
 		if (token.hasSeenAllChildren || token.isAtBlockEnd) {
 			return { node: token.node.element, position: range.end, inclusive: false, container: range.container };
 		}
@@ -158,27 +237,47 @@ export class SourceOrder {
 	}
 
 	// The resume item is the first that starts at or after the token's flat
-	// offset, or the text item the offset splits.
+	// offset, or the text item the offset splits. An empty inline occupies no
+	// offset: `emptyInlineFollowsBreak` says which side of the break renders
+	// it, and one left before the break moves the boundary past its subtree.
 	#inlineBoundary(token) {
 		const items = token.node.inlineItemsData?.items ?? [];
+		const textContent = token.node.inlineItemsData?.textContent ?? "";
 		const offset = token.textOffset;
 		const openEnd = new Map();
-		for (const item of items) {
+		const emptyBefore = new Set();
+		// Boundary after the subtree that closes last before the break. A
+		// subtree whose position is unknown leaves the token unresolved.
+		let closed = null;
+		let hasClosed = false;
+		for (let index = 0; index < items.length; index++) {
+			const item = items[index];
 			if (item.type === INLINE_OPEN_TAG) {
 				openEnd.set(item.element, item.endOffset);
-				if (item.startOffset >= offset) return this.#atStart(item.element);
-				continue;
+				if (item.startOffset < item.endOffset) {
+					if (item.startOffset < offset) continue;
+				} else if (!emptyInlineFollowsBreak(items, textContent, index, offset)) {
+					if (item.startOffset >= offset) emptyBefore.add(item.element);
+					continue;
+				}
+				return hasClosed ? closed : this.#atStart(item.element);
 			}
 			if (item.type === INLINE_CLOSE_TAG) {
-				if (openEnd.get(item.element) >= offset) return this.#afterSubtree(item.element);
+				if (openEnd.get(item.element) < offset) continue;
+				if (!hasClosed || emptyBefore.has(item.element)) {
+					closed = this.#afterSubtree(item.element);
+					hasClosed = true;
+				}
 				continue;
 			}
 			if (item.endOffset <= offset) continue;
+			if (hasClosed) return closed;
 			const node = item.domNode ?? item.element;
 			if (item.startOffset >= offset) return this.#atStart(node);
 			const position = this.position(node);
 			return position === null ? null : { node, position, inclusive: false, container: null };
 		}
+		if (hasClosed) return closed;
 		const last = items.at(-1);
 		return last ? this.#afterSubtree(last.domNode ?? last.element) : null;
 	}
@@ -200,27 +299,23 @@ export class SourceOrder {
  * @returns {SourceBoundary} Source boundary
  */
 export class SourceBoundary {
-	#order;
 	#node;
-	#position;
-	#inclusive;
-	#container;
+	#startsAtOrAfter;
 
 	/**
-	 * @param {SourceOrder} order
-	 * @param {{ node: Node|null, position: number, inclusive: boolean, container: Node|null }} resolved
+	 * @param {Node|null} node - Source node the first unfinished flow resumes at or after
+	 * @param {(node: Node) => boolean} startsAtOrAfter - Orders a node against
+	 *   the resume point of the flow that holds it
 	 */
-	constructor(order, { node, position, inclusive, container }) {
-		this.#order = order;
+	constructor(node, startsAtOrAfter) {
 		this.#node = node;
-		this.#position = position;
-		this.#inclusive = inclusive;
-		this.#container = container;
+		this.#startsAtOrAfter = startsAtOrAfter;
 	}
 
 	/**
 	 * The source node the break token resumes at or after. Null for a box
-	 * with no element of its own, such as an anonymous block.
+	 * with no element of its own, such as an anonymous block. With parallel
+	 * flows it is the resume point of the first unfinished one.
 	 *
 	 * @returns {Node|null}
 	 */
@@ -231,16 +326,14 @@ export class SourceBoundary {
 	/**
 	 * Whether `node` starts at or after this boundary. Descendants of a box
 	 * the boundary follows are before it; an ancestor of the resume point
-	 * started before it.
+	 * started before it. A node in a parallel flow is ordered against that
+	 * flow's own resume point.
 	 *
 	 * @param {Node} node
 	 * @returns {boolean}
 	 * @throws {Error} when `node` is outside the indexed source
 	 */
 	isAtOrAfter(node) {
-		if (this.#container && (this.#container === node || this.#container.contains(node))) return false;
-		const position = this.#order.position(node);
-		if (position === null) throw new Error("Node is outside the source order");
-		return this.#inclusive ? position >= this.#position : position > this.#position;
+		return this.#startsAtOrAfter(node);
 	}
 }

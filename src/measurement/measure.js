@@ -1,17 +1,13 @@
 import { DOMLayoutNode } from "../layout/layout-node.js";
 import { isForcedBreakValue } from "../fragmentation/tokens.js";
-import {
-	compareSpecificity,
-	selectorSpecificity,
-	splitSelectorList,
-} from "../styles/selector-utils.js";
-import { walkSheets, wrappersActive } from "../styles/walk-rules.js";
 import { isPersistent } from "../markers.js";
-import { uaDisplay } from "../styles/ua-defaults.js";
+import { hiddenDisplay, uaDisplay } from "../styles/ua-defaults.js";
 import { FlowContext } from "../fragmentation/flow-context.js";
 import { SourceOrder } from "../fragmentation/source-order.js";
 import "../components/content-measure.js";
 import { hasNonCollapsibleText } from "../styles/css-values.js";
+import { cascadedValue } from "../styles/css-wide-keywords.js";
+import { collectDeclarations, elementDeclarations } from "../styles/rule-cascade.js";
 
 export {
 	measureElementBlockSize,
@@ -19,136 +15,68 @@ export {
 	measureCellIntrinsicBlockSize,
 } from "./block-size.js";
 
-// Ascending cascade order: higher specificity / later source wins (sorts last).
-function cascadeLess(x, y) {
-	const c = compareSpecificity(x.spec, y.spec);
-	if (c !== 0) return c;
-	return x.order - y.order;
-}
+// Layer identity of presentational hints, which sit below every author layer.
+const PRESENTATIONAL_HINT = Symbol("presentational-hint");
+
+const BREAK_PROPERTIES = ["break-before", "break-after", "page"];
 
 /**
  * Resolve break-before, break-after, and page values for top-level
  * elements by walking CSSStyleSheet rules and matching selectors.
  * Works on elements in a DocumentFragment (no live DOM needed).
  *
+ * A value that cannot be read off the document — `var()`, or a rule in a
+ * group the walk does not evaluate — resolves as `auto`. The element then
+ * starts no segment of its own, and layout reads its break properties from
+ * computed style inside the segment that holds it.
+ *
  * @param {Element[]} elements — top-level child elements
  * @param {CSSStyleSheet[]} styles — adopted stylesheets
  * @returns {{ breakBefore: string, breakAfter: string, page: string|null }[]}
  */
 function resolveBreakProperties(elements, styles) {
-	const breakRules = [];
-	let order = 0;
-	walkSheets(styles, (rule, wrappers) => {
-		if (!rule.style || !rule.selectorText) return;
-		if (!wrappersActive(wrappers)) return;
-		const st = rule.style;
-		const bb = st.getPropertyValue("break-before").trim();
-		const ba = st.getPropertyValue("break-after").trim();
-		const pg = st.getPropertyValue("page").trim();
-		if (!bb && !ba && !pg) return;
-		for (const selector of splitSelectorList(rule.selectorText)) {
-			breakRules.push({
-				selector,
-				spec: selectorSpecificity(selector),
-				order: order++,
-				breakBefore: bb,
-				breakAfter: ba,
-				page: pg,
-				bbImp: st.getPropertyPriority("break-before") === "important",
-				baImp: st.getPropertyPriority("break-after") === "important",
-				pgImp: st.getPropertyPriority("page") === "important",
-			});
-		}
-	});
+	const rules = collectDeclarations(styles, BREAK_PROPERTIES);
+	// CSS Fragmentation 3 §3.1, CSS Page 3 §8.1: none of the three inherits,
+	// and each is initially `auto`.
+	// Inherit: the parent is the flow root, whose own values are not read
+	// here, so it resolves as `auto`. For `page` that names the same page,
+	// because `auto` uses the parent's.
+	const defaults = { initial: "auto", unresolved: "auto" };
 
 	return elements.map((el) => {
-		const matched = breakRules.filter((r) => {
-			try {
-				return el.matches(r.selector);
-			} catch {
-				return false;
-			}
-		});
-		matched.sort(cascadeLess);
-
-		const inlineBB = el.style.breakBefore;
-		const inlineBA = el.style.breakAfter;
-		const inlinePG = el.style.page;
-		const inlineBBImp = el.style.getPropertyPriority("break-before") === "important";
-		const inlineBAImp = el.style.getPropertyPriority("break-after") === "important";
-		const inlinePGImp = el.style.getPropertyPriority("page") === "important";
-
-		let breakBefore = "auto";
-		let breakAfter = "auto";
-		let page = null;
-		// CSS Cascade L4 §6.1: apply normal declarations before !important.
-		// Within each group, ascending order leaves the winning rule last;
-		// inline declarations follow stylesheet rules.
-		for (const r of matched) {
-			if (r.breakBefore && !r.bbImp) breakBefore = r.breakBefore;
-			if (r.breakAfter && !r.baImp) breakAfter = r.breakAfter;
-			if (r.page && !r.pgImp) page = r.page;
-		}
-		if (inlineBB && !inlineBBImp) breakBefore = inlineBB;
-		if (inlineBA && !inlineBAImp) breakAfter = inlineBA;
-		if (inlinePG && !inlinePGImp) page = inlinePG;
-		for (const r of matched) {
-			if (r.breakBefore && r.bbImp) breakBefore = r.breakBefore;
-			if (r.breakAfter && r.baImp) breakAfter = r.breakAfter;
-			if (r.page && r.pgImp) page = r.page;
-		}
-		if (inlineBB && inlineBBImp) breakBefore = inlineBB;
-		if (inlineBA && inlineBAImp) breakAfter = inlineBA;
-		if (inlinePG && inlinePGImp) page = inlinePG;
-
-		if (page === "auto" || !page) page = null;
-		return { breakBefore: breakBefore || "auto", breakAfter: breakAfter || "auto", page };
+		const declared = elementDeclarations(el, rules);
+		const value = (property) => cascadedValue(declared(property), defaults);
+		const page = value("page");
+		return {
+			breakBefore: value("break-before"),
+			breakAfter: value("break-after"),
+			page: page === "auto" ? null : page,
+		};
 	});
 }
 
 /**
  * Resolve effective `display` for elements in a DocumentFragment.
  * getComputedStyle is unreliable off-document, so match rules manually.
+ *
+ * @param {Element[]} elements — top-level child elements
+ * @param {import("../styles/rule-cascade.js").CollectedRules} rules — the
+ *   adopted stylesheets' `display` declarations
+ * @returns {(string|null)[]} Null where no rule or UA default is known, or
+ *   the value cannot be read off the document
  */
-function resolveDisplayValues(elements, styles) {
-	const displayRules = [];
-	let order = 0;
-	walkSheets(styles, (rule, wrappers) => {
-		if (!rule.style || !rule.selectorText) return;
-		if (!wrappersActive(wrappers)) return;
-		const d = rule.style.getPropertyValue("display").trim();
-		if (!d) return;
-		const imp = rule.style.getPropertyPriority("display") === "important";
-		for (const selector of splitSelectorList(rule.selectorText)) {
-			displayRules.push({
-				selector,
-				spec: selectorSpecificity(selector),
-				order: order++,
-				display: d,
-				imp,
-			});
-		}
-	});
-
+function resolveDisplayValues(elements, rules) {
 	return elements.map((el) => {
-		const matched = displayRules.filter((r) => {
-			try {
-				return el.matches(r.selector);
-			} catch {
-				return false;
-			}
+		const declarations = elementDeclarations(el, rules)("display");
+		const hidden = hiddenDisplay(el);
+		if (hidden) declarations.unshift({ value: hidden, layer: PRESENTATIONAL_HINT, rank: -1 });
+		return cascadedValue(declarations, {
+			// CSS Display 3 §2: not inherited, initial `inline`.
+			initial: "inline",
+			// The parent is the body stand-in, which always generates a box.
+			parent: "block",
+			ua: uaDisplay(el),
 		});
-		matched.sort(cascadeLess);
-		const inlineD = el.style.display;
-		const inlineImp = el.style.getPropertyPriority("display") === "important";
-		// The UA origin sits below the author origin, so it only seeds the
-		// value: any author or inline declaration replaces it.
-		let display = uaDisplay(el);
-		for (const r of matched) if (!r.imp) display = r.display;
-		if (inlineD && !inlineImp) display = inlineD;
-		for (const r of matched) if (r.imp) display = r.display;
-		if (inlineD && inlineImp) display = inlineD;
-		return display;
 	});
 }
 
@@ -222,6 +150,8 @@ export class Measurer {
 	#allNodes = null;
 	#flowElements = null;
 	#breakProps = null;
+	/** @type {import("../styles/rule-cascade.js").CollectedRules|null} */
+	#displayRules = null;
 	#persistent = [];
 	#nodes = null;
 	#segmentOf = null;
@@ -297,7 +227,8 @@ export class Measurer {
 		const persistentSet = new Set(this.#persistent);
 
 		// Resolve break properties only for non-persistent elements
-		const displays = resolveDisplayValues(elements, this.#styles);
+		this.#displayRules = collectDeclarations(this.#styles, ["display"]);
+		const displays = resolveDisplayValues(elements, this.#displayRules);
 		// A skip-tag element generates no box, and #buildSegmentChildren drops
 		// it when the segment's children are built. Left in the flow list it
 		// would still take break properties and split a run of same-named pages

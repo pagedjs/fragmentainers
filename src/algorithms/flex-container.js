@@ -118,7 +118,11 @@ export class FlexAlgorithm {
 					this.#constraintSpace.fragmentainerBlockSize -
 						this.#constraintSpace.blockOffsetInFragmentainer
 			) {
-				this.#containerBreakToken = this.#buildContainerBreakTokenForLine(lineIdx + 1, []);
+				this.#containerBreakToken = this.#buildContainerBreakTokenForLine(
+					lineIdx + 1,
+					[],
+					flexLines[lineIdx + 1][0],
+				);
 				break;
 			}
 			this.#blockOffset += rowGap;
@@ -229,14 +233,22 @@ export class FlexAlgorithm {
 			containerToken.sequenceNumber = (this.#breakToken?.sequenceNumber ?? -1) + 1;
 			containerToken.childBreakTokens = [result.breakToken];
 			containerToken.hasSeenAllChildren = false;
-			containerToken.algorithmData = { type: ALGORITHM_FLEX, flexLineIndex: 0 };
+			containerToken.algorithmData = { type: ALGORITHM_FLEX, flexLineIndex: 0, resumeItem: null };
 			fragment.breakToken = containerToken;
 		}
 
 		return { fragment, breakToken: fragment.breakToken || null };
 	}
 
-	#buildContainerBreakTokenForLine(flexLineIndex, childBreakTokens) {
+	/**
+	 * @param {number} flexLineIndex - Line the container resumes at
+	 * @param {BlockBreakToken[]} childBreakTokens - The broken line's token, if it broke inside
+	 * @param {LayoutNode|null} [resumeItem] - First item of the resume line
+	 *   when no item of it has a token: the break fell between two lines, and
+	 *   an index alone does not say where in the source layout resumes.
+	 * @returns {BlockBreakToken}
+	 */
+	#buildContainerBreakTokenForLine(flexLineIndex, childBreakTokens, resumeItem = null) {
 		const token = new BlockBreakToken(this.#node);
 		token.consumedBlockSize = (this.#breakToken?.consumedBlockSize || 0) + this.#blockOffset;
 		token.sequenceNumber = (this.#breakToken?.sequenceNumber ?? -1) + 1;
@@ -245,6 +257,7 @@ export class FlexAlgorithm {
 		token.algorithmData = {
 			type: ALGORITHM_FLEX,
 			flexLineIndex,
+			resumeItem,
 		};
 		return token;
 	}

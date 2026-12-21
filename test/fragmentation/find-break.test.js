@@ -101,6 +101,37 @@ test.describe("findBreakBefore", () => {
 		expect(results).toEqual([60]);
 	});
 
+	test("ends before the line an anchor box wraps onto", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+			const { findBreakBefore } = await import("/src/fragmentation.js");
+			const { LayoutHandler } = await import("/src/handlers/handler.js");
+
+			let extent = null;
+			class Probe extends LayoutHandler {
+				afterContentLayout({ fragment, breakToken }) {
+					const anchor = fragment.childFragments[0].node.element.querySelector("#anchor");
+					extent ??= findBreakBefore({ fragment, anchor, breakToken, boundary: "line" });
+					return null;
+				}
+			}
+			const original = Fragmenter.handlers;
+			Fragmenter.handlers = [...original, Probe];
+			try {
+				const template = document.createElement("template");
+				// Nine 12px glyphs fill the 110px line, so the box starts line 3.
+				template.innerHTML = '<p style="margin:0;font:20px/20px monospace;orphans:1;widows:1">L1<br>L2<br>BBBBBBBBB <span id="anchor" style="display:inline-block;width:12px;height:10px"></span>tail<br>L5</p>';
+				const flow = new Fragmenter(template.content, { width: 110, height: 400 });
+				flow.flow();
+				flow.destroy();
+				return extent;
+			} finally {
+				Fragmenter.handlers = original;
+			}
+		});
+		expect(result).toBe(60);
+	});
+
 	test("returns null for an anchor outside the fragment and rejects unknown boundaries", async ({ page }) => {
 		const results = await findBreaks(page, {
 			height: 400,

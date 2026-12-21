@@ -117,7 +117,7 @@ export class GridAlgorithm {
 					this.#constraintSpace.fragmentainerBlockSize -
 						this.#constraintSpace.blockOffsetInFragmentainer
 			) {
-				this.#buildContainerBreakToken(rowIdx + 1);
+				this.#buildContainerBreakToken(rowIdx + 1, [], false, gridRows[rowIdx + 1][0]);
 				break;
 			}
 			this.#blockOffset += rowGap;
@@ -210,7 +210,15 @@ export class GridAlgorithm {
 		return { fragment: rowFragment, breakToken: rowToken, anyBroke };
 	}
 
-	#buildContainerBreakToken(rowIndex, childBreakTokens = [], isAtBlockEnd = false) {
+	/**
+	 * @param {number} rowIndex - Row the container resumes at
+	 * @param {BlockBreakToken[]} [childBreakTokens] - The broken row's token, if it broke inside
+	 * @param {boolean} [isAtBlockEnd]
+	 * @param {LayoutNode|null} [resumeItem] - First item of the resume row when
+	 *   no item of it has a token: the break fell between two rows, and an
+	 *   index alone does not say where in the source layout resumes.
+	 */
+	#buildContainerBreakToken(rowIndex, childBreakTokens = [], isAtBlockEnd = false, resumeItem = null) {
 		const token = new BlockBreakToken(this.#node);
 		token.consumedBlockSize = (this.#breakToken?.consumedBlockSize || 0) + this.#blockOffset;
 		token.sequenceNumber = (this.#breakToken?.sequenceNumber ?? -1) + 1;
@@ -222,6 +230,7 @@ export class GridAlgorithm {
 		token.algorithmData = {
 			type: ALGORITHM_GRID,
 			rowIndex,
+			resumeItem,
 		};
 		this.#containerBreakToken = token;
 	}

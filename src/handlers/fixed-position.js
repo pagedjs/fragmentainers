@@ -4,6 +4,7 @@ import { ConstraintSpace } from "../fragmentation/constraint-space.js";
 import { FRAGMENTATION_NONE, FRAGMENTATION_PAGE } from "../fragmentation/constraint-space.js";
 import { compareSpecificity, selectorSpecificity, splitSelectorList } from "../styles/selector-utils.js";
 import { wrappersActive } from "../styles/walk-rules.js";
+import { STYLE_ATTRIBUTE, cascadedValue, layerOf } from "../styles/css-wide-keywords.js";
 import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
 
 const MARKER_OWNER = "fixed-position";
@@ -96,8 +97,9 @@ class FixedPosition extends LayoutHandler {
 		}
 		if (!position || !wrappersActive(wrappers)) return;
 		const important = rule.style.getPropertyPriority("position") === "important";
+		const layer = layerOf(wrappers);
 		for (const selector of splitSelectorList(rule.selectorText)) {
-			this.#positions.push({ selector, position, important, spec: selectorSpecificity(selector) });
+			this.#positions.push({ selector, position, important, layer, spec: selectorSpecificity(selector) });
 		}
 	}
 
@@ -145,19 +147,35 @@ class FixedPosition extends LayoutHandler {
 		this.#marked.clear();
 	}
 
+	/**
+	 * Whether the element's declared `position` cascades to `fixed`. Detached
+	 * segments have no computed style, so the rules are matched by hand.
+	 *
+	 * @param {Element} el
+	 * @returns {boolean}
+	 */
 	#isFixed(el) {
-		const inline = el.style.position;
-		const important = el.style.getPropertyPriority("position") === "important";
-		for (let i = this.#positions.length - 1; i >= 0; i--) {
-			const rule = this.#positions[i];
-			if (inline && (important || !rule.important)) return inline === "fixed";
+		// #positions is in ascending cascade order; the style attribute follows
+		// the rules of its importance.
+		const normal = [];
+		const important = [];
+		for (const rule of this.#positions) {
 			try {
-				if (el.matches(rule.selector)) return rule.position === "fixed";
+				if (!el.matches(rule.selector)) continue;
 			} catch {
 				continue;
 			}
+			(rule.important ? important : normal).push({ value: rule.position, layer: rule.layer });
 		}
-		return inline === "fixed";
+		const inline = el.style.position;
+		if (inline) {
+			const target = el.style.getPropertyPriority("position") === "important" ? important : normal;
+			target.push({ value: inline, layer: STYLE_ATTRIBUTE });
+		}
+		// CSS Positioned Layout 3 §2: not inherited, initial `static`.
+		// Inherit: only a fixed parent would matter, and its deep clone already
+		// covers the child.
+		return cascadedValue([...normal, ...important], { initial: "static" }) === "fixed";
 	}
 
 	/**

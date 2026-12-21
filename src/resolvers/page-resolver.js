@@ -2,6 +2,7 @@ import { ConstraintSpace, FRAGMENTATION_PAGE } from "../fragmentation/constraint
 import { BREAK_TOKEN_INLINE } from "../fragmentation/tokens.js";
 import { toPx } from "../styles/css-values.js";
 import { walkRules } from "../styles/walk-rules.js";
+import { cascadedValue } from "../styles/css-wide-keywords.js";
 import { parseAnPlusB, matchesAnPlusB } from "../styles/an-plus-b.js";
 import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
 
@@ -418,17 +419,15 @@ export class PageResolver {
 					}
 					return b.rule.compareSpecificity(a.rule) || b.index - a.index;
 				});
-			const revertedLayers = new Set();
-			for (const { rule, value } of candidates) {
-				if (revertedLayers.has(rule.layer)) continue;
-				if (value === "revert") return null;
-				if (value === "revert-layer") {
-					revertedLayers.add(rule.layer);
-					continue;
-				}
-				return value;
-			}
-			return null;
+			// None of the properties read here inherits, and no UA rule sets
+			// them, so each CSS-wide keyword but `revert-layer` leaves the
+			// property unset.
+			// Inherit: the page context's parent is the root element, which is
+			// not read; it resolves as the initial value too.
+			return cascadedValue(
+				candidates.reverse().map(({ rule, value }) => ({ value, layer: rule.layer })),
+				{ initial: null },
+			);
 		};
 		for (const [field, property] of [["size", "size"], ["pageOrientation", "page-orientation"],
 			["counterReset", "counter-reset"], ["counterIncrement", "counter-increment"]]) {

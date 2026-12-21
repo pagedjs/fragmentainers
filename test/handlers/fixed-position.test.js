@@ -530,6 +530,41 @@ test.describe("position: fixed in paged media (browser)", () => {
 		expect(result).toEqual(["oneD", "ABCD", "threeD"]);
 	});
 
+	test("resolves CSS-wide position keywords before repeating in other segments", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync(`
+				section + section { break-before: page; }
+				@layer base { .layered { position: fixed; } }
+				.layered { position: revert-layer; }
+				.pin { position: fixed; }
+				div.unpin { position: unset; }
+				div.rolled { position: revert-layer; }
+			`);
+			const template = document.createElement("template");
+			template.innerHTML = `
+				<section>one</section>
+				<section>
+					<div class="layered">A</div>
+					<div class="pin unpin">B</div>
+					<div class="pin rolled">C</div>
+					<div class="pin" style="position: revert-layer">D</div>
+				</section>
+				<section>three</section>
+			`;
+			const flow = new Fragmenter(template.content, {
+				width: 300, height: 200, type: "page", styles: [sheet],
+			});
+			try {
+				return [...flow].map((page) => page.textContent.replace(/\s/g, ""));
+			} finally {
+				flow.destroy();
+			}
+		});
+		expect(result).toEqual(["oneAD", "BCAD", "threeAD"]);
+	});
+
 	test("fixed header reduces available page space", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
