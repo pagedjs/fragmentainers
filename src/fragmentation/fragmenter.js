@@ -32,7 +32,7 @@ import { defaultHandlers } from "../handlers/catalog.js";
 import { HandlerList } from "../handlers/handler-list.js";
 import { LayoutHandler } from "../handlers/handler.js";
 import { UA_DEFAULTS } from "../styles/ua-defaults.js";
-import { buildCompositeText, buildUaLayerText } from "../styles/composite-sheet.js";
+import { buildCompositeText, buildUaLayerText, stylesFirstLetter } from "../styles/composite-sheet.js";
 
 // Content that can declare counters without a processed rule.
 const INLINE_COUNTERS = "[style*=counter i], style, link";
@@ -496,6 +496,8 @@ export class Fragmenter extends Iterator {
 	#countersDeclared = true;
 	// Whether the content can declare a counter without a processed rule.
 	#inlineCounters = true;
+	// Whether a stylesheet that reaches the output can style first letters.
+	#firstLetterStyled = true;
 	#pageCounter = 0;
 	#contentStyles = null;
 	#isPageBased = false;
@@ -1887,6 +1889,9 @@ export class Fragmenter extends Iterator {
 			this.#inlineCounters = content.querySelector(INLINE_COUNTERS) !== null;
 			this.#counterStyles = null;
 			this.#counterStyleNames = null;
+			this.#firstLetterStyled =
+				content.querySelector("style, link") !== null ||
+				stylesFirstLetter([...styles, ...document.styleSheets, ...document.adoptedStyleSheets]);
 			this.#measurer = new Measurer(content, layoutStyles, this.#flowContext, {
 				inheritWritingMode: !this.#isPageBased,
 				isPageBased: this.#isPageBased,
@@ -2211,7 +2216,7 @@ export class Fragmenter extends Iterator {
 		const text = buildCompositeText(
 			[...this.#flowContext.styleSheets],
 			this.#flowContext.handlers.getInjectedSheet(),
-			{ isPageBased: this.#isPageBased, withUaLayer },
+			{ isPageBased: this.#isPageBased, withUaLayer, withFirstLetter: this.#firstLetterStyled },
 		);
 		// A segment that added no normalization rules leaves the text as it
 		// was; reinstalling it would only cost the layout.

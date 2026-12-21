@@ -201,6 +201,31 @@ test.describe("Text of materialized pseudo elements", () => {
 		});
 	}
 
+	for (const [label, css, expected] of [
+		["no box of its own", "", "0px"],
+		["the reset, when an author styles first letters", "section::first-letter { padding-left: 9px; }", "0px"],
+	]) {
+		test(`the first letter of a continuation gets ${label}`, async ({ page }) => {
+			const pages = await page.evaluate(async (css) => {
+				const { Fragmenter } = await import("/src/index.js");
+				const sheet = new CSSStyleSheet();
+				sheet.replaceSync(`p { margin: 0; height: 60px; } ${css}`);
+				document.adoptedStyleSheets.push(sheet);
+				const template = document.createElement("template");
+				template.innerHTML = "<section><p>a</p><p>b</p></section>";
+				const flow = new Fragmenter(template.content, { width: 300, height: 100, styles: [sheet] });
+				document.body.append(...flow);
+				return {
+					padding: getComputedStyle(document.querySelector("[data-split-from]"), "::first-letter").paddingLeft,
+					resets: document.adoptedStyleSheets.some((s) =>
+						[...s.cssRules].some((rule) => rule.cssText.includes("[data-split-from]::first-letter")),
+					),
+				};
+			}, css);
+			expect(pages).toEqual({ padding: expected, resets: css !== "" });
+		});
+	}
+
 	test("a page yielded before layout settled shows the settled text", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/index.js");

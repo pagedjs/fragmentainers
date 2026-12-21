@@ -74,17 +74,6 @@ const OVERRIDES_TEXT = `
   counter-reset: unset !important;
 }
 
-[data-split-from]::first-letter {
-  color: unset !important;
-  font-size: unset !important;
-  font-weight: unset !important;
-  font-family: unset !important;
-  line-height: unset !important;
-  float: unset !important;
-  padding: unset !important;
-  margin: unset !important;
-}
-
 [data-split-from]::before {
   content: none !important;
 }
@@ -282,7 +271,26 @@ ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
 
 `;
 
-const OVERRIDES = new CSSStyleSheet();
-OVERRIDES.replaceSync(OVERRIDES_TEXT);
+/**
+ * Resets an author's `::first-letter` on continuations. Any such rule puts
+ * the letter in a box of its own, and Chromium leaves a text node whose only
+ * character went into that box out of a tagged PDF, so a flow installs it
+ * only when some stylesheet styles first letters.
+ */
+const FIRST_LETTER_OVERRIDES_TEXT = `
+[data-split-from]::first-letter {
+  color: unset !important;
+  font-size: unset !important;
+  font-weight: unset !important;
+  font-family: unset !important;
+  line-height: unset !important;
+  float: unset !important;
+  padding: unset !important;
+  margin: unset !important;
+}
+`;
 
-export { OVERRIDES, OVERRIDES_TEXT };
+const OVERRIDES = new CSSStyleSheet();
+OVERRIDES.replaceSync(FIRST_LETTER_OVERRIDES_TEXT + OVERRIDES_TEXT);
+
+export { FIRST_LETTER_OVERRIDES_TEXT, OVERRIDES, OVERRIDES_TEXT };
