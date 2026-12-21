@@ -491,3 +491,30 @@ test.describe("StyleResolver lifecycle", () => {
 		expect(result.restored).toBe(true);
 	});
 });
+
+test("flows on one stylesheet restore its selectors when the last is destroyed", async ({ page }) => {
+	const result = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync(":root li:first-child { color: red; }");
+		const start = () => {
+			const template = document.createElement("template");
+			template.innerHTML = "<ul><li>a</li><li>b</li></ul>";
+			const flow = new Fragmenter(template.content, { width: 200, height: 100, styles: [sheet] });
+			flow.flow();
+			return flow;
+		};
+		const text = () => sheet.cssRules[0].selectorText;
+		const before = text();
+		const first = start();
+		const during = text();
+		const second = start();
+		first.destroy();
+		const between = text();
+		second.destroy();
+		return { before, during, between, after: text() };
+	});
+	expect(result.during).not.toBe(result.before);
+	expect(result.between).toBe(result.during);
+	expect(result.after).toBe(result.before);
+});
