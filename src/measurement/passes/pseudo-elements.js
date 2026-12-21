@@ -1,5 +1,6 @@
 import { hasNativePseudo } from "../../markers.js";
 import { splitSelectorList } from "../../styles/selector-utils.js";
+import { matchFragmentIds } from "../../styles/fragment-ids.js";
 import { parseSiblingSelectors, rewriteSiblingSelectors } from "../../styles/sibling-selectors.js";
 import { walkSheets } from "../../styles/walk-rules.js";
 import { contentRendersAsText, parseContentValue } from "../../styles/css-values.js";
@@ -149,7 +150,7 @@ export class PseudoElements {
 		const contentPriority = style.getPropertyPriority("content");
 		const contentPrioritySuffix = contentPriority ? ` !${contentPriority}` : "";
 
-		for (const sel of selectors) {
+		for (const sel of selectors.map(matchFragmentIds)) {
 			const pseudo = extractPseudo(sel);
 			if (!pseudo) continue;
 			// CSS Cascade 6 §3.5.3: a scoped selector has to mention `:scope` for

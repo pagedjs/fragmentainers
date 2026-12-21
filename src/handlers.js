@@ -6,5 +6,6 @@ export { defaultHandlers } from "./handlers/catalog.js";
 export { RepeatedTableHeader } from "./handlers/repeated-header.js";
 export { FixedPosition } from "./handlers/fixed-position.js";
 export { isPseudoElement } from "./measurement/passes/pseudo-elements.js";
+export { hideRepeated } from "./fragmentation/split-elements.js";
 export { markPersistent, markNativePseudo } from "./markers.js";
 export { FragPseudoElement, pseudoFor } from "./components/frag-pseudo.js";

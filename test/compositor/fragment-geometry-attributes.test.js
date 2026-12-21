@@ -21,7 +21,7 @@ test.describe("Fragment geometry attributes", () => {
 					? fragment
 					: fragment.childFragments.map(find).find(Boolean);
 			const out = pages.map((el, i) => {
-				const box = el.querySelector("#box");
+				const box = el.querySelector('#box, [id^="box~"]');
 				return {
 					laidOut: find(flow.fragments[i]).blockSize,
 					height: box.getBoundingClientRect().height,
@@ -67,7 +67,7 @@ test.describe("Fragment geometry attributes", () => {
 			const pages = [...flow];
 			for (const el of pages) document.body.appendChild(el);
 			const out = pages.map((el) => {
-				const tall = el.querySelector("#tall");
+				const tall = el.querySelector('#tall, [id^="tall~"]');
 				const wrapper = tall.parentElement;
 				const wrapperRect = wrapper.getBoundingClientRect();
 				const tallRect = tall.getBoundingClientRect();
@@ -116,7 +116,7 @@ test.describe("Fragment geometry attributes", () => {
 			const pages = [...flow];
 			for (const el of pages) document.body.appendChild(el);
 			const out = pages.map((el) => {
-				const mc = el.querySelector("#mc");
+				const mc = el.querySelector('#mc, [id^="mc~"]');
 				const children = [...mc.children];
 				const columns = children.filter((c) => c.hasAttribute("data-column-block-size"));
 				const gaps = children.filter((c) => c.hasAttribute("data-column-gap"));

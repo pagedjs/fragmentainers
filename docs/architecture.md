@@ -161,6 +161,51 @@ counter styles that the author defines or that are not among the common
 predefined ones. So does a counter in a parallel flow, which is laid out apart
 from the document's counters.
 
+### Accessibility
+
+A tagged PDF and a screen reader both follow the accessibility tree, where
+a paragraph split over two pages would be two paragraphs. The compositor
+numbers the fragments of a split element and joins them again:
+
+```html
+<p id="intro" aria-owns="intro~2">                    <!-- page 1 -->
+<p id="intro~2" role="generic" aria-owns="intro~3">   <!-- page 2 -->
+<p id="intro~3" role="generic">                       <!-- page 3 -->
+```
+
+- **Ids.** The first fragment keeps the author's `id`, so links lead to it.
+  Fragment n has the same id followed by `~n`. An element without an `id` gets
+  a generated one only where joining needs it. An author's id should not end
+  in `~` and a number.
+- **Joining.** Each fragment owns the next one through `aria-owns`. The first
+  fragment of a list or table owns every item, row or row group that starts
+  later instead, because those lose their role outside a list or table.
+  [joinSplits](../src/fragmentation/split-elements.js) runs once per page, over
+  the split boxes that were recorded while the page was built.
+- **Selectors.** `StyleResolver` rewrites `#intro` to
+  `:is(#intro, [id^="intro~"])`, so its styles apply to every fragment.
+  A selector that tests for `[role]` matches by `data-ref` token, since a
+  continuation has a role that its source does not.
+- **Repeated content.** Repeated table headers get `aria-hidden="true"` and
+  are inert in print. A handler that shows the same content on several pages
+  can call `hideRepeated(clone, number)`, which leaves the first showing alone.
+  A box that only holds the place of a finished or spanning cell gets
+  `role="generic"`.
+
+Elements are not joined when they carry a `role` other than `list`, `table` or
+`rowgroup`, can take focus, are hidden with `aria-hidden`, or belong to a
+presentational table or list.
+
+These cases are not handled:
+
+- `#id` matches the first fragment only in an `@scope` prelude, in a `<style>`
+  inside the content, and in a stylesheet that is not among the flow's
+  `styles`.
+- A continued list or table with its own border or background leaves an empty
+  element in the PDF.
+- A continuation composed without its first fragment, as with
+  `flow({ start: 1 })`, has the `generic` role and nothing to join.
+
 `next()` lays out and composes one page at a time. [Additional layout
 passes](handlers.md#layout-passes) run after the last page is laid out and
 before it is composed. A page composed earlier keeps its layout, except

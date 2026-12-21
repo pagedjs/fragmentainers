@@ -1,5 +1,6 @@
 import { getLineHeight, setTargetDevicePixelRatio } from "../line-box.js";
 import { parseNumeric } from "../../styles/css-values.js";
+import { matchFragmentIds } from "../../styles/fragment-ids.js";
 import { splitSelectorList } from "../../styles/selector-utils.js";
 
 const BODY_HTML_RE = /^(body|html)\b/i;
@@ -170,7 +171,7 @@ export class EmulatePrintPixelRatio {
 			const fontSize = parseFloat(cs.fontSize) || 16;
 			const ratio = flooredLh / fontSize;
 
-			let rule = `${wrapInWhere(selector)} { line-height: ${ratio}; }`;
+			let rule = `${matchFragmentIds(wrapInWhere(selector))} { line-height: ${ratio}; }`;
 
 			for (let i = wrappers.length - 1; i >= 0; i--) {
 				rule = `${wrappers[i]} { ${rule} }`;

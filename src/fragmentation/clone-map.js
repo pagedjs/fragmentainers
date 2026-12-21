@@ -1,3 +1,5 @@
+import { FragmentNames } from "./split-elements.js";
+
 /**
  * Per-flow map from composed clone elements back to their source
  * elements. Populated during Fragment composition; read by handlers
@@ -7,6 +9,16 @@
  */
 export class CloneMap {
 	#map = new WeakMap();
+
+	/** Ids of the fragments composed in this flow. */
+	names = new FragmentNames();
+
+	/**
+	 * Split boxes built for the current page, which are joined once it is built.
+	 *
+	 * @type {import("./split-elements.js").SplitFragment[]}
+	 */
+	splits = [];
 
 	/**
 	 * @param {Element} clone

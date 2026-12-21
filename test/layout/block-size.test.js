@@ -227,10 +227,10 @@ test.describe("Specified block-size under fragmentation", () => {
 			expect(sibRest.token).toBe(null);
 
 			expect(html[0]).toMatch(
-				/^<div><p>1<\/p>(<p>\d<\/p>){5}<\/div><p class="sib" data-split-to="">one<br>/,
+				/^<div><p>1<\/p>(<p>\d<\/p>){5}<\/div><p class="sib" data-split-to="" aria-owns="[^"]+">one<br>/,
 			);
 			expect(html[1]).toMatch(
-				/^<div data-split-from="" data-past-block-end=""><p>7<\/p><p>8<\/p><\/div><p class="sib" data-split-from="">five<br>six<\/p>$/,
+				/^<div data-split-from="" data-past-block-end=""><p>7<\/p><p>8<\/p><\/div><p class="sib" data-split-from="" id="[^"]+" role="generic">five<br>six<\/p>$/,
 			);
 		});
 

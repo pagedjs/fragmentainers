@@ -1,3 +1,4 @@
+import { matchFragmentIds } from "../../styles/fragment-ids.js";
 import { parseSiblingSelectors, rewriteSiblingSelectors } from "../../styles/sibling-selectors.js";
 
 // Selectors 4 §13.1: `:root` matches only the document's root element, not
@@ -7,21 +8,24 @@ const ROOT_OR_COPY = ":is(:root, :where(html))";
 const ROOT_RE = /:is\(:root, :where\(html\)\)|:root/g;
 
 /**
- * Preserve sibling selector matches across breaks. Before user handlers
+ * Preserve sibling and id selector matches across breaks. Before user handlers
  * mutate the source, `prepareContent()` marks matching source elements with
  * `data-ref` tokens and rewrites selectors to match those tokens on the
- * source and its clones. `:root` is rewritten to reach measured content too.
+ * source and its clones. It also rewrites `#id` to match every fragment of
+ * the element with that id, and `:root` to reach measured content too.
  *
  * `resetRules()`, `restoreContent()` and `destroy()` give up this flow's
  * selector rewrites, and the last flow to do so for a rule restores it.
  * `restoreContent()` also restores the original `data-ref` values.
  * Later edits to either value take precedence.
  *
- * @returns {StyleResolver} Sibling selector pass
+ * @returns {StyleResolver} Sibling and id selector pass
  */
 export class StyleResolver {
 	/** @type {{ rule: CSSStyleRule, tokens: import("../../styles/sibling-selectors.js").SiblingBranch[] }[]} */
 	#rules = [];
+	/** @type {CSSStyleRule[]} */
+	#idRules = [];
 	/**
 	 * The rewritten rules, which flows on one stylesheet share.
 	 *
@@ -36,6 +40,7 @@ export class StyleResolver {
 	resetRules() {
 		this.#restoreSelectors();
 		this.#rules = [];
+		this.#idRules = [];
 	}
 
 	matchRule({ rule }) {
@@ -44,6 +49,13 @@ export class StyleResolver {
 		this.#rewrite(rule, rule.selectorText.replace(ROOT_RE, ROOT_OR_COPY));
 		const tokens = parseSiblingSelectors(rule.selectorText).filter((b) => b.token);
 		if (tokens.length > 0) this.#rules.push({ rule, tokens });
+		this.#collectIdRules(rule);
+	}
+
+	/** Collect a rule and the rules nested in it, which the sheet walk leaves out. */
+	#collectIdRules(rule) {
+		if (rule.selectorText?.includes("#")) this.#idRules.push(rule);
+		for (const nested of rule.cssRules ?? []) this.#collectIdRules(nested);
 	}
 
 	prepareContent({ content }) {
@@ -76,6 +88,7 @@ export class StyleResolver {
 		for (const { rule } of this.#rules) {
 			this.#rewrite(rule, rewriteSiblingSelectors(rule.selectorText));
 		}
+		for (const rule of this.#idRules) this.#rewrite(rule, matchFragmentIds(rule.selectorText));
 	}
 
 	#rewrite(rule, text) {

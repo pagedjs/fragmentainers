@@ -16,6 +16,7 @@ import { closesAroundEmptyInlineWithin, emptyInlineIsWithin } from "./inline-bre
 import { ensureFlowContext } from "./flow-context.js";
 import { isMonolithic } from "../layout/layout-helpers.js";
 import { CloneMap } from "./clone-map.js";
+import { hideRepeated, joinSplits, numberIds } from "./split-elements.js";
 
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 /** @import { PageConstraints } from "../resolvers/page-resolver.js" */
@@ -151,14 +152,16 @@ export class Fragment {
 		const docFragment = document.createDocumentFragment();
 		if (this.multicolData) {
 			this.#buildMulticol(inputBreakToken, docFragment, cloneMap);
+			joinSplits(cloneMap);
 			writePseudoTexts(docFragment, this.pseudoTexts, cloneMap);
 			return docFragment;
 		}
 		for (const child of this.childFragments) {
 			if (!child.node) continue;
 			const childInputBT = findChildBreakToken(inputBreakToken, child.node);
-			child.#buildInto(childInputBT, docFragment, cloneMap);
+			child.#buildInto(childInputBT, docFragment, cloneMap, fragmentNumber(inputBreakToken));
 		}
+		joinSplits(cloneMap);
 		writePseudoTexts(docFragment, this.pseudoTexts, cloneMap);
 		return docFragment;
 	}
@@ -170,8 +173,9 @@ export class Fragment {
 	 * @param {BreakToken|null} inputBreakToken
 	 * @param {Element} parentEl
 	 * @param {CloneMap} cloneMap
+	 * @param {number} [parentNumber] - One-based fragment number of the parent box
 	 */
-	#buildInto(inputBreakToken, parentEl, cloneMap) {
+	#buildInto(inputBreakToken, parentEl, cloneMap, parentNumber = 1) {
 		if (rendersNothing(this, inputBreakToken)) return;
 
 		// A done token (isAtBlockEnd) means this box's own extent finished on an
@@ -183,13 +187,16 @@ export class Fragment {
 		// built into it as overflow of a box with no extent of its own.
 		if (inputBreakToken?.type === BREAK_TOKEN_BLOCK && inputBreakToken.isAtBlockEnd) {
 			const emptied = this.node.element.cloneNode(false);
-			this.#applySplitAttributes(emptied, inputBreakToken);
+			this.#applySplitAttributes(emptied, inputBreakToken, cloneMap);
 			if (this.node.hasOrthogonalFlow) emptied.setAttribute("data-orthogonal", "");
 			if (emptied.tagName === "OL") this.#applyListContinuation(emptied, inputBreakToken);
 			cloneMap.track(emptied, this.node.element);
 			if (this.childFragments.length > 0) {
 				this.#buildChildren(emptied, inputBreakToken, cloneMap);
 			}
+			// A box that finished keeps its last token, whose number does not
+			// advance with the page.
+			if (!emptied.hasChildNodes()) numberIds(emptied, parentNumber);
 			// The override sheet zeroes the box's extent, margins, borders and
 			// shadow off this attribute (CSS Fragmentation §2.1).
 			emptied.setAttribute("data-past-block-end", "");
@@ -205,23 +212,23 @@ export class Fragment {
 		} else if (this.multicolData) {
 			this.#buildMulticol(inputBreakToken, parentEl, cloneMap);
 		} else if (node.isInlineNode) {
-			this.#buildInline(inputBreakToken, parentEl, cloneMap);
+			this.#buildInline(inputBreakToken, parentEl, cloneMap, parentNumber);
 		} else if (
 			this.hasBlockChildren ||
 			this.removedChildren.length > 0 ||
 			this.spanningCells.length > 0
 		) {
 			const el = node.element.cloneNode(false);
-			if (this.isRepeated) el.setAttribute("data-repeated", "");
-			this.#applySplitAttributes(el, inputBreakToken);
+			this.#applySplitAttributes(el, inputBreakToken, cloneMap);
 			this.#applyHandlerSize(el, inputBreakToken);
 			if (this.truncateMarginBlockStart) el.setAttribute("data-truncate-margin", "");
 			if (this.truncateMarginBlockEnd) el.setAttribute("data-truncate-margin-end", "");
 			if (inputBreakToken && el.tagName === "OL") {
 				this.#applyListContinuation(el, inputBreakToken);
 			}
-			this.#buildChildren(el, inputBreakToken, cloneMap);
+			this.#buildChildren(el, inputBreakToken, cloneMap, fragmentNumber(inputBreakToken), parentNumber);
 			cloneMap.track(el, node.element);
+			if (this.isRepeated) this.#markRepeated(el, parentNumber);
 			if (node.isTable && consumedBlockSize(inputBreakToken) > 0 && !this.needsBlockClip) {
 				// A table's specified height is a minimum for the whole table, not
 				// for each reconstructed continuation fragment (CSS2 §17.5.3).
@@ -249,7 +256,7 @@ export class Fragment {
 			// all its content was placed (CSS Fragmentation §5.3): an empty box
 			// showing only this fragment's slice of the decorations.
 			const el = node.element.cloneNode(false);
-			this.#applySplitAttributes(el, inputBreakToken);
+			this.#applySplitAttributes(el, inputBreakToken, cloneMap);
 			cloneMap.track(el, node.element);
 			if (node.boxDecorationBreak === "clone") {
 				this.#appendSizedFragment(el, parentEl, inputBreakToken);
@@ -258,13 +265,17 @@ export class Fragment {
 			}
 		} else {
 			const el = node.element.cloneNode(true);
-			if (this.isRepeated) el.setAttribute("data-repeated", "");
 			if (node.hasOrthogonalFlow) el.setAttribute("data-orthogonal", "");
-			this.#applySplitAttributes(el, inputBreakToken);
+			this.#applySplitAttributes(el, inputBreakToken, cloneMap);
 			this.#applyHandlerSize(el, inputBreakToken);
 			if (this.truncateMarginBlockStart) el.setAttribute("data-truncate-margin", "");
 			if (this.truncateMarginBlockEnd) el.setAttribute("data-truncate-margin-end", "");
 			cloneMap.trackDeep(el, node.element);
+			if (this.isRepeated) {
+				this.#markRepeated(el, parentNumber);
+			} else {
+				if (isContinuation(inputBreakToken)) numberIds(el, fragmentNumber(inputBreakToken));
+			}
 			if (this.needsBlockClip) {
 				this.#appendWithBlockSlice(el, parentEl, inputBreakToken);
 			} else {
@@ -275,15 +286,27 @@ export class Fragment {
 
 	/**
 	 * Build the block-level child fragments into the clone of this box.
+	 *
+	 * @param {Element} el
+	 * @param {BreakToken|null} inputBreakToken
+	 * @param {CloneMap} cloneMap
+	 * @param {number} [number] - One-based fragment number of this box
+	 * @param {number} [parentNumber] - One-based fragment number of its parent
 	 */
-	#buildChildren(el, inputBreakToken, cloneMap) {
+	#buildChildren(
+		el,
+		inputBreakToken,
+		cloneMap,
+		number = fragmentNumber(inputBreakToken),
+		parentNumber = number,
+	) {
 		if (this.tableData) appendTableColumns(el, this.tableData);
 		// Grid rows and flex lines are anonymous: several child fragments can
 		// share this node, and each must take its own token.
 		const taken = inputBreakToken ? new Set() : null;
 		for (const child of this.childFragments) {
 			if (!child.node) continue;
-			this.#buildSpanningCells(child.node, el, cloneMap);
+			this.#buildSpanningCells(child.node, el, cloneMap, parentNumber);
 			if (
 				child.node.element &&
 				!shouldBuildPseudo(child.node.element, inputBreakToken, this.breakToken)
@@ -294,25 +317,27 @@ export class Fragment {
 			if (child.node === this.node) {
 				// Anonymous grid row or flex line: it has no box, so its items are
 				// children of this container's clone.
-				child.#buildChildren(el, childInputBT, cloneMap);
+				child.#buildChildren(el, childInputBT, cloneMap, number);
 				continue;
 			}
 			const previous = el.lastElementChild;
-			child.#buildInto(childInputBT, el, cloneMap);
+			child.#buildInto(childInputBT, el, cloneMap, number);
 			if (child.gridRowStart !== null) {
 				// The item's box here is its clone or the wrapper standing in for it.
 				const built = previous ? previous.nextElementSibling : el.firstElementChild;
 				if (built) applyGridRows(built, child);
 			}
 		}
-		this.#buildSpanningCells(null, el, cloneMap);
+		this.#buildSpanningCells(null, el, cloneMap, parentNumber);
 	}
 
 	/**
 	 * Hold the columns of the spanning cells that come just before one of the
-	 * row's own cells, or after its last when `before` is null.
+	 * row's own cells, or after its last when `before` is null. The table or
+	 * row group's fragment number is in their ids, because each of its
+	 * continuations holds the columns again.
 	 */
-	#buildSpanningCells(before, rowEl, cloneMap) {
+	#buildSpanningCells(before, rowEl, cloneMap, groupNumber) {
 		for (const spanning of this.spanningCells) {
 			if (spanning.before !== before) continue;
 			const { node, rowSpan } = spanning;
@@ -320,6 +345,8 @@ export class Fragment {
 			el.setAttribute("rowspan", rowSpan);
 			el.setAttribute("data-split-from", "");
 			el.setAttribute("data-past-block-end", "");
+			el.setAttribute("role", "generic");
+			numberIds(el, groupNumber);
 			if (node.hasOrthogonalFlow) el.setAttribute("data-orthogonal", "");
 			cloneMap.track(el, node.element);
 			rowEl.appendChild(el);
@@ -331,7 +358,7 @@ export class Fragment {
 	 * containing block's clone. Uses inlineItemsData + break token offsets
 	 * to reconstruct only the visible portion of the content.
 	 */
-	#buildInline(inputBreakToken, parentEl, cloneMap) {
+	#buildInline(inputBreakToken, parentEl, cloneMap, blockNumber) {
 		const data = this.node.inlineItemsData;
 		const { startOffset, endOffset, pseudoContext } = this.#inlineRange(inputBreakToken);
 
@@ -349,6 +376,7 @@ export class Fragment {
 			isHyphenated,
 			hyphenateCharacter,
 			cloneMap,
+			blockNumber,
 		});
 		parentEl.appendChild(docFragment);
 	}
@@ -448,7 +476,7 @@ export class Fragment {
 
 		const el = node.element.cloneNode(false);
 		cloneMap.track(el, node.element);
-		this.#applySplitAttributes(el, inputBreakToken);
+		this.#applySplitAttributes(el, inputBreakToken, cloneMap);
 		if (this.truncateMarginBlockStart) el.setAttribute("data-truncate-margin", "");
 		if (this.truncateMarginBlockEnd) el.setAttribute("data-truncate-margin-end", "");
 		// Columns are fragmentainers: they clip at the column height, not at
@@ -478,7 +506,7 @@ export class Fragment {
 			for (const child of colFragment.childFragments) {
 				if (!child.node) continue;
 				const childInputBT = findChildBreakToken(colInputBT, child.node);
-				child.#buildInto(childInputBT, colEl, cloneMap);
+				child.#buildInto(childInputBT, colEl, cloneMap, fragmentNumber(colInputBT));
 			}
 
 			el.appendChild(colEl);
@@ -493,9 +521,11 @@ export class Fragment {
 	 *
 	 * @param {Element} el - The cloned element
 	 * @param {BreakToken|null} inputBreakToken - non-null if continuation
+	 * @param {CloneMap} cloneMap
 	 */
-	#applySplitAttributes(el, inputBreakToken) {
+	#applySplitAttributes(el, inputBreakToken, cloneMap) {
 		const isResumed = isContinuation(inputBreakToken);
+		this.#recordSplit(el, inputBreakToken, cloneMap);
 		if (isResumed) {
 			el.setAttribute("data-split-from", "");
 		}
@@ -508,6 +538,25 @@ export class Fragment {
 		if (this.node.boxDecorationBreak === "clone" && (isResumed || this.breakToken)) {
 			el.setAttribute("data-box-decoration-clone", "");
 		}
+	}
+
+	/**
+	 * Keep a split box's clone to be joined to its other fragments once the
+	 * page is built.
+	 *
+	 * @param {Element} el - The cloned element
+	 * @param {BreakToken|null} inputBreakToken - non-null if continuation
+	 * @param {CloneMap} cloneMap
+	 */
+	#recordSplit(el, inputBreakToken, cloneMap) {
+		const number = fragmentNumber(inputBreakToken);
+		const next = this.breakToken ? nextFragmentNumber(this.breakToken) : null;
+		if (number > 1 || next) cloneMap.splits.push({ el, source: this.node.element, number, next });
+	}
+
+	#markRepeated(el, parentNumber) {
+		el.setAttribute("data-repeated", "");
+		hideRepeated(el, parentNumber);
 	}
 
 	#isDeepestSplitElement() {
@@ -596,6 +645,7 @@ export class Fragment {
 	 *   when `isHyphenated` is true. Defaults to U+2010 HYPHEN.
 	 * @param {CloneMap|null} [options.cloneMap=null] - Receives the clones of
 	 *   materialized pseudo elements
+	 * @param {number} [options.blockNumber=1] - One-based fragment number of the containing block
 	 */
 	static buildInlineContent(
 		items,
@@ -609,6 +659,7 @@ export class Fragment {
 			isHyphenated = false,
 			hyphenateCharacter = DEFAULT_HYPHEN,
 			cloneMap = null,
+			blockNumber = 1,
 		} = {},
 	) {
 		let current = container;
@@ -627,6 +678,7 @@ export class Fragment {
 				}
 			} else if (item.type === INLINE_OPEN_TAG) {
 				const el = item.element.cloneNode(false);
+				if (item.startOffset < startOffset) numberIds(el, blockNumber);
 				if (isPseudoElement(el)) cloneMap?.track(el, item.element);
 				current.appendChild(el);
 				stack.push(current);
@@ -822,6 +874,23 @@ function isContinuation(inputBreakToken) {
 	if (!inputBreakToken || inputBreakToken.isBreakBefore) return false;
 	if (inputBreakToken.type === BREAK_TOKEN_INLINE) return inputBreakToken.textOffset > 0;
 	return inputBreakToken.consumedBlockSize > 0 || inputBreakToken.isAtBlockEnd;
+}
+
+// A token's sequence number is the zero-based index of the fragment it ends,
+// and fragment numbers count from one.
+function nextFragmentNumber(breakToken) {
+	return breakToken.sequenceNumber + 2;
+}
+
+/**
+ * The one-based number, among its box's fragments, of the one that resumes
+ * from `inputBreakToken`.
+ *
+ * @param {BreakToken|null} inputBreakToken
+ * @returns {number}
+ */
+function fragmentNumber(inputBreakToken) {
+	return isContinuation(inputBreakToken) ? nextFragmentNumber(inputBreakToken) : 1;
 }
 
 /**

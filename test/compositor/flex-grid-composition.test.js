@@ -53,7 +53,7 @@ function itemOffsets(page, html) {
 				[...el.querySelectorAll(".i")].map((item) => {
 					const rect = item.getBoundingClientRect();
 					return {
-						id: item.id,
+						id: item.dataset.fragId || item.id,
 						top: Math.round(rect.top - origin.top),
 						left: Math.round(rect.left - origin.left),
 						done: item.hasAttribute("data-past-block-end"),
@@ -132,8 +132,8 @@ test.describe("Flex line and grid row composition", () => {
 		// Page 1: the lead row, a 10px gap, then three of the tall item's lines.
 		expect(result).toHaveLength(2);
 		const [tall, short, next] = result[1];
-		expect(tall).toMatchObject({ id: "tall", top: 0, left: 0, done: false });
-		expect(short).toMatchObject({ id: "short", top: 0, left: 150, done: true });
+		expect(tall).toMatchObject({ id: "tall~2", top: 0, left: 0, done: false });
+		expect(short).toMatchObject({ id: "short~2", top: 0, left: 150, done: true });
 		// The tall item's last three lines resume the row; the next row sits one gap below.
 		expect(next).toMatchObject({ id: "next", top: 70, left: 0, done: false });
 	});
@@ -157,7 +157,7 @@ test.describe("Flex line and grid row composition", () => {
 					[...el.querySelectorAll("[id]")].map((item) => {
 						const rect = item.getBoundingClientRect();
 						return {
-							id: item.id,
+							id: item.dataset.fragId || item.id,
 							top: Math.round(rect.top - origin.top),
 							height: Math.round(rect.height),
 							resumed: item.hasAttribute("data-split-from"),
@@ -173,7 +173,7 @@ test.describe("Flex line and grid row composition", () => {
 		expect(result).toEqual([
 			[{ id: "tall", top: 0, height: 100, resumed: false }],
 			[
-				{ id: "tall", top: 0, height: 60, resumed: true },
+				{ id: "tall~2", top: 0, height: 60, resumed: true },
 				{ id: "next", top: 60, height: 20, resumed: false },
 			],
 		]);

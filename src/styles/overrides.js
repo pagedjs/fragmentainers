@@ -167,6 +167,14 @@ ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
   display: none !important;
 }
 
+/* A link inside a hidden clone, or an empty one, stays in a tagged PDF unless it is inert. */
+@media print {
+  [data-repeated],
+  :any-link[data-past-block-end]:empty {
+    interactivity: inert !important;
+  }
+}
+
 /* The compositor wrote the text this content generates into the element. */
 [data-frag-text]::before,
 [data-frag-text]::after {

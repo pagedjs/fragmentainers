@@ -18,8 +18,9 @@ const STAMP_CLOSE = '"]):is(';
  */
 
 /**
- * Whether a selector's match depends on an element's siblings, which a
- * clone in a fragmentainer does not share with its source.
+ * Whether a selector's match depends on what a clone in a fragmentainer does
+ * not share with its source: its siblings, or having no role, since a
+ * continuation is given one.
  *
  * @param {string} selector - One branch of a selector list
  * @returns {boolean}
@@ -27,6 +28,7 @@ const STAMP_CLOSE = '"]):is(';
 function dependsOnSiblings(selector) {
 	STRUCTURAL_PSEUDO_RE.lastIndex = 0;
 	if (STRUCTURAL_PSEUDO_RE.test(selector)) return true;
+	if (/\[\s*role\s*\]/i.test(selector)) return true;
 	return tokenizeSelector(selector).some(
 		(token) => token.combinator === "+" || token.combinator === "~",
 	);
