@@ -9,6 +9,7 @@ export {
 	CounterSnapshot,
 	CounterState,
 	parseCounterDirective,
+	readCounterStyles,
 	walkFragmentTree,
 } from "./fragmentation/counter-state.js";
 export { FragmentFlow } from "./fragmentation/fragment-flow.js";

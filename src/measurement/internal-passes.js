@@ -98,6 +98,11 @@ export class InternalPasses {
 		this.#styleResolver.prepareContent(input);
 	}
 
+	/** @returns {boolean} Whether a materialized pseudo can hold content only its own pseudo resolves. */
+	get hasLiveContent() {
+		return this.#pseudoElements.hasLiveContent;
+	}
+
 	/**
 	 * Internal write phase before user `beforeMeasure()`.
 	 *

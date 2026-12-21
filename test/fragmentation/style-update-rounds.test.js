@@ -138,7 +138,7 @@ test.describe("pseudo materialization style updates", () => {
 			flow.destroy();
 			return texts;
 		});
-		expect(texts).toEqual(["AEMPTY", "BEMPTY"]);
+		expect(texts).toEqual(["AEMPTY1", "BEMPTY2"]);
 	});
 });
 

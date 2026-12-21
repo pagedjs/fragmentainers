@@ -10,9 +10,16 @@ import {
 	isSideSpecificBreak,
 } from "../resolvers/page-resolver.js";
 import { RegionResolver } from "../resolvers/region-resolver.js";
-import { CounterState, declaresCounters, parseCounterDirective, walkFragmentTree } from "./counter-state.js";
+import {
+	CounterState,
+	declaresCounters,
+	parseCounterDirective,
+	readCounterStyles,
+	readPseudoTexts,
+	walkFragmentTree,
+} from "./counter-state.js";
 import { ConstraintSpace, FRAGMENTATION_COLUMN } from "./constraint-space.js";
-import { Fragment } from "./fragment.js";
+import { Fragment, writePseudoTexts } from "./fragment.js";
 import "../components/content-measure.js";
 import "../components/fragment-container.js";
 import { Measurer } from "../measurement/measure.js";
@@ -42,19 +49,20 @@ function breakTokensEqual(left, right) {
 	return left.equals(right);
 }
 
-function counterSnapshotsEqual(left, right) {
+function counterSnapshotsEqual(left, right, ignored) {
 	if (left === null || right === null) return left === right;
 	if (left.suspended.size !== right.suspended.size) return false;
 	for (const [box, stacks] of left.suspended) {
 		const other = right.suspended.get(box);
-		if (!other || !counterStacksEqual(stacks, other)) return false;
+		if (!other || !counterStacksEqual(stacks, other, ignored)) return false;
 	}
-	return counterStacksEqual(left.frames, right.frames);
+	return counterStacksEqual(left.frames, right.frames, ignored);
 }
 
-function counterStacksEqual(left, right) {
+function counterStacksEqual(left, right, ignored) {
 	if (left.size !== right.size) return false;
 	for (const [name, frames] of left) {
+		if (ignored.has(name)) continue;
 		const other = right.get(name);
 		if (!other || other.length !== frames.length) return false;
 		for (let i = 0; i < frames.length; i++) {
@@ -148,11 +156,11 @@ function handlerCarryoverEqual(left, right) {
 // flow, what handlers carry over (`breakData` and `hasPending`), the counters
 // and page number, and the count of pushed forced breaks. A fragment that
 // matches can be swapped in without re-laying the rest of the flow.
-function fragmentOutputsEqual(left, right) {
+function fragmentOutputsEqual(left, right, privateCounters) {
 	if (!breakTokensEqual(left.breakToken, right.breakToken)) return false;
 	if (left.pushedBreakMark !== right.pushedBreakMark) return false;
 	if (left.page !== right.page) return false;
-	if (!counterSnapshotsEqual(left.counterState, right.counterState)) return false;
+	if (!counterSnapshotsEqual(left.counterState, right.counterState, privateCounters)) return false;
 	if (!handlerCarryoverEqual(left.handlerPlacements, right.handlerPlacements)) return false;
 	if (left.flowSnapshots.length !== right.flowSnapshots.length) return false;
 	for (let i = 0; i < left.flowSnapshots.length; i++) {
@@ -520,6 +528,18 @@ export class Fragmenter extends Iterator {
 	#issued = 0;
 	// How many of those were yielded before the layout settled.
 	#provisional = 0;
+	/**
+	 * Elements yielded before the layout settled whose pseudo texts can still
+	 * change, by fragment position. Held weakly: a page the caller replaced
+	 * is not kept alive to be corrected.
+	 *
+	 * @type {Map<number, { element: WeakRef<Element>, fragment: Fragment }>}
+	 */
+	#streamed = new Map();
+	/** @type {Set<string>|null} */
+	#counterStyleNames = null;
+	// The processed sheets `#counterStyleNames` was read with.
+	#counterStyleSheets = null;
 	// Lowest absolute index whose layout the last settlement replaced.
 	#changedFrom = null;
 	// Settlement failed during iteration, which then yields nothing more.
@@ -710,6 +730,11 @@ export class Fragmenter extends Iterator {
 				onContainerCreated: (container) => this.#registerContainer(container),
 			});
 			el = this.#context.next().value;
+			// A compose hook can destroy the flow, which empties the array.
+			const fragment = this.#fragments[this.#issued];
+			if (!this.#completed && fragment?.pseudoTexts?.size) {
+				this.#streamed.set(this.#issued, { element: new WeakRef(el), fragment });
+			}
 		}
 		this.#issued++;
 
@@ -850,6 +875,17 @@ export class Fragmenter extends Iterator {
 		if (this.#completed || !this.#done) return;
 		this.#completed = true;
 		const fragments = [...this.#fragments];
+		for (const [position, { element, fragment }] of this.#streamed) {
+			const container = element.deref();
+			const settled = fragments[position];
+			if (!container || !settled || settled === fragment) continue;
+			writePseudoTexts(container, settled.pseudoTexts, this.#flowContext.cloneMap);
+			// Parallel flows, whose fragments were laid out with this one.
+			for (const flow of settled.flowFragments ?? []) {
+				writePseudoTexts(container, flow.fragment.pseudoTexts, this.#flowContext.cloneMap);
+			}
+		}
+		this.#streamed.clear();
 		const indexOffset = this.#startIndex;
 		this.#flowContext.handlers.afterFlow({
 			fragments,
@@ -954,7 +990,7 @@ export class Fragmenter extends Iterator {
 			const oldFragment = fragments[position];
 			const candidate = this.#step();
 
-			if (!fragmentOutputsEqual(candidate, oldFragment)) {
+			if (!fragmentOutputsEqual(candidate, oldFragment, this.#flowContext.privateCounters)) {
 				this.#markChanged(absoluteIndex);
 				this.#runToEnd();
 				return;
@@ -1690,13 +1726,21 @@ export class Fragmenter extends Iterator {
 
 		// Counter state accumulation
 		const prevBT = this.#prevFragment?.breakToken ?? null;
-		if (!this.#counterState.isEmpty() || this.#mayDeclareCounters()) {
+		const pseudos = this.#hasLivePseudos() ? this.#pseudoTextReader() : null;
+		if (pseudos || !this.#counterState.isEmpty() || this.#mayDeclareCounters()) {
 			walkFragmentTree(result.fragment, prevBT, this.#counterState, this.#measurer?.contentRoot ?? null,
 				result.fragment.constraints.pageBoxSize ? ({ reset, set, increment }) => {
 					for (const entry of reset) this.#pageCounter = entry.value;
 					for (const entry of set) this.#pageCounter = entry.value;
 					for (const entry of increment) this.#pageCounter += entry.value;
-				} : null);
+				} : null, pseudos);
+		}
+		if (pseudos) {
+			result.fragment.pseudoTexts = pseudos.texts;
+			for (const { fragment, breakToken } of result.fragment.flowFragments ?? []) {
+				fragment.pseudoTexts = new Map();
+				readPseudoTexts(fragment, breakToken, { ...pseudos, texts: fragment.pseudoTexts });
+			}
 		}
 		if (result.fragment.constraints.pageBoxSize) result.fragment.page = this.#pageCounter;
 		if (!this.#counterState.isEmpty()) {
@@ -1842,6 +1886,7 @@ export class Fragmenter extends Iterator {
 			// Read before setup moves the content into the measurer.
 			this.#inlineCounters = content.querySelector(INLINE_COUNTERS) !== null;
 			this.#counterStyles = null;
+			this.#counterStyleNames = null;
 			this.#measurer = new Measurer(content, layoutStyles, this.#flowContext, {
 				inheritWritingMode: !this.#isPageBased,
 				isPageBased: this.#isPageBased,
@@ -2058,6 +2103,7 @@ export class Fragmenter extends Iterator {
 		// Release retained layout state so a destroyed flow doesn't pin fragment
 		// trees and the layout node graph in memory.
 		this.#fragments = [];
+		this.#streamed.clear();
 		this.#tree = null;
 		this.#prevFragment = null;
 		this.#context = null;
@@ -2094,6 +2140,28 @@ export class Fragmenter extends Iterator {
 			}
 		}
 		return sheets;
+	}
+
+	/** @returns {boolean} Whether a materialized pseudo can hold content only its own pseudo resolves. */
+	#hasLivePseudos() {
+		return this.#measurer?.hasLiveContent ?? false;
+	}
+
+	/** @returns {import("./counter-state.js").PseudoTextReader} Reader for the fragmentainer being laid out. */
+	#pseudoTextReader() {
+		const { styles } = this.#flowContext;
+		if (!this.#counterStyleNames || styles !== this.#counterStyleSheets) {
+			this.#counterStyleSheets = styles;
+			this.#counterStyleNames = readCounterStyles([
+				...(styles ?? []), ...document.styleSheets, ...document.adoptedStyleSheets,
+			]);
+		}
+		return {
+			texts: new Map(),
+			earlierText: (pseudo) =>
+				this.#fragments.findLast((fragment) => fragment.pseudoTexts?.has(pseudo))?.pseudoTexts.get(pseudo),
+			counterStyles: this.#counterStyleNames,
+		};
 	}
 
 	/**

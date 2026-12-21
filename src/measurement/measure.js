@@ -762,6 +762,11 @@ export class Measurer {
 		}
 	}
 
+	/** @returns {boolean} Whether a materialized pseudo can hold content only its own pseudo resolves. */
+	get hasLiveContent() {
+		return this.#internalPasses.hasLiveContent;
+	}
+
 	/**
 	 * Undo the source changes of the internal passes, once the handlers have
 	 * restored theirs.

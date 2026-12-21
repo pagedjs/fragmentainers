@@ -66,7 +66,7 @@ for (const [label, compose, composed] of [
 			}
 			return result;
 		}, compose);
-		expect(pages).toEqual(["A1A2", "A3", "B1B2", "B3", "C1"]);
+		expect(pages).toEqual(["[1]A1[2]A2", "[3]A3", "[1]B1[2]B2", "[3]B3", "[1]C1"]);
 		const client = await page.context().newCDPSession(page);
 		const { documents, strings } = await client.send("DOMSnapshot.captureSnapshot", { computedStyles: [] });
 		await client.detach();

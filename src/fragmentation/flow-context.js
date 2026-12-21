@@ -26,6 +26,8 @@ export class FlowContext {
 	static verifyBoxes = false;
 
 	#layoutPassBudget = 0;
+	/** @type {Set<string>} */
+	#privateCounters = new Set();
 	/** @type {CSSStyleSheet[]} */
 	#styleSheets = [];
 	/** @type {CSSStyleSheet|null} */
@@ -184,7 +186,8 @@ export class FlowContext {
 	}
 
 	/**
-	 * Clear extra stylesheets and live properties on rebuild or destroy.
+	 * Clear extra stylesheets, live properties and private counters on rebuild
+	 * or destroy.
 	 *
 	 * @returns {void}
 	 */
@@ -193,6 +196,7 @@ export class FlowContext {
 		this.#engineSheet = null;
 		this.#styleSheets.length = 0;
 		this.#liveProperties.clear();
+		this.#privateCounters.clear();
 		if (hadSheets) this.#onStyleSheetChange?.();
 	}
 
@@ -224,6 +228,23 @@ export class FlowContext {
 	 */
 	get layoutPassBudget() {
 		return this.#layoutPassBudget;
+	}
+
+	/**
+	 * Name a counter that only the elements a handler sets it on, or their
+	 * content, show. When a layout pass changes its value, the
+	 * fragmentainers after those elements keep their layout.
+	 *
+	 * @param {string} name - CSS counter name.
+	 * @returns {void}
+	 */
+	registerPrivateCounter(name) {
+		this.#privateCounters.add(name);
+	}
+
+	/** @returns {ReadonlySet<string>} Names from `registerPrivateCounter()` */
+	get privateCounters() {
+		return this.#privateCounters;
 	}
 }
 

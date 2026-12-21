@@ -1674,6 +1674,43 @@ test.describe("Fragmenter layout passes that leave every break in place", () => 
 		expect(result).toEqual({ labels: ["old", "old", "new"], changedFrom: 1 });
 	});
 
+	for (const [label, isPrivate, changedFrom] of [["a private", true, null], ["any other", false, 0]]) {
+		test(`a pass that changes ${label} counter ${isPrivate ? "keeps" : "replaces"} the yielded fragmentainers`, async ({ page }) => {
+			const result = await page.evaluate(async (isPrivate) => {
+				const { Fragmenter, LayoutHandler } = await import("/src/index.js");
+
+				class Reference extends LayoutHandler {
+					matchRule() {
+						this.context.registerLayoutPass(2);
+						if (isPrivate) this.context.registerPrivateCounter("--ref");
+					}
+					prepareContent({ content }) {
+						this.target = content.querySelector("#a");
+						this.target.style.counterReset = "--ref 0";
+					}
+					afterLayoutPass() {
+						if (this.settled) return null;
+						this.settled = true;
+						this.target.style.counterReset = "--ref 3";
+						return { invalidate: [this.target] };
+					}
+				}
+				const sheet = new CSSStyleSheet();
+				sheet.replaceSync("#a::after { content: counter(--ref); }");
+				const template = document.createElement("template");
+				template.innerHTML = ["a", "b", "c"].map((id) => `<div id="${id}" style="height:100px"></div>`).join("");
+				const flow = new Fragmenter(template.content, { width: 200, height: 100, styles: [sheet], handlers: [Reference] });
+				const [first] = [...flow];
+				const changedFrom = flow.layoutChangedFrom;
+				const text = first.querySelector("frag-pseudo").textContent;
+				flow.destroy();
+				return { text, changedFrom };
+			}, isPrivate);
+
+			expect(result).toEqual({ text: "3", changedFrom });
+		});
+	}
+
 	test("lays out the following fragmentainers again when a pass changes the counters a fragmentainer ends with", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");

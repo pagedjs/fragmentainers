@@ -154,9 +154,17 @@ declarations, layer and position are untouched, and the original selector
 is written back when the flow is destroyed. A stylesheet producer can apply
 the same rewrite to its CSS text ahead of time; the flow then only stamps.
 
+Text that `::before` and `::after` generate from strings, `counter()`,
+`counters()` and `var()` is written into the pages as text nodes. Other
+content stays on the element's own pseudo: images, `counter(page)`, and
+counter styles that the author defines or that are not among the common
+predefined ones. So does a counter in a parallel flow, which is laid out apart
+from the document's counters.
+
 `next()` lays out and composes one page at a time. [Additional layout
 passes](handlers.md#layout-passes) run after the last page is laid out and
-before it is composed. A page composed earlier keeps its layout, and
+before it is composed. A page composed earlier keeps its layout, except
+that its generated text is updated to the settled values, and
 `layoutChangedFrom` names the first one a pass replaced.
 
 ## Reflow

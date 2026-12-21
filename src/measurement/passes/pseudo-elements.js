@@ -96,6 +96,16 @@ export class PseudoElements {
 		this.#siblingTokens = siblingTokens;
 	}
 
+	/**
+	 * Whether a processed rule gives a pseudo element live content, which
+	 * stays on the synthetic element's own pseudo.
+	 *
+	 * @returns {boolean}
+	 */
+	get hasLiveContent() {
+		return this.#relocating.before || this.#relocating.after;
+	}
+
 	resetRules() {
 		this.#rules = [];
 		this.#hasPseudoRules = false;
@@ -146,7 +156,9 @@ export class PseudoElements {
 			// its ancestors to match outside the scoping root.
 			const fragSel = `${sel.replace(PSEUDO_END_RE, "").trim()} > frag-pseudo[data-pseudo="${pseudo}"]:where(:scope, *)`;
 			styleSelectors.push(fragSel);
-			if (hasContent) relocateSelectors.push(`${fragSel}::${pseudo}`);
+			// Written text takes the pseudo's place, whatever the declaration's
+			// importance and layer.
+			if (hasContent) relocateSelectors.push(`${fragSel}:where(:not([data-frag-text]))::${pseudo}`);
 		}
 
 		if (styleSelectors.length === 0) return;

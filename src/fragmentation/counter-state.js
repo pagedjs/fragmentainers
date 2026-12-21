@@ -1,6 +1,8 @@
 import { findChildBreakToken } from "./tokens.js";
 import { rendersNothing } from "./fragment.js";
 import { ensureFlowContext } from "./flow-context.js";
+import { isPseudoElement } from "../measurement/passes/pseudo-elements.js";
+import { generatedText } from "../styles/counter-style.js";
 import { walkSheets } from "../styles/walk-rules.js";
 
 const COUNTER_PROPERTIES = ["counter-reset", "counter-set", "counter-increment"];
@@ -28,6 +30,20 @@ export function declaresCounters(sheets) {
 	return found;
 }
 
+/**
+ * Read the names of the counter styles that stylesheets define.
+ *
+ * @param {CSSStyleSheet[]} sheets
+ * @returns {Set<string>} Lowercase names of the `@counter-style` rules
+ */
+export function readCounterStyles(sheets) {
+	const names = new Set();
+	walkSheets(sheets, (rule) => {
+		if (rule instanceof window.CSSCounterStyleRule) names.add(rule.name.toLowerCase());
+	});
+	return names;
+}
+
 /** @import { Fragment } from "./fragment.js" */
 /** @import { BreakToken } from "./tokens.js" */
 
@@ -35,7 +51,7 @@ const ROOT_SCOPE = Symbol("counter-root-scope");
 const DOCUMENT_SCOPE = Symbol("counter-document-scope");
 
 function isTrackedCounter(name) {
-	return name !== "list-item" && !name.startsWith("--");
+	return name !== "list-item";
 }
 
 /**
@@ -354,6 +370,22 @@ function scopeFor(node, parentScope, depth, contentRoot) {
 	return parent ?? parentScope ?? ROOT_SCOPE;
 }
 
+// Counters whose value the walk does not hold: `list-item` belongs to the
+// browser, and page numbers settle after the fragment's text is read.
+const UNRESOLVED_COUNTERS = new Set(["list-item", "page", "pages"]);
+
+/**
+ * What reading the live texts of materialized pseudos needs.
+ *
+ * @typedef {object} PseudoTextReader
+ * @property {Map<Element, string>} texts - Receives the text of each
+ *   materialized pseudo whose `content` is live, read from computed style
+ * @property {(pseudo: Element) => string|undefined} earlierText - The text
+ *   a pseudo had on an earlier fragmentainer
+ * @property {Set<string>} counterStyles - Lowercase names of the counter
+ *   styles the author defines
+ */
+
 /**
  * Walk a fragment tree in document order, applying counter operations.
  * Continuations do not repeat their operations. Completed fragments close
@@ -367,75 +399,84 @@ function scopeFor(node, parentScope, depth, contentRoot) {
  *   document's top-level content; operations on those children key to a scope
  *   that survives measurer reattachment.
  * @param {Function|null} [applyPageCounter] Apply source page operations to the canonical page counter.
+ * @param {PseudoTextReader|null} [pseudos]
  * @returns {void}
  */
-export function walkFragmentTree(fragment, inputBreakToken, counterState, contentRoot = null, applyPageCounter = null) {
-	walkFragment(fragment, inputBreakToken, counterState, ROOT_SCOPE, 0, contentRoot, applyPageCounter);
+export function walkFragmentTree(fragment, inputBreakToken, counterState, contentRoot = null, applyPageCounter = null, pseudos = null) {
+	const walk = { counterState, contentRoot, applyPageCounter, pseudos };
+	walkFragment(fragment, inputBreakToken, walk, ROOT_SCOPE, 0);
 }
+
+/**
+ * Read the live pseudo texts of a tree whose place among the document's
+ * counters is not known, such as a parallel flow's. Those that show a
+ * counter are left out.
+ *
+ * @param {Fragment} fragment - Root fragment of the tree
+ * @param {BreakToken|null} inputBreakToken
+ * @param {PseudoTextReader} pseudos
+ * @returns {void}
+ */
+export function readPseudoTexts(fragment, inputBreakToken, pseudos) {
+	const walk = { counterState: null, contentRoot: null, applyPageCounter: null, pseudos };
+	walkFragment(fragment, inputBreakToken, walk, ROOT_SCOPE, 0);
+}
+
+/**
+ * @typedef {object} CounterWalk
+ * @property {CounterState|null} counterState
+ * @property {Element|null} contentRoot
+ * @property {Function|null} applyPageCounter
+ * @property {PseudoTextReader|null} pseudos
+ */
 
 /**
  * @param {Fragment} fragment
  * @param {BreakToken|null} inputBreakToken
- * @param {CounterState} counterState
+ * @param {CounterWalk} walk
  * @param {object|symbol} parentScope
  * @param {number} depth - Distance from the root fragment
- * @param {Element|null} contentRoot
  */
-function walkFragment(fragment, inputBreakToken, counterState, parentScope, depth, contentRoot, applyPageCounter) {
+function walkFragment(fragment, inputBreakToken, walk, parentScope, depth) {
 	const node = fragment.node;
 	if (!node || rendersNothing(fragment, inputBreakToken)) return;
-	// The content counted where it was first laid out.
-	if (fragment.isRepeated) return;
+	if (fragment.isRepeated) {
+		// The content counted where it was first laid out.
+		if (walk.pseudos) repeatPseudoTexts(walk.pseudos, node.element);
+		return;
+	}
 
 	// A break-before token means the node produced no fragment on the previous
 	// fragmentainer, so its operations have not run yet.
 	const isContinuation = inputBreakToken !== null && !inputBreakToken.isBreakBefore &&
 		(inputBreakToken.consumedBlockSize > 0 || inputBreakToken.textOffset > 0 || inputBreakToken.isAtBlockEnd);
 
-	const reset = isContinuation ? "none" : node.counterReset;
-	const set = isContinuation ? "none" : node.counterSet;
-	const increment = isContinuation ? "none" : node.counterIncrement;
-	if (!isContinuation && node.element) counterState.prepareForElement(node.element);
-	if (reset !== "none" || set !== "none" || increment !== "none") {
-		const scope = scopeFor(node, parentScope, depth, contentRoot);
-		const creator = node.element ?? node;
-		const operations = {
-			reset: parseCounterDirective(reset),
-			set: parseCounterDirective(set),
-			increment: parseCounterDirective(increment, 1),
-		};
-		if (applyPageCounter) {
-			applyPageCounter(Object.fromEntries(Object.entries(operations).map(([kind, entries]) =>
-				[kind, entries.filter(({ name }) => name === "page")])));
-			for (const kind of Object.keys(operations)) operations[kind] = operations[kind].filter(({ name }) => name !== "page");
-		}
-		const resets = operations.reset;
-		if (resets.length > 0) counterState.applyReset(resets, scope, creator);
-
-		// CSS Lists 3 §4: reset creates instances, increment changes their
-		// values, and set supplies the final value used on this element.
-		const increments = operations.increment;
-		if (increments.length > 0) counterState.applyIncrement(increments, scope, creator);
-
-		const sets = operations.set;
-		if (sets.length > 0) counterState.applySet(sets, scope, creator);
+	if (!isContinuation) {
+		applyOperations(walk, node.element ?? node, node, scopeFor(node, parentScope, depth, walk.contentRoot));
+	}
+	if (node.isInlineNode) {
+		if (node.inlineItemsData?.items) walkInlineContent(fragment, inputBreakToken, walk);
+	} else if (node.element) {
+		readPseudoText(walk, node.element);
+		// A leaf is composed with everything inside it.
+		if (depth > 0 && !isContinuation && !fragment.hasBlockChildren) walkDescendants(walk, node.element);
 	}
 
 	const ownScope = depth === 0 ? DOCUMENT_SCOPE : childScope(node, parentScope);
 	const boxes = childBoxes(fragment, inputBreakToken);
 	for (const { box, resumes } of boxes) {
-		if (resumes) counterState.suspend(box);
+		if (resumes) walk.counterState?.suspend(box);
 	}
 	boxes.forEach(({ child, childBT, box, resumes }, index) => {
-		if (resumes) counterState.resume(box);
-		walkFragment(child, childBT, counterState, ownScope, depth + 1, contentRoot, applyPageCounter);
-		if (box && child.breakToken && index < boxes.length - 1) counterState.suspend(box);
+		if (resumes) walk.counterState?.resume(box);
+		walkFragment(child, childBT, walk, ownScope, depth + 1);
+		if (box && child.breakToken && index < boxes.length - 1) walk.counterState?.suspend(box);
 	});
 
 	// A counter created by an element also covers that element's following
 	// siblings, so a completed fragment closes only what its children created.
 	// Document-level counters have no such end: the root never closes them.
-	if (depth > 0 && fragment.breakToken === null) counterState.closeScope(ownScope);
+	if (depth > 0 && fragment.breakToken === null) walk.counterState?.closeScope(ownScope);
 }
 
 /**
@@ -467,6 +508,84 @@ function childBoxes(fragment, inputBreakToken) {
 		const box = child.node.isInlineNode ? null : child.node.element ?? null;
 		return [{ child, childBT, box, resumes: !!box && !!childBT && !childBT.isBreakBefore }];
 	});
+}
+
+function walkInlineContent(fragment, inputBreakToken, walk) {
+	for (const { element, isAtomic, isContinuation } of fragment.inlineElements(inputBreakToken)) {
+		if (!isContinuation) applyElement(walk, element);
+		readPseudoText(walk, element);
+		if (isAtomic) walkDescendants(walk, element);
+	}
+}
+
+function walkDescendants(walk, element) {
+	for (const child of element.children) {
+		if (!(child instanceof HTMLElement) || !applyElement(walk, child)) continue;
+		readPseudoText(walk, child);
+		walkDescendants(walk, child);
+	}
+}
+
+/**
+ * Apply the counter operations of an element that has no layout node.
+ *
+ * @returns {boolean} False when the element is not rendered: CSS Lists 3
+ *   §4.6 gives it no effect on counters.
+ */
+function applyElement(walk, element) {
+	const { display, counterReset, counterSet, counterIncrement } = getComputedStyle(element);
+	if (display === "none") return false;
+	const directives = { counterReset, counterSet, counterIncrement };
+	const parent = boxParent(element, walk.contentRoot);
+	const scope = parent === walk.contentRoot && parent ? DOCUMENT_SCOPE : parent ?? ROOT_SCOPE;
+	applyOperations(walk, element, directives, scope);
+	return true;
+}
+
+function applyOperations({ counterState, applyPageCounter }, element, directives, scope) {
+	if (!counterState) return;
+	if (element.nodeType) counterState.prepareForElement(element);
+
+	const { counterReset = "none", counterSet = "none", counterIncrement = "none" } = directives;
+	if (counterReset === "none" && counterSet === "none" && counterIncrement === "none") return;
+	const operations = {
+		reset: parseCounterDirective(counterReset),
+		set: parseCounterDirective(counterSet),
+		increment: parseCounterDirective(counterIncrement, 1),
+	};
+	if (applyPageCounter) {
+		applyPageCounter(Object.fromEntries(Object.entries(operations).map(([kind, entries]) =>
+			[kind, entries.filter(({ name }) => name === "page")])));
+		for (const kind of Object.keys(operations)) operations[kind] = operations[kind].filter(({ name }) => name !== "page");
+	}
+
+	// CSS Lists 3 §4: reset creates instances, increment changes their
+	// values, and set supplies the final value used on this element.
+	if (operations.reset.length > 0) counterState.applyReset(operations.reset, scope, element);
+	if (operations.increment.length > 0) counterState.applyIncrement(operations.increment, scope, element);
+	if (operations.set.length > 0) counterState.applySet(operations.set, scope, element);
+}
+
+function repeatPseudoTexts({ texts, earlierText }, element) {
+	for (const pseudo of element.querySelectorAll("frag-pseudo")) {
+		const text = earlierText(pseudo);
+		if (text !== undefined) texts.set(pseudo, text);
+	}
+}
+
+/**
+ * Resolve the `content` a materialized pseudo element generates in turn.
+ *
+ * @param {CounterWalk} walk
+ * @param {Element} element
+ */
+function readPseudoText({ counterState, pseudos }, element) {
+	if (!pseudos || !isPseudoElement(element) || element.textContent !== "") return;
+	const { content } = getComputedStyle(element, `::${element.dataset.pseudo}`);
+	const stackOf = (name) =>
+		!counterState || UNRESOLVED_COUNTERS.has(name) ? null : counterState.values(name);
+	const text = generatedText(content, stackOf, pseudos.counterStyles);
+	if (text !== null) pseudos.texts.set(element, text);
 }
 
 /**

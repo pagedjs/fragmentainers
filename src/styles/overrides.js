@@ -178,6 +178,12 @@ ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
   display: none !important;
 }
 
+/* The compositor wrote the text this content generates into the element. */
+[data-frag-text]::before,
+[data-frag-text]::after {
+  content: none !important;
+}
+
 /* Per-fragment geometry. Attribute values are unitless CSS px. Kept after
    the split-edge margin rules: equal specificity, so source order lets the
    slice offset win over their margin-block-start. */

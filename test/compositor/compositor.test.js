@@ -1143,3 +1143,17 @@ test.describe("block-start decorations across fragmentainers", () => {
 		expect(result.afterShellFirst).not.toContain("data-split-from");
 	});
 });
+
+test("inline content can start inside an element without a clone map", async ({ page }) => {
+	const html = await page.evaluate(async () => {
+		const { Fragment } = await import("/src/fragmentation/fragment.js");
+		const { INLINE_CLOSE_TAG, INLINE_OPEN_TAG, INLINE_TEXT } = await import("/src/measurement/collect-inlines.js");
+		const text = "hello world";
+		const range = { startOffset: 0, endOffset: text.length, element: document.createElement("b") };
+		const items = [INLINE_OPEN_TAG, INLINE_TEXT, INLINE_CLOSE_TAG].map((type) => ({ ...range, type }));
+		const host = document.createElement("div");
+		Fragment.buildInlineContent(items, text, 6, text.length, host);
+		return host.innerHTML;
+	});
+	expect(html).toBe("<b>world</b>");
+});

@@ -76,14 +76,6 @@ test.describe("parseCounterDirective", () => {
 		expect(result).toEqual([]);
 	});
 
-	test("filters engine-owned custom-property counter names", async ({ page }) => {
-		const result = await page.evaluate(async () => {
-			const { parseCounterDirective } = await import("/src/fragmentation/counter-state.js");
-			return parseCounterDirective("--paged-tc-1 4 chapter 2 --private 8");
-		});
-		expect(result).toEqual([{ name: "chapter", value: 2 }]);
-	});
-
 	test("uses the caller's default for omitted integers", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { parseCounterDirective } = await import("/src/fragmentation/counter-state.js");
@@ -346,16 +338,13 @@ test.describe("CounterState", () => {
 		expect(result).toEqual({ threw: true, isTypeError: true });
 	});
 
-	test("direct operations also ignore excluded names", async ({ page }) => {
+	test("direct operations also ignore list-item", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { CounterState } = await import("/src/fragmentation/counter-state.js");
 			const state = new CounterState();
-			state.applyReset([
-				{ name: "list-item", value: 2 },
-				{ name: "--paged-tc-1", value: 3 },
-			]);
-			state.applyIncrement([{ name: "--paged-tc-2", value: 1 }]);
-			state.applySet([{ name: "--paged-tc-3", value: 4 }]);
+			state.applyReset([{ name: "list-item", value: 2 }]);
+			state.applyIncrement([{ name: "list-item", value: 1 }]);
+			state.applySet([{ name: "list-item", value: 4 }]);
 			return { empty: state.isEmpty(), snapshot: state.snapshot().values };
 		});
 		expect(result).toEqual({ empty: true, snapshot: {} });

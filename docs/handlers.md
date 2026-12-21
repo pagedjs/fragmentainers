@@ -92,10 +92,13 @@ onward. `options` includes the constructor options and `isPageBased`.
 - `context.sourceOrder` indexes the source in document order. See
   [Source order and anchored breaks](#source-order-and-anchored-breaks).
 - `context.registerLayoutPass(maxPasses)` requests document settlement passes.
+- `context.registerPrivateCounter(name)` names a counter that is only shown by
+  the elements the handler sets it on. A layout pass that changes its value then
+  leaves later fragmentainers as they are.
 
 A structural rebuild destroys the instances, restores source content, clears
-`FlowContext` extra sheets and live properties, and constructs fresh instances
-with the same context.
+`FlowContext` extra sheets, live properties and private counters, and constructs
+fresh instances with the same context.
 
 ## Source stamps
 

@@ -77,6 +77,12 @@ export class Fragment {
 		 * @type {number|null}
 		 */
 		this.pages = null;
+		/**
+		 * Root fragments: the text of each materialized pseudo whose `content`
+		 * holds counters or custom properties, by its source element.
+		 * @type {Map<Element, string>|null}
+		 */
+		this.pseudoTexts = null;
 		this.flowSnapshots = [];
 		this.pushedBreakMark = 0;
 		/**
@@ -145,6 +151,7 @@ export class Fragment {
 		const docFragment = document.createDocumentFragment();
 		if (this.multicolData) {
 			this.#buildMulticol(inputBreakToken, docFragment, cloneMap);
+			writePseudoTexts(docFragment, this.pseudoTexts, cloneMap);
 			return docFragment;
 		}
 		for (const child of this.childFragments) {
@@ -152,6 +159,7 @@ export class Fragment {
 			const childInputBT = findChildBreakToken(inputBreakToken, child.node);
 			child.#buildInto(childInputBT, docFragment, cloneMap);
 		}
+		writePseudoTexts(docFragment, this.pseudoTexts, cloneMap);
 		return docFragment;
 	}
 
@@ -197,7 +205,7 @@ export class Fragment {
 		} else if (this.multicolData) {
 			this.#buildMulticol(inputBreakToken, parentEl, cloneMap);
 		} else if (node.isInlineNode) {
-			this.#buildInline(inputBreakToken, parentEl);
+			this.#buildInline(inputBreakToken, parentEl, cloneMap);
 		} else if (
 			this.hasBlockChildren ||
 			this.removedChildren.length > 0 ||
@@ -323,18 +331,9 @@ export class Fragment {
 	 * containing block's clone. Uses inlineItemsData + break token offsets
 	 * to reconstruct only the visible portion of the content.
 	 */
-	#buildInline(inputBreakToken, parentEl) {
-		const node = this.node;
-		const data = node.inlineItemsData;
-
-		const startOffset =
-			inputBreakToken && inputBreakToken.type === BREAK_TOKEN_INLINE
-				? inputBreakToken.textOffset
-				: 0;
-		const endOffset =
-			this.breakToken && this.breakToken.type === BREAK_TOKEN_INLINE
-				? this.breakToken.textOffset
-				: data.textContent.length;
+	#buildInline(inputBreakToken, parentEl, cloneMap) {
+		const data = this.node.inlineItemsData;
+		const { startOffset, endOffset, pseudoContext } = this.#inlineRange(inputBreakToken);
 
 		const isInlineToken = this.breakToken?.type === BREAK_TOKEN_INLINE;
 		const hasTrailingCollapsibleSpace = isInlineToken
@@ -343,26 +342,52 @@ export class Fragment {
 		const isHyphenated = isInlineToken ? this.breakToken.isHyphenated : false;
 		const hyphenateCharacter = isInlineToken ? this.breakToken.hyphenateCharacter : DEFAULT_HYPHEN;
 
-		// Build context for pseudo element suppression at split boundaries
-		const isContinuation =
-			inputBreakToken &&
-			!inputBreakToken.isBreakBefore &&
-			(inputBreakToken.type === BREAK_TOKEN_INLINE
-				? inputBreakToken.textOffset > 0
-				: inputBreakToken.consumedBlockSize > 0);
-		const pseudoContext = {
-			isContinuation: !!isContinuation,
-			willContinue: !!this.breakToken,
-		};
-
 		const docFragment = document.createDocumentFragment();
 		Fragment.buildInlineContent(data.items, data.textContent, startOffset, endOffset, docFragment, {
 			pseudoContext,
 			hasTrailingCollapsibleSpace,
 			isHyphenated,
 			hyphenateCharacter,
+			cloneMap,
 		});
 		parentEl.appendChild(docFragment);
+	}
+
+	/**
+	 * The part of an anonymous inline node's content this fragment shows.
+	 */
+	#inlineRange(inputBreakToken) {
+		const isInline = (token) => token?.type === BREAK_TOKEN_INLINE;
+		const isResumed =
+			inputBreakToken &&
+			!inputBreakToken.isBreakBefore &&
+			(isInline(inputBreakToken)
+				? inputBreakToken.textOffset > 0
+				: inputBreakToken.consumedBlockSize > 0);
+		return {
+			startOffset: isInline(inputBreakToken) ? inputBreakToken.textOffset : 0,
+			endOffset: isInline(this.breakToken)
+				? this.breakToken.textOffset
+				: this.node.inlineItemsData.textContent.length,
+			pseudoContext: { isContinuation: !!isResumed, willContinue: !!this.breakToken },
+		};
+	}
+
+	/**
+	 * The source elements an anonymous inline node's fragment shows, in
+	 * document order. An atomic inline stands for its whole subtree.
+	 *
+	 * @param {BreakToken|null} inputBreakToken - The token the fragment resumes from
+	 * @returns {Generator<{ element: Element, isAtomic: boolean, isContinuation: boolean }>}
+	 */
+	*inlineElements(inputBreakToken) {
+		const { items, textContent } = this.node.inlineItemsData;
+		const { startOffset, endOffset, pseudoContext } = this.#inlineRange(inputBreakToken);
+		for (const item of visibleInlineItems(items, textContent, startOffset, endOffset, pseudoContext)) {
+			const isAtomic = item.type === INLINE_ATOMIC;
+			if (!isAtomic && item.type !== INLINE_OPEN_TAG) continue;
+			yield { element: item.element, isAtomic, isContinuation: item.startOffset < startOffset };
+		}
 	}
 
 	#appendWithBlockSlice(el, parentEl, inputBreakToken) {
@@ -398,10 +423,10 @@ export class Fragment {
 	#cssBlockSize(inputBreakToken) {
 		const node = this.node;
 		const isClone = node.boxDecorationBreak === "clone";
-		const isContinuation = consumedBlockSize(inputBreakToken) > 0;
+		const isResumed = consumedBlockSize(inputBreakToken) > 0;
 		const continuesOwnBox = !!this.breakToken?.continuesOwnBox;
 		let insets = 0;
-		if (isClone || !isContinuation) {
+		if (isClone || !isResumed) {
 			insets += node.paddingBlockStart + node.borderBlockStart;
 		}
 		if (isClone || !continuesOwnBox) {
@@ -470,17 +495,8 @@ export class Fragment {
 	 * @param {BreakToken|null} inputBreakToken - non-null if continuation
 	 */
 	#applySplitAttributes(el, inputBreakToken) {
-		// A shell continuation is never marked split: BlockContainerAlgorithm
-		// zeroes the box's block offset when nothing was placed, so a fragment
-		// that composed as an empty shell leaves a token with no consumed
-		// extent and not at its block-end.
-		const isContinuation =
-			inputBreakToken &&
-			!inputBreakToken.isBreakBefore &&
-			(inputBreakToken.type === BREAK_TOKEN_INLINE
-				? inputBreakToken.textOffset > 0
-				: inputBreakToken.consumedBlockSize > 0 || inputBreakToken.isAtBlockEnd);
-		if (isContinuation) {
+		const isResumed = isContinuation(inputBreakToken);
+		if (isResumed) {
 			el.setAttribute("data-split-from", "");
 		}
 		if (this.breakToken) {
@@ -489,7 +505,7 @@ export class Fragment {
 			if (this.breakToken.continuesOwnBox) el.setAttribute("data-split-to", "");
 			this.#applyTextAlignLast(el);
 		}
-		if (this.node.boxDecorationBreak === "clone" && (isContinuation || this.breakToken)) {
+		if (this.node.boxDecorationBreak === "clone" && (isResumed || this.breakToken)) {
 			el.setAttribute("data-box-decoration-clone", "");
 		}
 	}
@@ -578,6 +594,8 @@ export class Fragment {
 	 *   after the last rendered text node (stripping a trailing soft hyphen first)
 	 * @param {string} [options.hyphenateCharacter=DEFAULT_HYPHEN] - Glyph appended
 	 *   when `isHyphenated` is true. Defaults to U+2010 HYPHEN.
+	 * @param {CloneMap|null} [options.cloneMap=null] - Receives the clones of
+	 *   materialized pseudo elements
 	 */
 	static buildInlineContent(
 		items,
@@ -590,34 +608,17 @@ export class Fragment {
 			hasTrailingCollapsibleSpace = false,
 			isHyphenated = false,
 			hyphenateCharacter = DEFAULT_HYPHEN,
+			cloneMap = null,
 		} = {},
 	) {
 		let current = container;
 		const stack = [];
 		let lastTextNode = null;
-		let i = 0;
-		// The containing block's own pseudos are top-level items. A nested
-		// inline's sit at the ends of its range, so their offsets already place
-		// them in the fragment that starts or ends that inline.
-		const ownPseudo = (element) =>
-			pseudoContext !== null && stack.length === 0 && isPseudoElement(element);
-		const continues = endOffset < textContent.length;
 
-		while (i < items.length) {
-			const item = items[i];
-
+		for (const item of visibleInlineItems(items, textContent, startOffset, endOffset, pseudoContext)) {
 			if (item.type === INLINE_TEXT) {
-				const itemStart = item.startOffset;
-				const itemEnd = item.endOffset;
-
-				if (itemEnd <= startOffset) {
-					i++;
-					continue;
-				}
-				if (itemStart >= endOffset) break;
-
-				const visStart = Math.max(itemStart, startOffset);
-				const visEnd = Math.min(itemEnd, endOffset);
+				const visStart = Math.max(item.startOffset, startOffset);
+				const visEnd = Math.min(item.endOffset, endOffset);
 				const text = textContent.slice(visStart, visEnd);
 
 				if (text.length > 0) {
@@ -625,82 +626,20 @@ export class Fragment {
 					current.appendChild(lastTextNode);
 				}
 			} else if (item.type === INLINE_OPEN_TAG) {
-				// An empty inline occupies no offset of its own: it belongs to the
-				// one fragment whose lines render it, the side of a break that
-				// `SourceOrder.boundary()` puts it on. An inline whose content
-				// ended before this fragment still opens here, as a shell, around
-				// an empty inline that starts this fragment's first line.
-				let outside;
-				if (item.startOffset === item.endOffset) {
-					outside = !emptyInlineIsWithin(items, textContent, i, startOffset, endOffset, continues);
-				} else if (item.startOffset >= endOffset) {
-					outside = true;
-				} else if (item.endOffset > startOffset) {
-					outside = false;
-				} else {
-					outside = !closesAroundEmptyInlineWithin(
-						items,
-						textContent,
-						i,
-						startOffset,
-						endOffset,
-						continues,
-					);
-				}
-				if (outside) {
-					let depth = 1;
-					i++;
-					while (i < items.length && depth > 0) {
-						if (items[i].type === INLINE_OPEN_TAG) depth++;
-						else if (items[i].type === INLINE_CLOSE_TAG) depth--;
-						i++;
-					}
-					continue;
-				}
-				if (ownPseudo(item.element)) {
-					const which = item.element.dataset.pseudo;
-					const skip =
-						(which === "before" && pseudoContext.isContinuation) ||
-						(which === "after" && pseudoContext.willContinue);
-					if (skip) {
-						let depth = 1;
-						i++;
-						while (i < items.length && depth > 0) {
-							if (items[i].type === INLINE_OPEN_TAG) depth++;
-							else if (items[i].type === INLINE_CLOSE_TAG) depth--;
-							i++;
-						}
-						continue;
-					}
-				}
 				const el = item.element.cloneNode(false);
+				if (isPseudoElement(el)) cloneMap?.track(el, item.element);
 				current.appendChild(el);
 				stack.push(current);
 				current = el;
 			} else if (item.type === INLINE_CLOSE_TAG) {
 				current = stack.pop() || container;
 			} else if (item.type === INLINE_CONTROL) {
-				if (item.startOffset >= startOffset && item.startOffset < endOffset) {
-					current.appendChild(document.createElement("br"));
-				}
+				current.appendChild(document.createElement("br"));
 			} else if (item.type === INLINE_ATOMIC) {
-				if (item.startOffset >= startOffset && item.startOffset < endOffset) {
-					if (ownPseudo(item.element)) {
-						const which = item.element.dataset.pseudo;
-						const skip =
-							(which === "before" && pseudoContext.isContinuation) ||
-							(which === "after" && pseudoContext.willContinue);
-						if (skip) {
-							i++;
-							continue;
-						}
-					}
-					const el = item.element.cloneNode(true);
-					current.appendChild(el);
-				}
+				const el = item.element.cloneNode(true);
+				if (cloneMap) trackPseudos(el, item.element, cloneMap);
+				current.appendChild(el);
 			}
-
-			i++;
 		}
 
 		if (lastTextNode && hasTrailingCollapsibleSpace) {
@@ -717,6 +656,108 @@ export class Fragment {
 			}
 			lastTextNode.textContent = t + hyphenateCharacter;
 		}
+	}
+}
+
+/**
+ * The inline items a text offset range shows, in document order. Every open
+ * tag yielded is matched by its close tag.
+ *
+ * @param {Object[]} items - InlineItemsData.items array
+ * @param {string} textContent - Concatenated text string
+ * @param {number} startOffset
+ * @param {number} endOffset
+ * @param {{isContinuation: boolean, willContinue: boolean}|null} pseudoContext -
+ *   See `Fragment.buildInlineContent`
+ * @returns {Generator<Object>}
+ */
+function* visibleInlineItems(items, textContent, startOffset, endOffset, pseudoContext) {
+	let depth = 0;
+	// The containing block's own pseudos are top-level items. A nested
+	// inline's sit at the ends of its range, so their offsets already place
+	// them in the fragment that starts or ends that inline.
+	const isSuppressed = (element) => {
+		if (pseudoContext === null || depth > 0 || !isPseudoElement(element)) return false;
+		const which = element.dataset.pseudo;
+		return (
+			(which === "before" && pseudoContext.isContinuation) ||
+			(which === "after" && pseudoContext.willContinue)
+		);
+	};
+	const continues = endOffset < textContent.length;
+
+	for (let i = 0; i < items.length; i++) {
+		const item = items[i];
+		if (item.type === INLINE_TEXT) {
+			if (item.endOffset <= startOffset) continue;
+			if (item.startOffset >= endOffset) return;
+			yield item;
+		} else if (item.type === INLINE_OPEN_TAG) {
+			// An empty inline occupies no offset of its own: it belongs to the
+			// one fragment whose lines render it, the side of a break that
+			// `SourceOrder.boundary()` puts it on. An inline whose content
+			// ended before this fragment still opens here, as a shell, around
+			// an empty inline that starts this fragment's first line.
+			let outside;
+			if (item.startOffset === item.endOffset) {
+				outside = !emptyInlineIsWithin(items, textContent, i, startOffset, endOffset, continues);
+			} else if (item.startOffset >= endOffset) {
+				outside = true;
+			} else if (item.endOffset > startOffset) {
+				outside = false;
+			} else {
+				outside = !closesAroundEmptyInlineWithin(
+					items,
+					textContent,
+					i,
+					startOffset,
+					endOffset,
+					continues,
+				);
+			}
+			if (outside || isSuppressed(item.element)) {
+				let open = 1;
+				while (open > 0 && ++i < items.length) {
+					if (items[i].type === INLINE_OPEN_TAG) open++;
+					else if (items[i].type === INLINE_CLOSE_TAG) open--;
+				}
+				continue;
+			}
+			depth++;
+			yield item;
+		} else if (item.type === INLINE_CLOSE_TAG) {
+			depth--;
+			yield item;
+		} else if (item.startOffset >= startOffset && item.startOffset < endOffset) {
+			if (item.type !== INLINE_ATOMIC || !isSuppressed(item.element)) yield item;
+		}
+	}
+}
+
+/** Pair the materialized pseudos of a deep clone with their sources. */
+function trackPseudos(clone, source, cloneMap) {
+	const sources = source.querySelectorAll("frag-pseudo");
+	const clones = clone.querySelectorAll("frag-pseudo");
+	for (let i = 0; i < clones.length; i++) cloneMap.track(clones[i], sources[i]);
+	if (isPseudoElement(source)) cloneMap.track(clone, source);
+}
+
+/**
+ * Write the text layout resolved for materialized pseudos into their clones.
+ * Chromium leaves the text of a native pseudo out of a tagged PDF.
+ *
+ * @param {Element|DocumentFragment} content - Composed content
+ * @param {Map<Element, string>|null} texts - Text by source pseudo element
+ * @param {CloneMap} cloneMap
+ * @returns {void}
+ */
+export function writePseudoTexts(content, texts, cloneMap) {
+	if (!texts?.size) return;
+	for (const clone of content.querySelectorAll("frag-pseudo")) {
+		const text = texts.get(cloneMap.get(clone));
+		if (text === undefined || clone.textContent === text) continue;
+		clone.textContent = text;
+		clone.setAttribute("data-frag-text", "");
 	}
 }
 
@@ -766,6 +807,21 @@ export function hasHandlerLayout({ removedChildren, childFragments }) {
 
 function consumedBlockSize(inputBreakToken) {
 	return inputBreakToken?.type === BREAK_TOKEN_BLOCK ? inputBreakToken.consumedBlockSize : 0;
+}
+
+/**
+ * Whether a box resuming from `inputBreakToken` already has a fragment.
+ * A shell does not count: BlockContainerAlgorithm zeroes the box's block
+ * offset when nothing was placed, so a fragment that composed as an empty
+ * shell leaves a token with no consumed extent and not at its block-end.
+ *
+ * @param {BreakToken|null} inputBreakToken
+ * @returns {boolean}
+ */
+function isContinuation(inputBreakToken) {
+	if (!inputBreakToken || inputBreakToken.isBreakBefore) return false;
+	if (inputBreakToken.type === BREAK_TOKEN_INLINE) return inputBreakToken.textOffset > 0;
+	return inputBreakToken.consumedBlockSize > 0 || inputBreakToken.isAtBlockEnd;
 }
 
 /**
