@@ -206,16 +206,22 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	/**
-	 * Cache computed values for the current style epoch. Disconnected elements
-	 * report defaults, and nodes without a flow have no epoch to invalidate
-	 * the cache.
+	 * Cache computed values for the current style epoch. A disconnected element
+	 * reports the value cached while it was connected, since composition runs
+	 * after the measurer releases the source, and the default for a property
+	 * never read while connected. Nodes without a flow have no epoch to
+	 * invalidate the cache.
 	 *
 	 * @param {string} property
 	 * @returns {CSSStyleValue|null|undefined}
 	 */
 	#style(property) {
 		const map = this.#getStyleMap();
-		if (!this.hasContext || !this.element.isConnected) return map.get(property);
+		if (!this.hasContext) return map.get(property);
+		if (!this.element.isConnected) {
+			const cached = this.#styleValues?.get(property);
+			return cached === undefined ? map.get(property) : cached;
+		}
 		const epoch = this.context.styleEpoch;
 		if (this.#styleValuesEpoch !== epoch) {
 			this.#styleValues = new Map();

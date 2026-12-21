@@ -113,6 +113,8 @@ function cleanup() {
 
 `reflow(fromIndex)` resumes layout at the given fragmentainer index. Use `rebuild: true` after adding or removing nodes in the source DOM.
 
+A handler can revise the layout once the last page is laid out. When the loop ends, `flow.layoutChangedFrom` is the index of the first page already yielded that no longer matches, or `null`. Compose their replacements with `flow.flow({ start, stop })`, whose range counts from the flow's first page.
+
 The measurement element is released automatically when iteration or `flow()` completes, and when a `for...of` loop exits early. Call `cleanup()` when the pages are no longer needed. `flow.destroy()` releases handlers, generated styles, preloaded fonts, and retained layout state.
 
 ### Fixed dimensions

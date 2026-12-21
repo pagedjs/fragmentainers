@@ -103,8 +103,8 @@ the same context.
   `afterMeasurement({ root, segment, pass })` to avoid forcing additional
   browser layouts.
 - **Release.** `releaseMeasurement()` runs when the flow disconnects its
-  measurement DOM: on completion, an early exit, before a rebuild and at
-  `destroy()`. Disconnect auxiliary measurement containers here; keep
+  measurement DOM: on completion, an early exit, a failed settlement, before
+  a rebuild and at `destroy()`. Disconnect auxiliary measurement containers here; keep
   prepared state, since a reflow reattaches the same nodes.
 
 ```js
@@ -172,8 +172,9 @@ class Footer extends LayoutHandler {
 ## Layout passes
 
 Call `this.context.registerLayoutPass(maxPasses)` from `matchRule()` to
-request additional passes over the whole document. A flow with a pass
-budget completes layout before composing any element.
+request additional passes over the whole document. Iteration still hands
+out each fragmentainer as it is laid out. The passes run when layout
+reaches the end of the flow, before the last element is composed.
 
 `afterLayoutPass({ pass, fromIndex, fragments, locate })` runs when layout
 reaches the end of the flow. `locate(element)` returns the fragmentainer
@@ -187,7 +188,17 @@ settlement: the fresh handlers lay out once, and a further rebuild request
 throws `LayoutPassLimitError`. When the budget is exhausted, each handler
 that still invalidates is asked `onPassLimit()`; return `{ accept: true }`
 to keep the current layout. The flow throws `LayoutPassLimitError` naming
-the handlers that did not accept.
+the handlers that did not accept, and iteration ends there.
+
+Elements yielded before the passes ran keep the layout they were
+composed from. `flow.layoutChangedFrom` is the index of the first one that
+a pass laid out differently, or `null`. A change that moves no break
+counts, such as a box or a parallel flow that grew. Compose the
+replacements with `flow({ start, stop })`, whose range counts from the
+flow's first fragmentainer. A pass that changes a value and no size
+replaces no layout, so publish such a value where the composed elements
+read it live, for example a custom property on their container. `flow()`
+and `reflow()` return after the passes, so their elements are final.
 
 ## Completion
 

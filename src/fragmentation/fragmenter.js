@@ -39,20 +39,103 @@ function breakTokensEqual(left, right) {
 	return left.equals(right);
 }
 
-// Whether re-laying a fragmentainer left its boundary where it was: the same
-// resume point for the main flow and for every parallel flow, and the same
-// count of pushed forced breaks. A fragment that matches can be swapped in
-// without re-laying the rest of the flow.
-function fragmentOutputsEqual(left, right) {
-	if (!breakTokensEqual(left.breakToken, right.breakToken)) return false;
-	if (left.pushedBreakMark !== right.pushedBreakMark) return false;
-	if (left.flowSnapshots.length !== right.flowSnapshots.length) return false;
-	for (let i = 0; i < left.flowSnapshots.length; i++) {
-		if (!breakTokensEqual(left.flowSnapshots[i].breakToken, right.flowSnapshots[i].breakToken)) {
-			return false;
+function counterSnapshotsEqual(left, right) {
+	if (left === null || right === null) return left === right;
+	if (left.frames.size !== right.frames.size) return false;
+	for (const [name, frames] of left.frames) {
+		const other = right.frames.get(name);
+		if (!other || other.length !== frames.length) return false;
+		for (let i = 0; i < frames.length; i++) {
+			if (frames[i].value !== other[i].value || frames[i].scope !== other[i].scope) return false;
 		}
 	}
 	return true;
+}
+
+// Whether re-laying a fragmentainer left the state the next one resumes from
+// as it was: the resume point and queue of the main flow and of every parallel
+// flow, the counters and page number, and the count of pushed forced breaks.
+// A fragment that matches can be swapped in without re-laying the rest of the
+// flow.
+function fragmentOutputsEqual(left, right) {
+	if (!breakTokensEqual(left.breakToken, right.breakToken)) return false;
+	if (left.pushedBreakMark !== right.pushedBreakMark) return false;
+	if (left.page !== right.page) return false;
+	if (!counterSnapshotsEqual(left.counterState, right.counterState)) return false;
+	if (left.flowSnapshots.length !== right.flowSnapshots.length) return false;
+	for (let i = 0; i < left.flowSnapshots.length; i++) {
+		const leftFlow = left.flowSnapshots[i];
+		const rightFlow = right.flowSnapshots[i];
+		if (!breakTokensEqual(leftFlow.breakToken, rightFlow.breakToken)) return false;
+		if (leftFlow.queue.length !== rightFlow.queue.length) return false;
+		if (leftFlow.queue.some((node, index) => node !== rightFlow.queue[index])) return false;
+	}
+	return true;
+}
+
+// Per root fragment: the parallel-flow fragments its compose callbacks build,
+// and how many compose callbacks handlers added from their edge hooks.
+const composeInputs = new WeakMap();
+
+// Equal on every field Fragment#build and FragmentationContext read.
+// Constraints are left out: they are resolved from the fragmentainer index and
+// the incoming break token, which the callers have already matched.
+function fragmentTreesEqual(left, right) {
+	if (
+		left.node !== right.node ||
+		left.blockSize !== right.blockSize ||
+		left.inlineSize !== right.inlineSize ||
+		left.blockOffset !== right.blockOffset ||
+		left.isBlank !== right.isBlank ||
+		left.isFirst !== right.isFirst ||
+		left.isLast !== right.isLast ||
+		left.isRepeated !== right.isRepeated ||
+		left.truncateMarginBlockStart !== right.truncateMarginBlockStart ||
+		left.truncateMarginBlockEnd !== right.truncateMarginBlockEnd ||
+		left.needsBlockClip !== right.needsBlockClip ||
+		left.hasFixedBlockSize !== right.hasFixedBlockSize ||
+		left.bodyMarginOffset !== right.bodyMarginOffset ||
+		left.gridRowStart !== right.gridRowStart ||
+		left.gridRowEnd !== right.gridRowEnd
+	) {
+		return false;
+	}
+	if (!breakTokensEqual(left.breakToken, right.breakToken)) return false;
+	const leftColumns = left.multicolData;
+	const rightColumns = right.multicolData;
+	if (leftColumns === null || rightColumns === null) {
+		if (leftColumns !== rightColumns) return false;
+	} else if (
+		leftColumns.columnWidth !== rightColumns.columnWidth ||
+		leftColumns.columnGap !== rightColumns.columnGap ||
+		leftColumns.columnCount !== rightColumns.columnCount ||
+		leftColumns.columnHeight !== rightColumns.columnHeight
+	) {
+		return false;
+	}
+	if (left.childFragments.length !== right.childFragments.length) return false;
+	return left.childFragments.every((child, i) => fragmentTreesEqual(child, right.childFragments[i]));
+}
+
+// Whether two layouts of one fragmentainer, both passing fragmentOutputsEqual,
+// compose the same element. A handler's edge compose callback reads layout
+// the engine cannot see, so a fragment carrying one never compares equal.
+function fragmentsComposeEqual(left, right) {
+	const leftInputs = composeInputs.get(left) ?? { edges: 0, flows: [] };
+	const rightInputs = composeInputs.get(right) ?? { edges: 0, flows: [] };
+	if (leftInputs.edges > 0 || rightInputs.edges > 0) return false;
+	if (leftInputs.flows.length !== rightInputs.flows.length) return false;
+	for (let i = 0; i < leftInputs.flows.length; i++) {
+		const leftFlow = leftInputs.flows[i];
+		const rightFlow = rightInputs.flows[i];
+		if (leftFlow === null || rightFlow === null) {
+			if (leftFlow !== rightFlow) return false;
+			continue;
+		}
+		if (!breakTokensEqual(leftFlow.breakToken, rightFlow.breakToken)) return false;
+		if (!fragmentTreesEqual(leftFlow.fragment, rightFlow.fragment)) return false;
+	}
+	return fragmentTreesEqual(left, right);
 }
 
 function elementLabel(element) {
@@ -297,7 +380,14 @@ export class Fragmenter extends Iterator {
 	#zeroProgressCount = 0;
 	#pushedBreaks = [];
 	#initialFlowSnapshots = null;
-	#buffered = null;
+	// Fragmentainers next() has yielded, composed or not.
+	#issued = 0;
+	// How many of those were yielded before the layout settled.
+	#provisional = 0;
+	// Lowest absolute index whose layout the last settlement replaced.
+	#changedFrom = null;
+	// Settlement failed during iteration, which then yields nothing more.
+	#unsettled = false;
 	#composition = new AbortController();
 
 	/**
@@ -408,61 +498,82 @@ export class Fragmenter extends Iterator {
 	 * fragmentainer, and `{ value: undefined, done: true }` when all
 	 * content has been placed.
 	 *
+	 * Each fragmentainer is yielded as soon as it is laid out. Deferred
+	 * layout passes run once the last one is laid out, before it is composed,
+	 * so the fragmentainers yielded earlier are provisional until then;
+	 * `layoutChangedFrom` reports whether settling replaced any of them. The
+	 * iteration ends on the settled layout.
+	 *
 	 * A flow over a pre-built layout tree has no measured content styles
 	 * to compose against, so it produces no elements; read its Fragments
 	 * off the FragmentationContext that `flow()` returns instead.
 	 *
+	 * @throws {LayoutPassLimitError} When the deferred passes do not settle
+	 *   within the registered budget. The measurer is released and iteration
+	 *   is done: later calls yield nothing.
 	 * @returns {{ value: Element|undefined, done: boolean }}
 	 */
 	next() {
-		if (this.#buffered) return this.#buffered.next();
-
+		if (this.#unsettled) return { value: undefined, done: true };
 		// Lazy initialization
 		if (!this.#done && (!this.#tree || !this.#measureElement)) this.#layout();
 
-		// Already exhausted
-		if (this.#done) return { value: undefined, done: true };
-
-		// Registered flows must settle before exposing any composed output.
-		if (this.#flowContext.layoutPassBudget > 0) {
-			this.#runToEnd();
-			this.#settleLayout(this.#startIndex);
-			this.releaseMeasurer();
-			this.#announceCompletion();
-			this.#ensureStyleSheet();
-			this.#context = new FragmentationContext([...this.#fragments], this.#contentStyles, {
-				signal: this.#composition.signal,
-				handlers: this.#flowContext.handlers,
-				indexOffset: this.#startIndex,
-			});
-			this.#buffered = this.#context[Symbol.iterator]();
-			return this.#buffered.next();
+		if (!this.#done) {
+			this.#step();
+			if (this.#done) {
+				this.#provisional = this.#issued;
+				this.#changedFrom = null;
+				try {
+					this.#settle(this.#startIndex);
+				} catch (error) {
+					this.#unsettled = true;
+					throw error;
+				}
+				this.releaseMeasurer();
+				this.#announceCompletion();
+			}
 		}
 
-		// Initialize context on first call
-		if (!this.#context) {
-			this.#ensureStyleSheet();
-			this.#context = new FragmentationContext(this.#fragments, this.#contentStyles, {
-				signal: this.#composition.signal,
-				handlers: this.#flowContext.handlers,
-				indexOffset: this.#startIndex,
-			});
-		}
-
-		this.#step();
-		if (this.#done) {
-			this.releaseMeasurer();
-			this.#announceCompletion();
-		}
+		if (this.#issued >= this.#fragments.length) return { value: undefined, done: true };
 
 		// Composition
 		let el;
 		if (this.#contentStyles) {
 			this.#ensureStyleSheet();
+			// Settling restarts layout, which drops the context and swaps the
+			// fragment array it read from.
+			this.#context ??= new FragmentationContext(this.#fragments, this.#contentStyles, {
+				start: this.#issued,
+				signal: this.#composition.signal,
+				handlers: this.#flowContext.handlers,
+				indexOffset: this.#startIndex,
+			});
 			el = this.#context.next().value;
 		}
+		this.#issued++;
 
 		return { value: el, done: false };
+	}
+
+	/**
+	 * The first fragmentainer yielded by iteration whose layout the
+	 * deferred passes then replaced, as an absolute index. Every fragmentainer
+	 * yielded from that index on, before the layout settled, shows a layout
+	 * that no longer exists: compose its replacement with
+	 * `flow({ start, stop })`, whose range counts from this flow's first
+	 * fragmentainer. A layout replaced with every break left in place counts
+	 * when its fragments or parallel-flow fragments differ in what composition
+	 * reads, or when a handler composes it with a callback from
+	 * `beforeContentLayout()` or `afterContentLayout()`, whose output the
+	 * engine cannot compare. Null while iteration is still laying out, when
+	 * settling changed no layout, and when only fragmentainers composed after
+	 * settling were affected.
+	 *
+	 * @returns {number|null}
+	 */
+	get layoutChangedFrom() {
+		const from = this.#changedFrom;
+		return from !== null && from < this.#startIndex + this.#provisional ? from : null;
 	}
 
 	/**
@@ -493,14 +604,15 @@ export class Fragmenter extends Iterator {
 	 */
 	flow({ start, stop } = {}) {
 		this.#invalidateComposition();
-		this.#layout();
-		this.#runToEnd();
-		this.#settleLayout(this.#startIndex);
-
-		// Layout is done — release the measurer. Composition only needs
-		// cloneNode/getAttribute/tagName, which work on detached elements.
-		this.releaseMeasurer();
-		this.#announceCompletion();
+		if (!this.#completed) {
+			this.#layout();
+			this.#runToEnd();
+			this.#provisional = 0;
+			this.#settle(this.#startIndex);
+			this.releaseMeasurer();
+			this.#announceCompletion();
+		}
+		this.#issued = this.#fragments.length;
 		this.#ensureStyleSheet();
 
 		return new FragmentationContext([...this.#fragments], this.#contentStyles, {
@@ -530,11 +642,11 @@ export class Fragmenter extends Iterator {
 		this.#measurer?.indexSource();
 		const { position, previous } = this.#restartLayout(fromIndex, { rebuild });
 		this.#runToEnd();
-		this.#settleLayout(this.#startIndex + position);
+		this.#provisional = 0;
+		this.#settle(this.#startIndex + position);
+		this.#issued = this.#fragments.length;
 		const fragments = this.#fragments.slice(position);
 		const prev = position > 0 ? this.#fragments[position - 1] : previous;
-
-		// Layout is done — release the measurer before composition.
 		this.releaseMeasurer();
 		this.#announceCompletion();
 		this.#ensureStyleSheet();
@@ -582,6 +694,17 @@ export class Fragmenter extends Iterator {
 		});
 	}
 
+	// Failure: the measurer is released here, since the entry point's own
+	// release after settling is skipped.
+	#settle(fromIndex) {
+		try {
+			this.#settleLayout(fromIndex);
+		} catch (error) {
+			this.releaseMeasurer();
+			throw error;
+		}
+	}
+
 	#settleLayout(initialFromIndex) {
 		if (this.#flowContext.layoutPassBudget === 0) return;
 
@@ -626,6 +749,7 @@ export class Fragmenter extends Iterator {
 			if (rebuilders.length > 0) {
 				rebuilt = true;
 				fromIndex = this.#startIndex;
+				this.#changedFrom = fromIndex;
 				this.#flowContext.handlers.beforeLayoutPass({ pass, fromIndex });
 				this.#restartLayout(fromIndex, { rebuild: true });
 				this.#runToEnd();
@@ -659,8 +783,12 @@ export class Fragmenter extends Iterator {
 			const candidate = this.#step();
 
 			if (!fragmentOutputsEqual(candidate, oldFragment)) {
+				this.#changedFrom = Math.min(this.#changedFrom ?? Infinity, absoluteIndex);
 				this.#runToEnd();
 				return;
+			}
+			if (!fragmentsComposeEqual(candidate, oldFragment)) {
+				this.#changedFrom = Math.min(this.#changedFrom ?? Infinity, absoluteIndex);
 			}
 
 			fragments[position] = candidate;
@@ -771,7 +899,6 @@ export class Fragmenter extends Iterator {
 		this.#resumeFrom(prev);
 		if (this.#measurer.arrange(this.#breakToken, this.#tree)) this.#compositeDirty = true;
 		this.#context = null;
-		this.#buffered = null;
 		return { position, previous: prev };
 	}
 
@@ -1153,6 +1280,12 @@ export class Fragmenter extends Iterator {
 		if (allCallbacks.length > 0) {
 			result.fragment.composeCallbacks = allCallbacks;
 		}
+		composeInputs.set(result.fragment, {
+			edges: initialCallbacks.length + postLayoutCallbacks.length,
+			flows: flowFragments.map((fragment, i) =>
+				fragment ? { fragment, breakToken: flowInputTokens[i] } : null,
+			),
+		});
 
 		return result;
 	}
@@ -1614,14 +1747,13 @@ export class Fragmenter extends Iterator {
 		this.#tree = null;
 		this.#prevFragment = null;
 		this.#context = null;
-		this.#buffered = null;
+		this.#completed = false;
 	}
 
 	#invalidateComposition() {
 		this.#composition.abort(new DOMException("Layout was replaced or destroyed", "AbortError"));
 		this.#composition = new AbortController();
 		this.#context = null;
-		this.#buffered = null;
 	}
 
 	/**

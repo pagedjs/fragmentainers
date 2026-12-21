@@ -130,9 +130,10 @@ declarations, layer and position are untouched, and the original selector
 is written back when the flow is destroyed. A stylesheet producer can apply
 the same rewrite to its CSS text ahead of time; the flow then only stamps.
 
-`next()` normally lays out and composes one page at a time. [Handlers
-that request additional layout passes](handlers.md#layout-passes) defer
-composition until those passes finish.
+`next()` lays out and composes one page at a time. [Additional layout
+passes](handlers.md#layout-passes) run after the last page is laid out and
+before it is composed. A page composed earlier keeps its layout, and
+`layoutChangedFrom` names the first one a pass replaced.
 
 ## Reflow
 
