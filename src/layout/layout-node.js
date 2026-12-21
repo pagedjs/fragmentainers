@@ -5,7 +5,11 @@ import {
 import { resolveLineHeight } from "../measurement/line-box.js";
 import { computedStyleMap, HAS_TYPED_OM } from "../styles/computed-style-map.js";
 import { hasNonCollapsibleText, typedLengthToPx } from "../styles/css-values.js";
-import { buildCumulativeHeights, isReplacedElement } from "./layout-helpers.js";
+import {
+	buildCumulativeHeights,
+	isReplacedElement,
+	MIN_CHILDREN_FOR_ESTIMATE,
+} from "./layout-helpers.js";
 import { AnonymousBlockNode } from "./anonymous-block-node.js";
 import { flowAxes, HORIZONTAL_AXES } from "./flow-axes.js";
 import { LayoutNode } from "./layout-node-base.js";
@@ -803,7 +807,7 @@ export class DOMLayoutNode extends LayoutNode {
 
 	/** @type {Float64Array|null} Prefix sum of child block sizes (lazy, >= 20 children) */
 	get cumulativeHeights() {
-		if (this.children.length < 20) return null;
+		if (this.children.length < MIN_CHILDREN_FOR_ESTIMATE) return null;
 		const box = this.#currentBox();
 		box.cumulativeHeights ??= buildCumulativeHeights(this);
 		return box.cumulativeHeights;

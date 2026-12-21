@@ -536,6 +536,42 @@ test.describe("createMeasurer", () => {
 });
 
 test.describe("box measurements", () => {
+	for (const count of [15, 20, 1000]) {
+		test(`alternating widths only read reached boxes (${count} siblings)`, async ({ page }) => {
+			const reads = await page.evaluate(async (count) => {
+				const { Fragmenter } = await import("/src/index.js");
+				const sheet = new CSSStyleSheet();
+				sheet.replaceSync(`
+					@page { margin: 0; }
+					@page :right { size: 300px 100px; }
+					@page :left { size: 200px 100px; }
+					body, p { margin: 0; font: 16px/20px monospace; }
+				`);
+				const template = document.createElement("template");
+				template.innerHTML = "<p>Paragraph</p>".repeat(count);
+				const measured = new Set();
+				for (const [index, p] of [...template.content.children].entries()) {
+					const rect = p.getBoundingClientRect.bind(p);
+					p.getBoundingClientRect = () => {
+						measured.add(index);
+						return rect();
+					};
+				}
+				const flow = new Fragmenter(template.content, { styles: [sheet] });
+				try {
+					flow.next();
+					const first = [...measured];
+					measured.clear();
+					flow.next();
+					return [first, [...measured]];
+				} finally {
+					flow.destroy();
+				}
+			}, count);
+			expect(reads).toEqual([[0, 1, 2, 3, 4], [5, 6, 7, 8, 9]]);
+		});
+	}
+
 	test("a block-size change reuses the box and probes line positions once", async ({ page }) => {
 		const reads = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/index.js");

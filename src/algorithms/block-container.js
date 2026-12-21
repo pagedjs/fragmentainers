@@ -10,7 +10,12 @@ import {
 } from "../fragmentation/constraint-space.js";
 import { Fragment } from "../fragmentation/fragment.js";
 import { LayoutRequest } from "../layout/layout-request.js";
-import { isMonolithic, getMonolithicBlockSize } from "../layout/layout-helpers.js";
+import {
+	childBlockAdvance,
+	getMonolithicBlockSize,
+	isMonolithic,
+	MIN_CHILDREN_FOR_ESTIMATE,
+} from "../layout/layout-helpers.js";
 import {
 	EarlyBreak,
 	BreakScore,
@@ -25,9 +30,6 @@ import { MarginState, isSelfCollapsing } from "../layout/margin-collapsing.js";
 
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 
-// Skip break scoring when cumulative child content fills less than
-// this fraction of the fragmentainer — children this far from the
-// boundary can't be the optimal break point.
 const SCORING_SKIP_THRESHOLD = 0.75;
 
 /**
@@ -783,10 +785,6 @@ export class BlockContainerAlgorithm {
 	}
 
 	#updateBestEarlyBreak(i) {
-		// Track Class A breakpoint score (between siblings).
-		// Fast-path: when cumulative heights show this child is well within
-		// the fragmentainer (< 75% full), skip break scoring — no chance of
-		// this being the best break point.
 		if (
 			this.#constraintSpace.fragmentationType === FRAGMENTATION_NONE ||
 			i <= this.#startIndex ||
@@ -813,21 +811,8 @@ export class BlockContainerAlgorithm {
 		}
 
 		const children = this.#node.children;
-		const cum = this.#node.cumulativeHeights;
-		const skipScoring =
-			cum &&
-			!this.#earlyBreakTarget &&
-			cum[i + 1] - cum[this.#startIndex] + this.#containerBoxStart <
-				(this.#constraintSpace.fragmentainerBlockSize - this.#containerOffsetInFragmentainer) *
-					SCORING_SKIP_THRESHOLD;
-		if (skipScoring) return;
-
-		const prevChild = children[i - 1];
 		const child = children[i];
-		const fragType = this.#constraintSpace.fragmentationType;
-		let score = scoreClassABreak(prevChild, child, fragType);
-		score = applyBreakInsideAvoid(this.#node, score, fragType);
-
+		const score = this.#scoreBreakBetween(children[i - 1], child);
 		const candidate = new EarlyBreak(child, score, EARLY_BREAK_BEFORE);
 		if (isBetterBreak(candidate, this.#bestEarlyBreak)) {
 			this.#bestEarlyBreak = candidate;
@@ -885,6 +870,18 @@ export class BlockContainerAlgorithm {
 		const lastResumed = breakToken?.childBreakTokens[breakToken.childBreakTokens.length - 1];
 		const resumedThrough = lastResumed ? children.indexOf(lastResumed.node) : -1;
 		let placedInFlow = false;
+
+		// A full prefix sum would measure every sibling again on each width
+		// change. Accumulate the same estimate from this page's resume point.
+		const estimateBreaks =
+			node.element &&
+			children.length >= MIN_CHILDREN_FOR_ESTIMATE &&
+			this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE &&
+			!this.#earlyBreakTarget;
+		const scoringStart =
+			(this.#constraintSpace.fragmentainerBlockSize - this.#containerOffsetInFragmentainer) *
+			SCORING_SKIP_THRESHOLD;
+		let estimatedSize = this.#containerBoxStart;
 
 		for (let i = this.#startIndex; i < children.length; i++) {
 			const child = children[i];
@@ -945,7 +942,10 @@ export class BlockContainerAlgorithm {
 				break;
 			}
 
-			this.#updateBestEarlyBreak(i);
+			if (estimateBreaks) {
+				estimatedSize += childBlockAdvance(children, i, this.#tableSpacing);
+			}
+			if (!estimateBreaks || estimatedSize >= scoringStart) this.#updateBestEarlyBreak(i);
 
 			// Forced break-before: break-before: page|column|always. Checks the
 			// raw token so a child already carrying a break-before token here is
