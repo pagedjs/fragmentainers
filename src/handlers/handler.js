@@ -6,6 +6,8 @@ import { SourceStamps } from "../fragmentation/source-stamps.js";
 /** @import { Fragment } from "../fragmentation/fragment.js" */
 /** @import { BreakToken } from "../fragmentation/tokens.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
+/** @import { PageConstraints } from "../resolvers/page-resolver.js" */
+/** @import { RegionConstraints } from "../resolvers/region-resolver.js" */
 
 /**
  * @typedef {object} FragmentLocation
@@ -190,6 +192,9 @@ export class LayoutHandler {
 	 * @param {LayoutNode} input.node - The root of the main flow.
 	 * @param {LayoutEdges} input.edges
 	 * @param {ConstraintSpace} input.constraintSpace
+	 * @param {PageConstraints|RegionConstraints|null} input.constraints - What the resolver
+	 *   returned for this fragmentainer, such as the page's index, side and
+	 *   margins. Null when the flow has no resolver.
 	 * @param {BreakToken|null} input.breakToken - Incoming main-flow token: null
 	 *   at the start of the flow. Its `isComplete` is true once the main content
 	 *   is finished, when the fragmentainer only holds a parallel flow or pending
@@ -258,6 +263,7 @@ export class LayoutHandler {
 	 * @param {ChildClaim[]} input.claims - Children this handler claimed during the attempt.
 	 * @param {unknown} input.data - This handler's `data` from `beforeFragmentLayout()`.
 	 * @param {ConstraintSpace} input.constraintSpace
+	 * @param {PageConstraints|RegionConstraints|null} input.constraints - See `beforeFragmentLayout()`.
 	 * @param {BreakToken|null} input.breakToken - See `beforeFragmentLayout()`.
 	 * @param {LayoutChildFunction} input.layoutChild
 	 * @returns {FragmentLayoutResult|null}

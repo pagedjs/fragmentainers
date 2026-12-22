@@ -769,7 +769,7 @@ export class Measurer {
 		}
 		if (!skipFlows) {
 			for (const flow of this.#handlers.getFlows()) {
-				flow.prepareFragmentainer({ constraintSpace, page: null });
+				flow.prepareFragmentainer({ constraintSpace, constraints: null });
 			}
 		}
 	}

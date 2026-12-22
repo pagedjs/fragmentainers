@@ -364,6 +364,29 @@ test.describe("Handler reservations and composeFragment", () => {
 		);
 	});
 
+	test("fragment layout hooks receive the resolver's constraints", async ({ page }) => {
+		const seen = await page.evaluate(async () => {
+			const { Fragmenter, LayoutHandler, PageResolver } = await import("/src/index.js");
+			const seen = [];
+			class Probe extends LayoutHandler {
+				beforeFragmentLayout({ constraints }) {
+					seen.push(["before", constraints.pageIndex, constraints.isLeft]);
+				}
+				afterFragmentLayout({ constraints }) {
+					seen.push(["after", constraints.pageIndex, constraints.isLeft]);
+				}
+			}
+			const template = document.createElement("template");
+			template.innerHTML = "<div style=\"height:80px\"></div>".repeat(2);
+			const resolver = new PageResolver([], { width: 200, height: 100 });
+			const flow = new Fragmenter(template.content, { resolver, handlers: [Probe] });
+			flow.flow();
+			flow.destroy();
+			return seen;
+		});
+		expect(seen).toEqual([["before", 0, false], ["after", 0, false], ["before", 1, true], ["after", 1, true]]);
+	});
+
 	test("composes main content below the block-start space reserved on each page", async ({ page }) => {
 		const pages = await page.evaluate(async () => {
 			const { Fragmenter, LayoutHandler } = await import("/src/index.js");

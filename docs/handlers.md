@@ -124,7 +124,7 @@ unwinds recorded mutations LIFO while respecting author edits made since.
 The fragment layout hooks separate pure layout data from DOM composition. In
 all of them `node` is the box being laid out and `child` is a box inside it.
 
-- **`beforeFragmentLayout({ node, edges, constraintSpace, breakToken, breakData, layoutChild })`**
+- **`beforeFragmentLayout({ node, edges, constraintSpace, constraints, breakToken, breakData, layoutChild })`**
   runs before the main flow on every non-blank fragmentainer. Return
   `{ reserved?, data?, breakData?, hasPending? }`, or `null`.
 - **`beforeChildren({ node, edges, constraintSpace, breakToken })`**
@@ -137,7 +137,7 @@ all of them `node` is the box being laid out and `child` is a box inside it.
   `availableBlockSize` is the room left at its position and
   `blockOffsetInFragmentainer` is that position. The content of a parallel
   flow is not offered.
-- **`afterFragmentLayout({ fragment, claims, data, constraintSpace, breakToken, layoutChild })`**
+- **`afterFragmentLayout({ fragment, claims, data, constraintSpace, constraints, breakToken, layoutChild })`**
   receives the attempt's `claims`, as `{ child, edges, constraintSpace, breakToken }`
   records, and `beforeFragmentLayout`'s `data`. It returns the same shape as
   `beforeFragmentLayout()`. A field it omits keeps the value from
@@ -146,6 +146,12 @@ all of them `node` is the box being laid out and `child` is a box inside it.
 `edges` is the border and padding of the container,
 `{ inlineStart, inlineEnd, blockStart, blockEnd }` in CSS pixels.
 `child.styleMap.get(name)` reads a computed value, or `null` when there is none.
+
+`constraints` is what the resolver returned for the fragmentainer. For a page it
+is a `PageConstraints`, with `pageIndex`, `namedPage`, `isLeft`, `isRight`,
+`margins` and more; for a region it is a `RegionConstraints`, with `regionIndex`
+and `element`. It is `null` when the flow has no resolver, as with a fixed
+`width` and `height`. Composition hooks read it from `fragment.constraints`.
 
 `breakToken` is where the fragmentainer resumes. In `beforeFragmentLayout()` and
 `afterFragmentLayout()` it is `null` at the start of the flow, and its
@@ -242,9 +248,9 @@ queue of content in each fragmentainer. Return it from `getFlow()` on your
 to `new FragmentFlow(this.context, hooks)` (keeping private state in the
 handler) or by subclassing `FragmentFlow`:
 
-- `prepareFragmentainer({ constraintSpace, page })` — sizes auxiliary
-  measurers; receives `page: null` during setup and resolved metadata
-  before each fragmentainer.
+- `prepareFragmentainer({ constraintSpace, constraints })` — sizes auxiliary
+  measurers; receives `constraints: null` during setup, then the same
+  `constraints` as the fragment layout hooks before each fragmentainer.
 - `releaseMeasurement()` — disconnects auxiliary measurement containers.
 - `getMaxBlockSize({ constraintSpace, breakToken })` — maximum outer block size
   (default `Infinity`). `breakToken` is the main flow's incoming token.

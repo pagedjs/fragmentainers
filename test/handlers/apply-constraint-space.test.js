@@ -15,8 +15,8 @@ test.describe("FragmentFlow.prepareFragmentainer hook", () => {
 			const calls = [];
 			class Probe extends LayoutHandler {
 				#flow = new FragmentFlow(this.context, {
-					prepareFragmentainer({ constraintSpace: cs, page }) {
-						calls.push(["apply", cs.availableInlineSize, page !== null]);
+					prepareFragmentainer({ constraintSpace: cs, constraints }) {
+						calls.push(["apply", cs.availableInlineSize, constraints !== null]);
 					},
 				});
 				getFlow() {

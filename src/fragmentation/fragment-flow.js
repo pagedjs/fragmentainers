@@ -6,6 +6,8 @@ import { Fragment } from "./fragment.js";
 import { BlockBreakToken, isAvoidBreakValue } from "./tokens.js";
 
 /** @import { FlowContext } from "./flow-context.js" */
+/** @import { PageConstraints } from "../resolvers/page-resolver.js" */
+/** @import { RegionConstraints } from "../resolvers/region-resolver.js" */
 
 /**
  * Synthetic root whose children are the flow's append-only queue. Layout
@@ -50,7 +52,7 @@ export class FragmentFlow {
 	/**
 	 * @param {FlowContext|null} [context] - Owning flow's context.
 	 * @param {object} [hooks] - Optional delegate hooks for parallel-flow coordination.
-	 * @param {(input: { constraintSpace: ConstraintSpace, page: object|null }) => void} [hooks.prepareFragmentainer]
+	 * @param {(input: { constraintSpace: ConstraintSpace, constraints: PageConstraints|RegionConstraints|null }) => void} [hooks.prepareFragmentainer]
 	 * @param {() => void} [hooks.releaseMeasurement]
 	 * @param {(input: { constraintSpace: ConstraintSpace, breakToken: BlockBreakToken|null }) => number} [hooks.getMaxBlockSize]
 	 * @param {(input: { fragment: Fragment, breakToken: BlockBreakToken|null, maxBlockSize: number }) => { children: LayoutNode[], pushForward: Element[] }} [hooks.extractChildren]
@@ -77,11 +79,11 @@ export class FragmentFlow {
 
 	/**
 	 * Prepare auxiliary measurer and page-dependent geometry. Called with
-	 * `page: null` during measurement setup and with the resolver's result,
+	 * `constraints: null` during measurement setup and with the resolver's result,
 	 * such as `PageConstraints`, before each fragmentainer. A flow without a
 	 * resolver always passes null.
 	 *
-	 * @param {{ constraintSpace: ConstraintSpace, page: object|null }} input
+	 * @param {{ constraintSpace: ConstraintSpace, constraints: PageConstraints|RegionConstraints|null }} input
 	 * @returns {void}
 	 */
 	prepareFragmentainer(input) {

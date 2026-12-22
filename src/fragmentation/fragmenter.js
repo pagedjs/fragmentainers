@@ -1260,7 +1260,7 @@ export class Fragmenter extends Iterator {
 	 * re-run with the updated constraint space. This repeats until the
 	 * reservations stabilise or the iteration limit is reached.
 	 */
-	#layoutFragmentainer(rootNode, constraintSpace, breakToken) {
+	#layoutFragmentainer(rootNode, constraintSpace, constraints, breakToken) {
 		const RootAlgoClass = getLayoutAlgorithm(rootNode);
 
 		const { handlers } = this.#flowContext;
@@ -1268,7 +1268,7 @@ export class Fragmenter extends Iterator {
 		const hookToken = mainDone ? BlockBreakToken.createComplete(rootNode) : breakToken;
 		const previousPlacements = this.#prevFragment?.handlerPlacements ?? null;
 		const beforeResult = handlers.beforeFragmentLayout(
-			{ node: rootNode, constraintSpace, breakToken: hookToken },
+			{ node: rootNode, constraintSpace, constraints, breakToken: hookToken },
 			previousPlacements,
 		);
 		const { blockStart: reservedBlockStart, blockEnd: reservedBlockEnd } = beforeResult.reserved;
@@ -1349,12 +1349,12 @@ export class Fragmenter extends Iterator {
 				}
 				if (this.#measurer.extendPastLookahead(result.fragment, breakToken, rootNode)) {
 					this.#compositeDirty = true;
-					return this.#layoutFragmentainer(rootNode, constraintSpace, breakToken);
+					return this.#layoutFragmentainer(rootNode, constraintSpace, constraints, breakToken);
 				}
 			}
 
 			afterResult = handlers.afterFragmentLayout(
-				{ fragment: result.fragment, constraintSpace, breakToken: hookToken },
+				{ fragment: result.fragment, constraintSpace, constraints, breakToken: hookToken },
 				beforeResult.results,
 			);
 			const { blockStart: postStart, blockEnd: postEnd } = afterResult.reserved;
@@ -1628,14 +1628,14 @@ export class Fragmenter extends Iterator {
 		}
 
 		for (const flow of this.#flowContext.handlers.getFlows()) {
-			flow.prepareFragmentainer({ constraintSpace, page: constraints });
+			flow.prepareFragmentainer({ constraintSpace, constraints });
 		}
 
 		// Sync DOM measurement container
 		this.#measurer.applyConstraintSpace(constraintSpace, { skipFlows: true });
 
 		// Layout this fragmentainer (with two-pass earlyBreak support)
-		const result = this.#layoutFragmentainer(this.#tree, constraintSpace, this.#breakToken);
+		const result = this.#layoutFragmentainer(this.#tree, constraintSpace, constraints, this.#breakToken);
 		if (constraints) {
 			result.fragment.constraints = constraints;
 		} else {

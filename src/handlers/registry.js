@@ -7,6 +7,8 @@ import { walkSheets, insertWrappedRule } from "../styles/walk-rules.js";
 /** @import { Fragment } from "../fragmentation/fragment.js" */
 /** @import { BreakToken } from "../fragmentation/tokens.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
+/** @import { PageConstraints } from "../resolvers/page-resolver.js" */
+/** @import { RegionConstraints } from "../resolvers/region-resolver.js" */
 /** @import { ChildClaim, LayoutChildFunction, LayoutPassInput, LocateFunction } from "./handler.js" */
 
 /**
@@ -384,11 +386,11 @@ export class HandlerRegistry {
 	 * it settled on for the previous fragmentainer, and collect what each one
 	 * returned.
 	 *
-	 * @param {{ node: LayoutNode, constraintSpace: ConstraintSpace, breakToken: BreakToken|null }} input
+	 * @param {{ node: LayoutNode, constraintSpace: ConstraintSpace, constraints: PageConstraints|RegionConstraints|null, breakToken: BreakToken|null }} input
 	 * @param {Map<LayoutHandler, HandlerPlacement>|null} [previousPlacements]
 	 * @returns {{ reserved: ReservedBlockEdges, hasPending: boolean, results: Map<LayoutHandler, HandlerData> }}
 	 */
-	beforeFragmentLayout({ node, constraintSpace, breakToken }, previousPlacements = null) {
+	beforeFragmentLayout({ node, constraintSpace, constraints, breakToken }, previousPlacements = null) {
 		this.#ensureReady();
 		const reserved = { blockStart: 0, blockEnd: 0 };
 		let hasPending = false;
@@ -400,6 +402,7 @@ export class HandlerRegistry {
 					return node.edges;
 				},
 				constraintSpace,
+				constraints,
 				breakToken,
 				breakData: previousPlacements?.get(handler)?.breakData,
 				layoutChild: this.#layoutChild,
@@ -481,11 +484,11 @@ export class HandlerRegistry {
 	 * `beforeFragmentLayout()` data. Returns the summed reservations and the
 	 * placements to keep if the attempt settles.
 	 *
-	 * @param {{ fragment: Fragment, constraintSpace: ConstraintSpace, breakToken: BreakToken|null }} input
+	 * @param {{ fragment: Fragment, constraintSpace: ConstraintSpace, constraints: PageConstraints|RegionConstraints|null, breakToken: BreakToken|null }} input
 	 * @param {Map<LayoutHandler, HandlerData>|null} [beforeResults]
 	 * @returns {{ reserved: ReservedBlockEdges, hasPending: boolean, placements: Map<LayoutHandler, HandlerPlacement> }}
 	 */
-	afterFragmentLayout({ fragment, constraintSpace, breakToken }, beforeResults = null) {
+	afterFragmentLayout({ fragment, constraintSpace, constraints, breakToken }, beforeResults = null) {
 		this.#ensureReady();
 		const reserved = { blockStart: 0, blockEnd: 0 };
 		let hasPending = false;
@@ -499,6 +502,7 @@ export class HandlerRegistry {
 				claims,
 				data: before?.data,
 				constraintSpace,
+				constraints,
 				breakToken,
 				layoutChild: this.#layoutChild,
 			};
