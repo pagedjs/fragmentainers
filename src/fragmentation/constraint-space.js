@@ -26,6 +26,8 @@ export class ConstraintSpace {
 	 * @param {boolean} [options.isAtFragmentainerStart] - Whether nothing precedes this space in its
 	 *   fragmentainer, so the next one has no more room to offer. Defaults to what the offsets say,
 	 *   and to `true` when unfragmented, where there is no next one.
+	 * @param {boolean} [options.isBreakBeforeTaken] - Whether the flow already broke before this box,
+	 *   which uses up the `break-before` and `page` values of its first in-flow child.
 	 * @param {number} [options.bodyMarginBlockStart]
 	 * @param {boolean} [options.isFullyReserved]
 	 */
@@ -44,6 +46,7 @@ export class ConstraintSpace {
 		fragmentainerContentStart = 0,
 		isAtFragmentainerStart = fragmentationType === FRAGMENTATION_NONE ||
 			blockOffsetInFragmentainer <= fragmentainerContentStart,
+		isBreakBeforeTaken = false,
 		bodyMarginBlockStart = 0,
 		isFullyReserved = false,
 	} = {}) {
@@ -60,6 +63,7 @@ export class ConstraintSpace {
 		// Leading margins and ancestor insets leave no content to break after.
 		this.fragmentainerContentStart = fragmentainerContentStart;
 		this.isAtFragmentainerStart = isAtFragmentainerStart;
+		this.isBreakBeforeTaken = isBreakBeforeTaken;
 		/**
 		 * Whether handlers reserved the whole fragmentainer. The root then only
 		 * passes its children to them and leaves the first one that stays in flow,

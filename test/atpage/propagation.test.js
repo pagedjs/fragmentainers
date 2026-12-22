@@ -14,6 +14,21 @@ test("a nested forced break moves the wrapper once, even after a zero-height sib
 	expect(result).toEqual([1, "blank", 1]);
 });
 
+test("a padded wrapper does not repeat the forced break of its first child", async ({ page }) => {
+	const result = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const source = document.createElement("template");
+		source.innerHTML = '<p>Intro</p><section style="padding-top: 20px"><h1 style="break-before: page">Chapter</h1></section>';
+		const flow = new Fragmenter(source.content, { width: 600, height: 800 });
+		try {
+			return [...flow].map((sheet) => sheet.textContent);
+		} finally {
+			flow.destroy();
+		}
+	});
+	expect(result).toEqual(["Intro", "Chapter"]);
+});
+
 test("nested start and end names select page sizes and join matching siblings", async ({ page }) => {
 	const result = await page.evaluate(async () => {
 		const { createFragments } = await import("/src/fragmentation/create-fragments.js");

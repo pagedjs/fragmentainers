@@ -1,4 +1,4 @@
-import { edgePage, propagatedBreakBefore } from "../layout/break-propagation.js";
+import { edgeChild, edgePage, propagatedBreakBefore } from "../layout/break-propagation.js";
 import {
 	BlockBreakToken,
 	findChildBreakToken,
@@ -713,9 +713,13 @@ export class BlockContainerAlgorithm {
 	 * The block-end inset a child must still leave room for. Once the box's
 	 * own extent is placed the inset lies within it, and what follows is
 	 * overflow laid out against the fragmentainer (§2.1), reserving nothing.
+	 * Insets that fill a fragmentainer leave no room on the next one either, so
+	 * they reserve nothing.
 	 */
 	#reservedBoxEnd() {
 		if (this.#isAtBlockEnd || this.#containerBoxEnd === 0) return 0;
+		const { isAtFragmentainerStart, availableBlockSize } = this.#constraintSpace;
+		if (isAtFragmentainerStart && this.#containerBoxStart + this.#containerBoxEnd >= availableBlockSize) return 0;
 		const used = this.#usedBlockSize();
 		if (used == null) return this.#containerBoxEnd;
 		const consumed = this.#breakToken?.consumedBlockSize || 0;
@@ -907,7 +911,7 @@ export class BlockContainerAlgorithm {
 	 * The token for a break before a child, or null to place the child here.
 	 *
 	 * @param {LayoutNode} child
-	 * @param {{ token: BlockBreakToken|null, isStarted: boolean, isFirstInFlow: boolean, marginOverflowed: boolean, blockOffsetBeforeMargin: number, prevChild: LayoutNode|null }} position
+	 * @param {{ token: BlockBreakToken|null, isStarted: boolean, isTaken: boolean, isFirstInFlow: boolean, marginOverflowed: boolean, blockOffsetBeforeMargin: number, prevChild: LayoutNode|null }} position
 	 * @param {boolean} isTooTall
 	 * @returns {BlockBreakToken|null}
 	 */
@@ -919,10 +923,12 @@ export class BlockContainerAlgorithm {
 		return this.#forcedBreakBefore(child, position) ?? (isTooTall ? this.#tokenBefore(child) : null);
 	}
 
-	#forcedBreakBefore(child, { token, isStarted, isFirstInFlow, blockOffsetBeforeMargin, prevChild }) {
+	#forcedBreakBefore(child, { token, isStarted, isTaken, isFirstInFlow, blockOffsetBeforeMargin, prevChild }) {
+		if (isTaken) return null;
 		// CSS Break §4.1: even a zero-height sibling creates a class A break.
 		// A break-before token has already consumed this boundary.
-		if (!token && (blockOffsetBeforeMargin > 0 || !isFirstInFlow)) {
+		// With nothing above the first child, a break would leave an empty fragmentainer.
+		if (!token && (!isFirstInFlow || (blockOffsetBeforeMargin > 0 && this.#hasContentAbove()))) {
 			const before = propagatedBreakBefore(child);
 			if (isForcedBreakValue(before)) return BlockBreakToken.createBreakBefore(child, true, before);
 		}
@@ -1054,9 +1060,12 @@ export class BlockContainerAlgorithm {
 			const prevChild = i > this.#startIndex ? children[i - 1] : null;
 
 			const target = this.#earlyBreakTargetForChild();
+			const isTaken = this.#constraintSpace.isBreakBeforeTaken && child === edgeChild(node);
+			childConstraint.isBreakBeforeTaken = isTaken || !!childBreakToken;
 			const position = {
 				token: childBreakToken,
 				isStarted: !!effectiveChildBreakToken,
+				isTaken,
 				isFirstInFlow,
 				marginOverflowed,
 				blockOffsetBeforeMargin,

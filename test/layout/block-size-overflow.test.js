@@ -71,4 +71,22 @@ test.describe("Block-size overflow", () => {
 			},
 		]);
 	});
+
+	test("places content whose padding fills the page", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const template = document.createElement("template");
+			template.innerHTML = `
+				<div style="padding: 384px 0 480px"><h1>Title</h1><p>Author</p></div>
+				<div style="padding: 384px 0 470px"><h1>Part</h1></div>
+				<p>Rest</p>`;
+			const flow = new Fragmenter(template.content, { width: 624, height: 864 });
+			try {
+				return [...flow].map((element) => element.textContent);
+			} finally {
+				flow.destroy();
+			}
+		});
+		expect(result).toEqual(["TitleAuthor", "Part", "Rest"]);
+	});
 });

@@ -6,10 +6,17 @@ function inFlow(child) {
 	return !child.isOutOfFlow;
 }
 
-function edgeChild(node, end = false) {
+/**
+ * The child whose break and page values propagate to a box (CSS Break §3.1.1).
+ *
+ * @param {LayoutNode} node
+ * @param {boolean} [end] - Take the last in-flow child instead of the first.
+ * @returns {LayoutNode|null|undefined}
+ */
+export function edgeChild(node, end = false) {
 	// Segment lookahead boxes have no computed child styles until mounted.
 	if (node.element?.isConnected === false || node.isInlineFormattingContext ||
-		node.isFlexContainer || node.isGridContainer || node.isTable || node.isMulticolContainer) {
+		node.isFlexContainer || node.isGridContainer || node.isTable || node.isMulticolContainer || node.isFlowThread) {
 		return null;
 	}
 	return end ? node.children?.findLast(inFlow) : node.children?.find(inFlow);

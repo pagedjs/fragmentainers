@@ -234,10 +234,22 @@ export class InlineContentAlgorithm {
 		return { fragment, breakToken: null };
 	}
 
+	/**
+	 * Block space for lines, given the extent of the first one. Ancestors
+	 * reserve their block-end insets on every fragmentainer, so at the start of
+	 * one, a first line that finds no room takes that space.
+	 */
+	#availableBlockSpace(lineExtent) {
+		const { availableBlockSize, isAtFragmentainerStart, fragmentainerBlockSize, blockOffsetInFragmentainer } =
+			this.#constraintSpace;
+		return isAtFragmentainerStart && availableBlockSize < lineExtent
+			? fragmentainerBlockSize - blockOffsetInFragmentainer
+			: availableBlockSize;
+	}
+
 	#insufficientSpace() {
 		const lineHeight = this.#node.lineHeight || DEFAULT_OVERFLOW_THRESHOLD;
-		const availableBlockSpace = this.#constraintSpace.availableBlockSize;
-		return availableBlockSpace < lineHeight && this.#constraintSpace.blockOffsetInFragmentainer > 0;
+		return this.#availableBlockSpace(lineHeight) < lineHeight && this.#constraintSpace.blockOffsetInFragmentainer > 0;
 	}
 
 	#buildInsufficientSpaceFragment() {
@@ -310,8 +322,8 @@ export class InlineContentAlgorithm {
 				}
 			}
 		}
-		const availableBlockSpace = this.#constraintSpace.availableBlockSize;
 		this.#consumedLines = Math.min(Math.max(0, resumeLine), totalLines);
+		const availableBlockSpace = this.#availableBlockSpace(this.#lineExtent(this.#consumedLines));
 		this.#remainingLines = totalLines - this.#consumedLines;
 		const remainingHeight = this.#extentOf(this.#consumedLines, this.#remainingLines);
 
