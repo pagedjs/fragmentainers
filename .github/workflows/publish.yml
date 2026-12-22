@@ -5,7 +5,14 @@ on:
     tags: ['v*']
 
 jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  specs:
+    uses: ./.github/workflows/specs.yml
+
   publish:
+    needs: [test, specs]
     runs-on: ubuntu-latest
     permissions:
       contents: read

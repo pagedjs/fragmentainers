@@ -39,6 +39,11 @@
 		tr.keep {
 			break-inside: avoid;
 		}
+		/* Every page keeps the column widths of the whole table. This row holds
+		   the widest cells, which size the columns without taking any height. */
+		tr.widest {
+			visibility: collapse;
+		}
 	</style>
 	<script type="module" src="/specs/helpers/page-container.js"></script>
 	<page-container>
@@ -47,6 +52,7 @@
 				<tr><th>No.</th><th>Title</th><th>Page</th></tr>
 			</thead>
 			<tbody data-split-to>
+				<tr class="widest"><td>14</td><td>Marble tablets to the lost</td><td>101</td></tr>
 				<tr><td>1</td><td>Chapter 1</td><td>10</td></tr>
 				<tr><td>2</td><td>Chapter 2</td><td>17</td></tr>
 				<tr><td>3</td><td>Chapter 3</td><td>24</td></tr>
@@ -62,6 +68,7 @@
 				<tr><th>No.</th><th>Title</th><th>Page</th></tr>
 			</thead>
 			<tbody data-split-from data-split-to>
+				<tr class="widest"><td>14</td><td>Marble tablets to the lost</td><td>101</td></tr>
 				<tr class="keep">
 					<td>7</td>
 					<td>Chapter 7<br />The Chapel<br />Marble tablets to the lost</td>
@@ -81,6 +88,7 @@
 				<tr><th>No.</th><th>Title</th><th>Page</th></tr>
 			</thead>
 			<tbody data-split-from>
+				<tr class="widest"><td>14</td><td>Marble tablets to the lost</td><td>101</td></tr>
 				<tr><td>13</td><td>Chapter 13</td><td>94</td></tr>
 				<tr><td>14</td><td>Chapter 14</td><td>101</td></tr>
 			</tbody>

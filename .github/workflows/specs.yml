@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Runs before a publish, from publish.yml.
+  workflow_call:
 
 jobs:
   specs:

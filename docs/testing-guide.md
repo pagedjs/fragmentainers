@@ -22,8 +22,10 @@ measurement or [mock nodes](../test/fixtures/nodes.js) for predefined box sizes.
 npm run specs -- --project fragmentation -g border-padding-overflow
 ```
 
-The runner checks page counts and compares corresponding screenshots
-using the suite's pixel tolerances.
+The runner checks page counts and compares corresponding screenshots.
+A page fails when more than 10 pixels differ. When a difference is known,
+raise the limit with `maxDiffPixels` on the entry in `specs/tests.yml` and
+say why in a comment.
 [Test](../specs/fragmentation/border-padding-overflow.html) ·
 [Reference](../specs/fragmentation/border-padding-overflow-ref.html)
 

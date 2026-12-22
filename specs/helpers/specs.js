@@ -4,20 +4,19 @@ import path from "node:path";
 import YAML from "yaml";
 import { applyVerifyBoxes } from "../../test/verify-boxes.js";
 
+// One wrong digit changes about 20 pixels, so the default stays below that.
+const MAX_DIFF_PIXELS = 10;
+
 /**
- * Create a visual regression spec suite from a tests.yml file.
+ * Create a visual regression spec suite from a tests.yml file. An entry can
+ * raise the number of pixels that may differ on each page with `maxDiffPixels`.
  *
  * @param {string} suiteName - Suite key in tests.yml (e.g. "css-page")
  * @param {string} suiteDir - Absolute path to the suite directory
  * @param {object} [options]
- * @param {number} [options.maxDiffPixelRatio=0.10] - Max fraction of differing pixels
  * @param {number} [options.threshold=0.1] - Per-pixel color distance threshold for pixelmatch
  */
-export function createSpecSuite(
-	suiteName,
-	suiteDir,
-	{ maxDiffPixelRatio = 0.1, threshold = 0.1 } = {},
-) {
+export function createSpecSuite(suiteName, suiteDir, { threshold = 0.1 } = {}) {
 	const specsDir = path.resolve(suiteDir, "..");
 	const raw = YAML.parse(fs.readFileSync(path.join(specsDir, "tests.yml"), "utf8"))[suiteName];
 
@@ -25,11 +24,12 @@ export function createSpecSuite(
 		name: entry.name,
 		type: entry.type,
 		skip: entry.skip || false,
+		maxDiffPixels: entry.maxDiffPixels ?? MAX_DIFF_PIXELS,
 	}));
 
 	test.describe.configure({ mode: "parallel" });
 	test.describe(suiteName, () => {
-		for (const { name, type, skip } of entries) {
+		for (const { name, type, skip, maxDiffPixels } of entries) {
 			test(name, async ({ page }, testInfo) => {
 				if (skip) {
 					test.skip(true, typeof skip === "string" ? skip : undefined);
@@ -89,7 +89,7 @@ export function createSpecSuite(
 					}
 					fs.writeFileSync(snapshotPath, refShots[i]);
 					await expect(testShots[i]).toMatchSnapshot(snapshotName, {
-						maxDiffPixelRatio,
+						maxDiffPixels,
 						threshold,
 					});
 				}
