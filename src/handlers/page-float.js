@@ -77,6 +77,7 @@ class PageFloat extends LayoutHandler {
 	/** @type {Set<LayoutNode>} The top-level floats of the current segment. */
 	#floats = new Set();
 	#page = newPage();
+	#queuedReserved = { blockStart: 0, blockEnd: 0 };
 
 	claimChild({ child }) {
 		return this.#floats.has(child);
@@ -102,13 +103,19 @@ class PageFloat extends LayoutHandler {
 			}
 		}
 		page.isFull = page.queue.length > 0;
-		return this.#result(constraintSpace);
+		const result = this.#result(constraintSpace);
+		this.#queuedReserved = result.reserved;
+		return result;
 	}
 
 	afterFragmentLayout({ fragment, claims, constraintSpace, layoutChild }) {
 		if (claims.length === 0 && this.#page.fits.size === 0) return null;
 		this.#decide(fragment, claims, constraintSpace, layoutChild);
-		return this.#result(constraintSpace);
+		const result = this.#result(constraintSpace);
+		// The engine adds this to what beforeFragmentLayout() reserved.
+		result.reserved.blockStart -= this.#queuedReserved.blockStart;
+		result.reserved.blockEnd -= this.#queuedReserved.blockEnd;
+		return result;
 	}
 
 	/**
