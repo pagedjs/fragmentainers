@@ -305,3 +305,48 @@ test.describe("locate", () => {
 		expect(result).toEqual({ blank: [false, true, false], locations: [2] });
 	});
 });
+
+test.describe("locate() with moved content", () => {
+	/** Per id, the pages of a 200x120 layout it is on. An `aside` moves to the next page. */
+	const pagesOf = (page, html, ids) => page.evaluate(async ({ html, ids }) => {
+		const { Fragmenter, LayoutHandler } = await import("/src/index.js");
+		const { REMOVED } = await import("/src/handlers.js");
+		const template = document.createElement("template");
+		template.innerHTML = html;
+		const targets = ids.map((id) => template.content.getElementById(id));
+		let found;
+		class NextPage extends LayoutHandler {
+			beforeLayout({ breakData }) {
+				return breakData ? { data: breakData, placed: breakData } : null;
+			}
+			layoutNode({ node, isRoot }) {
+				if (isRoot) this.removed = [];
+				if (node.element.localName !== "aside") return;
+				this.removed.push(node.element);
+				return REMOVED;
+			}
+			afterLayout() {
+				return this.removed.length > 0 ? { breakData: this.removed, hasPending: true } : null;
+			}
+			afterFlow({ locate }) {
+				found = targets.map((target) => locate(target).map(({ index }) => index));
+			}
+		}
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync("p { height: 40px; margin: 0; }");
+		const flow = new Fragmenter(template.content, { width: 200, height: 120, styles: [sheet], handlers: [NextPage] });
+		flow.flow();
+		flow.destroy();
+		return found;
+	}, { html, ids });
+
+	test("finds what a handler placed on the page that shows it", async ({ page }) => {
+		const html = "<p></p><section><aside id='moved'><b id='inside'>x</b></aside></section><p></p><p></p><p id='after'></p>";
+		expect(await pagesOf(page, html, ["moved", "inside", "after"])).toEqual([[1], [1], [1]]);
+	});
+
+	test("finds a box pushed whole to the next page only there", async ({ page }) => {
+		const html = "<p></p><p></p><section id='section'><p style='height: 60px; overflow: hidden'></p><p id='inside'></p></section>";
+		expect(await pagesOf(page, html, ["section", "inside"])).toEqual([[1], [1]]);
+	});
+});

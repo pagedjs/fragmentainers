@@ -17,6 +17,7 @@ import { walkSheets, insertWrappedRule } from "../styles/walk-rules.js";
  * @property {unknown} data - Settled handler data for this fragmentainer.
  * @property {unknown} breakData - Settled handler data for the next fragmentainer.
  * @property {boolean} hasPending - Whether the handler still has deferred content.
+ * @property {Element[]} [placed] - Source elements the handler renders in this fragmentainer.
  */
 
 /**
@@ -485,7 +486,7 @@ export class HandlerRegistry {
 			const pending = Boolean(result.hasPending);
 			if (pending) hasPending = true;
 			if (result.data !== undefined || result.breakData !== undefined || pending) {
-				results.set(handler, { data: result.data, breakData: result.breakData, hasPending: pending });
+				results.set(handler, { data: result.data, breakData: result.breakData, hasPending: pending, placed: result.placed });
 			}
 		}
 		return { reserved, hasPending, results };
@@ -599,7 +600,7 @@ export class HandlerRegistry {
 				: Boolean(before?.hasPending);
 			if (pending) hasPending = true;
 			if (data !== undefined || breakData !== undefined || pending) {
-				placements.set(handler, { data, breakData, hasPending: pending });
+				placements.set(handler, { data, breakData, hasPending: pending, placed: result?.placed ?? before?.placed });
 			}
 		}
 		return { reserved, hasPending, placements };

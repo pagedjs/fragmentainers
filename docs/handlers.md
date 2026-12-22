@@ -139,7 +139,7 @@ The fragment layout hooks separate pure layout data from DOM composition.
 
 - **`beforeLayout({ node, constraintSpace, constraints, breakToken, breakData, layoutChild })`**
   runs before the main flow on every non-blank fragmentainer. Return
-  `{ reserved?, data?, breakData?, hasPending? }`, or `null`.
+  `{ reserved?, data?, breakData?, hasPending?, placed? }`, or `null`.
 - **`beforeChildren({ node, constraintSpace, breakToken })`**
   returns `{ child, constraintSpace?, isRepeated? }` or `null`. All non-null
   descriptors are collected in registration order; omitting `constraintSpace`
@@ -318,6 +318,9 @@ Layout stops with a console warning after five fragmentainers in a row that
 place nothing new. A pending handler places something when it returns `data` and
 a `breakData` whose contents changed.
 
+`placed` lists the source elements a handler renders on the fragmentainer, so that
+`locate()` finds them and everything inside them there.
+
 ### Example
 
 A handler that defers removed nodes keeps its queue in `breakData`. This one
@@ -368,6 +371,7 @@ class BottomFloats extends LayoutHandler {
 		return {
 			reserved: { blockEnd },
 			data: placed,
+			placed: placed.map(({ child }) => child.element),
 			breakData: waiting.length > 0 ? waiting : undefined,
 			hasPending: waiting.length > 0,
 		};

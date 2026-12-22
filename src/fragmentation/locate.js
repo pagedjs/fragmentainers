@@ -4,6 +4,7 @@ import {
 	INLINE_OPEN_TAG,
 	INLINE_TEXT,
 } from "../measurement/collect-inlines.js";
+import { rendersNothing } from "./fragment.js";
 import { emptyInlineIsWithin } from "./inline-break.js";
 import { BREAK_TOKEN_BLOCK, BREAK_TOKEN_INLINE, findChildBreakToken } from "./tokens.js";
 
@@ -140,6 +141,9 @@ function locateInFragment(fragment, inputToken, target, ranges) {
 		if (!child.node) continue;
 		const childToken = childInputToken(inputToken, child.node, taken);
 		if (isUnrelated(child.node.element, target)) continue;
+		// A shell left behind by content pushed whole to the next fragmentainer
+		// is never composed.
+		if (rendersNothing(child, childToken)) continue;
 		childMatches.push(locateInFragment(child, childToken, target, ranges));
 	}
 
@@ -156,7 +160,9 @@ function locateInFragment(fragment, inputToken, target, ranges) {
 	// Past its block-end the box is composed as an emptied shell: a cell or
 	// item that finished on an earlier fragmentainer renders no descendant here.
 	const isPastBlockEnd = inputToken?.type === BREAK_TOKEN_BLOCK && inputToken.isAtBlockEnd;
-	const hasNodeChildren = (fragment.childFragments ?? []).some((child) => child.node);
+	const hasNodeChildren =
+		fragment.removedChildren?.length > 0 ||
+		(fragment.childFragments ?? []).some((child) => child.node);
 	if (element && !hasNodeChildren && !isPastBlockEnd && contains(element, target)) {
 		// A leaf block is composed with cloneNode(true), so a source descendant
 		// with no LayoutNode of its own occupies the same fragment interval.
@@ -167,7 +173,29 @@ function locateInFragment(fragment, inputToken, target, ranges) {
 }
 
 /**
- * Locate a source element in an ordered run of top-level fragments.
+ * Whether a handler placed the element, or one around it, in this
+ * fragmentainer. A removed box has no fragment in the main flow.
+ *
+ * @param {import("./fragment.js").Fragment} fragment
+ * @param {Element} target
+ * @returns {boolean}
+ */
+function isPlacedByHandler(fragment, target) {
+	for (const { placed } of fragment.handlerPlacements?.values() ?? []) {
+		if (placed?.some((element) => element.contains(target))) return true;
+	}
+	return false;
+}
+
+function locateInFragmentainer(fragment, inputToken, target, ranges) {
+	const match = locateInFragment(fragment, inputToken, target, ranges);
+	if (match.found || !isPlacedByHandler(fragment, target)) return match;
+	return { found: true, precise: false, continuation: false };
+}
+
+/**
+ * Locate a source element in an ordered run of top-level fragments, whether it
+ * was laid out in the main flow or placed by a handler.
  *
  * @param {import("./fragment.js").Fragment[]} fragments
  * @param {Element} element
@@ -180,9 +208,9 @@ export function locate(fragments, element, { previous = null, indexOffset = 0 } 
 	if (!Array.isArray(fragments) || !element) return [];
 
 	const ranges = new WeakMap();
-	let seenFallback = false;
+	let seen = false;
 	if (previous && !previous.isBlank) {
-		seenFallback = locateInFragment(previous, null, element, ranges).found;
+		seen = locateInFragmentainer(previous, null, element, ranges).found;
 	}
 
 	const locations = [];
@@ -194,16 +222,17 @@ export function locate(fragments, element, { previous = null, indexOffset = 0 } 
 			previousFragment = fragment;
 			continue;
 		}
-		const match = locateInFragment(fragment, inputToken, element, ranges);
+		const match = locateInFragmentainer(fragment, inputToken, element, ranges);
 		if (match.found) {
 			locations.push({
 				index: indexOffset + i,
 				fragment,
+				// The token of a shell that was not composed continues nothing.
 				isContinuation: match.precise
-					? match.continuation
-					: seenFallback || match.continuation,
+					? seen && match.continuation
+					: seen || match.continuation,
 			});
-			seenFallback = true;
+			seen = true;
 		}
 		previousFragment = fragment;
 	}

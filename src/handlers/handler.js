@@ -85,6 +85,7 @@ export const REMOVED = Object.freeze({ fragment: null, breakToken: null });
  * @property {unknown} [data] - Handler data for this fragmentainer, passed to `afterLayout()` and `renderFragment()`.
  * @property {unknown} [breakData] - Handler data for the next fragmentainer's `beforeLayout()`.
  * @property {boolean} [hasPending] - Whether this handler still has deferred content needing another fragmentainer.
+ * @property {Element[]} [placed] - Source elements this handler renders in this fragmentainer, for `locate()` to find.
  */
 
 /**
@@ -296,8 +297,8 @@ export class LayoutHandler {
 	 * Inspect a main-flow attempt with the `data` this handler returned from
 	 * `beforeLayout()`. The reservation returned here is
 	 * added to the one from `beforeLayout()`, and a change in it retries
-	 * the fragmentainer. An omitted `data`, `breakData` or `hasPending` keeps the
-	 * value from `beforeLayout()`. When neither hook returns `breakData`,
+	 * the fragmentainer. An omitted `data`, `breakData`, `hasPending` or
+	 * `placed` keeps the value from `beforeLayout()`. When neither hook returns `breakData`,
 	 * the next fragmentainer receives none.
 	 *
 	 * @param {object} input
