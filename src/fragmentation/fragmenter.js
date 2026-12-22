@@ -1010,8 +1010,14 @@ export class Fragmenter extends Iterator {
 		}
 
 		// Zero-progress guard. Overflow continuing past a box's block-end
-		// (CSS Fragmentation §2.1) is progress that adds no extent to the box.
-		if (fragment.breakToken && !fragment.isBlank && !hasPlacedContent(fragment)) {
+		// (CSS Fragmentation §2.1) is progress that adds no extent to the box. A
+		// forced break is progress too: layout resumes past it.
+		if (
+			fragment.breakToken &&
+			!fragment.isBlank &&
+			!hasPlacedContent(fragment) &&
+			!resolveForcedBreakValue(fragment.breakToken)
+		) {
 			this.#zeroProgressCount++;
 			if (this.#zeroProgressCount >= MAX_ZERO_PROGRESS) {
 				console.warn(
@@ -1144,6 +1150,10 @@ export class Fragmenter extends Iterator {
 					result = runLayoutGenerator(
 						new RootAlgoClass(rootNode, adjustedSpace, breakToken, result.earlyBreak),
 					);
+				}
+				if (this.#measurer.extendPastLookahead(result.fragment, breakToken, rootNode)) {
+					this.#compositeDirty = true;
+					return this.#layoutFragmentainer(rootNode, constraintSpace, breakToken);
 				}
 			}
 

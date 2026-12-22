@@ -698,11 +698,13 @@ export class BlockContainerAlgorithm {
 		);
 	}
 
-	#shouldForceBreakBefore(child, childBT, blockOffsetBeforeMargin) {
+	#shouldForceBreakBefore(child, childBT, blockOffsetBeforeMargin, isFirstInFlow) {
+		// CSS Fragmentation 3 §4.1: a class A break point needs only a preceding
+		// in-flow sibling, whatever its block size.
 		return (
 			isForcedBreakValue(child.breakBefore) &&
 			!childBT &&
-			blockOffsetBeforeMargin > 0
+			(blockOffsetBeforeMargin > 0 || !isFirstInFlow)
 		);
 	}
 
@@ -951,7 +953,7 @@ export class BlockContainerAlgorithm {
 			// raw token so a child already carrying a break-before token here is
 			// laid out rather than pushed forward again.
 			if (
-				this.#shouldForceBreakBefore(child, childBreakToken, blockOffsetBeforeMargin)
+				this.#shouldForceBreakBefore(child, childBreakToken, blockOffsetBeforeMargin, isFirstInFlow)
 			) {
 				this.#childBreakTokens.push(
 					BlockBreakToken.createBreakBefore(child, true, child.breakBefore),

@@ -403,12 +403,16 @@ export class Measurer {
 			)
 				return false;
 		}
-		first.end = next.end;
-		this.#segments.splice(1, 1);
-		for (const [node, segment] of this.#segmentOf) {
-			if (segment > 0) this.#segmentOf.set(node, segment - 1);
-		}
+		this.#mergeNextSegment(0);
 		return true;
+	}
+
+	#mergeNextSegment(segIndex) {
+		const [next] = this.#segments.splice(segIndex + 1, 1);
+		this.#segments[segIndex].end = next.end;
+		for (const [node, segment] of this.#segmentOf) {
+			if (segment > segIndex) this.#segmentOf.set(node, segment - 1);
+		}
 	}
 
 	/**
@@ -527,6 +531,32 @@ export class Measurer {
 
 		this.#arrange(segIndex, breakToken);
 		tree.setChildren(this.#buildSegmentChildren(segIndex));
+		return true;
+	}
+
+	/**
+	 * Extend the arrangement with the next segment when layout went past the
+	 * lookahead without breaking before it. The lookahead is disconnected, so
+	 * `fragment` holds no usable geometry for it and has to be laid out again.
+	 *
+	 * @param {import('../fragmentation/fragment.js').Fragment} fragment - Root
+	 *   fragment laid out in the current arrangement
+	 * @param {import('../fragmentation/tokens.js').BlockBreakToken|null} breakToken
+	 *   Token the fragment resumed from
+	 * @param {DOMLayoutNode} tree - Root layout node
+	 * @returns {boolean} Whether the arrangement changed
+	 */
+	extendPastLookahead(fragment, breakToken, tree) {
+		const next = this.#segments?.[this.#currentSegment + 1];
+		if (!next) return false;
+		const lookahead = this.#nodeMap.get(this.#flowElements[next.start]);
+		if (fragment.breakToken && !fragment.childFragments.some(({ node }) => node === lookahead)) {
+			return false;
+		}
+		this.#mergeNextSegment(this.#currentSegment);
+		this.#arrange(this.#currentSegment, breakToken);
+		this.#settle();
+		tree.setChildren(this.#buildSegmentChildren(this.#currentSegment));
 		return true;
 	}
 

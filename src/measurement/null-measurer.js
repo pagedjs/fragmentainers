@@ -28,6 +28,10 @@ export class NullMeasurer {
 		return false;
 	}
 
+	extendPastLookahead() {
+		return false;
+	}
+
 	getContentStyles() {
 		return null;
 	}
