@@ -9,8 +9,12 @@ import { test, expect } from "../browser-fixture.js";
  */
 async function layOut(page, html) {
 	return page.evaluate(async (html) => {
-		const { Fragmenter } = await import("/src/index.js");
-		const { PageFloat } = await import("/src/handlers.js");
+		const { Fragmenter, LayoutHandler } = await import("/src/index.js");
+		class RemoveAsides extends LayoutHandler {
+			claimChild({ child }) {
+				return child.element?.localName === "aside";
+			}
+		}
 		const sheet = new CSSStyleSheet();
 		sheet.replaceSync("p { height: 50px; margin: 0; } .break { break-before: page; }");
 		const template = document.createElement("template");
@@ -18,7 +22,7 @@ async function layOut(page, html) {
 
 		let flow;
 		try {
-			flow = new Fragmenter(template.content, { width: 200, height: 120, styles: [sheet], handlers: [PageFloat] });
+			flow = new Fragmenter(template.content, { width: 200, height: 120, styles: [sheet], handlers: [RemoveAsides] });
 			return [...flow].map((element) =>
 				[...element.querySelectorAll("p")].map((p) => p.textContent).join(" "),
 			);
@@ -40,9 +44,9 @@ test.describe("segments without in-flow content", () => {
 		expect(pages).toEqual(["", "A", "", "", "", "", "", "B C"]);
 	});
 
-	test("share a page with the next segment when they hold only page floats", async ({ page }) => {
+	test("share a page with the next segment when a handler claims all they hold", async ({ page }) => {
 		const pages = await layOut(page, `
-			<div style="--float-reference:page;--float:top">Float</div>
+			<aside>Note</aside>
 			<p class="break">A</p>
 			<p>B</p>
 			<p class="break">C</p>

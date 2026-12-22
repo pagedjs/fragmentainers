@@ -5,7 +5,6 @@ export { SourceStamps } from "./fragmentation/source-stamps.js";
 export { defaultHandlers } from "./handlers/catalog.js";
 export { RepeatedTableHeader } from "./handlers/repeated-header.js";
 export { FixedPosition } from "./handlers/fixed-position.js";
-export { PageFloat } from "./handlers/page-float.js";
 export { MutationSync } from "./handlers/mutation-sync.js";
 export { isPseudoElement } from "./measurement/passes/pseudo-elements.js";
 export { markPersistent, markNativePseudo } from "./markers.js";

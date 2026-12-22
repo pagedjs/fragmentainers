@@ -206,12 +206,12 @@ a `breakData` whose contents changed.
 
 ### Example
 
-A handler that defers claimed boxes keeps its queue in `breakData`. This is a
-shorter version of [PageFloat](../src/handlers/page-float.js). It only places
-floats at the block-end edge and ignores their margins.
+A handler that defers claimed boxes keeps its queue in `breakData`. This one
+places boxes with `--float-reference: page` at the block-end edge of the page and
+ignores their margins. A box that does not fit moves to the next page.
 
 ```js
-class PageFloat extends LayoutHandler {
+class BottomFloats extends LayoutHandler {
 	beforeFragmentLayout({ breakData: queue = [] }) {
 		return { data: queue };
 	}

@@ -581,6 +581,37 @@ test.describe("position: fixed in paged media (browser)", () => {
 		expect(result).toEqual([{ ...reached, late: null, edge: [0, 0] }, reached, reached]);
 	});
 
+	test("keeps other pages when a layout pass invalidates one", async ({ page }) => {
+		const laidOut = await page.evaluate(async () => {
+			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
+			const passes = [0];
+			class Invalidate extends LayoutHandler {
+				prepareContent() {
+					this.context.registerLayoutPass(2);
+				}
+				beforeFragmentLayout() {
+					passes[passes.length - 1]++;
+				}
+				afterPass({ pass, fragments }) {
+					if (pass > 0) return null;
+					passes.push(0);
+					return { invalidate: [fragments[3].childFragments[0].node.element] };
+				}
+			}
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync("body { margin: 0; } p { height: 60px; margin: 0; } i { position: fixed; }");
+			const template = document.createElement("template");
+			template.innerHTML = `<i>fixed</i>${"<p></p>".repeat(20)}`;
+			const flow = new Fragmenter(template.content, {
+				width: 200, height: 120, styles: [sheet], handlers: [Invalidate],
+			});
+			flow.flow();
+			flow.destroy();
+			return passes;
+		});
+		expect(laidOut).toEqual([10, 1]);
+	});
+
 	test("preserves non-zero authored insets relative to the fragmentainer", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");

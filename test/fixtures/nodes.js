@@ -356,34 +356,6 @@ export function tableRowNode({ debugName, cells = [], ...overrides } = {}) {
 }
 
 /**
- * Create a page-float node with a mock element that returns custom properties.
- * @param {Object} opts
- * @param {string} [opts.placement="top"] - "top" or "bottom"
- * @param {number} [opts.blockSize=0] - Intrinsic block size
- */
-export function floatNode({
-	debugName,
-	placement = "top",
-	blockSize,
-	children = [],
-	...overrides
-} = {}) {
-	const customProps = {
-		"float-reference": "page",
-		float: placement,
-	};
-	return blockNode({
-		debugName: debugName || `float-${placement}(${blockSize ?? overrides.specifiedBlockSize ?? 0})`,
-		blockSize,
-		children,
-		getCustomProperty(name) {
-			return customProps[name] || null;
-		},
-		...overrides,
-	});
-}
-
-/**
  * Create a position: fixed node for testing the fixed-position handler.
  * @param {Object} opts
  * @param {string} [opts.anchorEdge="block-start"] - "block-start", "block-end", or "overlay"

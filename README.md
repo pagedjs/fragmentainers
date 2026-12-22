@@ -152,23 +152,20 @@ flow.releaseMeasurer();
 
 ## Layout Handlers
 
-```css
-.float-top {
-	--float-reference: page;
-	--float: top;
-}
-```
+A layout handler changes how content is measured, laid out or rendered.
 
 ```javascript
-import { Fragmenter } from "@pagedjs/fragmentainers";
-import { PageFloat } from "@pagedjs/fragmentainers/handlers.js";
+import { Fragmenter, LayoutHandler } from "@pagedjs/fragmentainers";
+
+class PageNumber extends LayoutHandler {
+	afterCompose({ element }) {
+		element.dataset.pageNumber = element.fragmentIndex + 1;
+	}
+}
 
 // Registration only affects flows constructed afterwards.
-Fragmenter.handlers.push(PageFloat);
+Fragmenter.handlers.register(PageNumber);
 ```
-
-A page float that does not fit on the page it belongs to moves to the next one,
-and the content after it fills the page.
 
 See [Layout Handlers](docs/handlers.md) for registration and hook timing.
 
