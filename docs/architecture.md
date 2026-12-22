@@ -86,7 +86,7 @@ The writing mode set on `body` or `html` applies to the whole flow. Column and
 region flows use the writing mode of the page they're attached to.
 
 A vertical box inside horizontal text can't be split, so it moves to the next
-page whole. [WritingModes](../src/handlers/writing-modes.js) finds the
+page whole. [WritingModes](../src/measurement/passes/writing-modes.js) finds the
 elements that a rule gives `writing-mode`; every other node takes its
 parent's.
 
@@ -147,7 +147,7 @@ break token marks where the first `<p>` ends and the second begins.
 
 A clone on a page no longer has its source's siblings, so selectors such as
 `li:first-child` or `h2 + p` would match by page position instead.
-[StyleResolver](../src/handlers/style-resolver.js) matches those selectors
+[StyleResolver](../src/measurement/passes/style-resolver.js) matches those selectors
 on the whole source before measurement, stamps each match with a `data-ref`
 token that the clones inherit, and edits the author rule's selector in
 place so that the measured source and its clones match by token

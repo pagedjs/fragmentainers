@@ -1,25 +1,31 @@
 import { test, expect } from "../browser-fixture.js";
 
-// Records hook calls in order: the constraint space must reach handlers
+// Records hook calls in order: the constraint space must reach FragmentFlow.prepareFragmentainer
 // before the setup reflow and before each fragmentainer's layout.
-test.describe("applyConstraintSpace hook", () => {
+test.describe("FragmentFlow.prepareFragmentainer hook", () => {
 	test("fires with the seeded width before the setup reflow and again per fragmentainer", async ({
 		page,
 	}) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
 
 			const calls = [];
 			class Probe extends LayoutHandler {
-				applyConstraintSpace({ constraintSpace: cs }) {
-					calls.push(["apply", cs.availableInlineSize]);
+				#flow = new FragmentFlow(this.context, {
+					prepareFragmentainer({ constraintSpace: cs, page }) {
+						calls.push(["apply", cs.availableInlineSize, page !== null]);
+					},
+				});
+				getFlow() {
+					return this.#flow;
 				}
-				beforeMeasurement() {
-					calls.push(["beforeMeasurement"]);
+				beforeMeasure() {
+					calls.push(["beforeMeasure"]);
 				}
-				beforeContentLayout() {
+				beforeFragmentLayout() {
 					calls.push(["layout"]);
 					return null;
 				}
@@ -49,13 +55,13 @@ test.describe("applyConstraintSpace hook", () => {
 
 		expect(result.pageCount).toBe(3);
 		expect(result.calls).toEqual([
-			["apply", 200],
-			["beforeMeasurement"],
-			["apply", 200],
+			["apply", 200, false],
+			["beforeMeasure"],
+			["apply", 200, true],
 			["layout"],
-			["apply", 300],
+			["apply", 300, true],
 			["layout"],
-			["apply", 300],
+			["apply", 300, true],
 			["layout"],
 		]);
 	});
@@ -63,13 +69,19 @@ test.describe("applyConstraintSpace hook", () => {
 	test("seeds setup with the flow's start index", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
 
 			const calls = [];
 			class Probe extends LayoutHandler {
-				applyConstraintSpace({ constraintSpace: cs }) {
-					calls.push(cs.availableInlineSize);
+				#flow = new FragmentFlow(this.context, {
+					prepareFragmentainer({ constraintSpace: cs }) {
+						calls.push(cs.availableInlineSize);
+					},
+				});
+				getFlow() {
+					return this.#flow;
 				}
 			}
 
@@ -95,23 +107,28 @@ test.describe("applyConstraintSpace hook", () => {
 			}
 		});
 
-		// A flow continuing on page 1 is seeded with page 1's width, not :first's.
 		expect(result.calls).toEqual([300, 300]);
 	});
 
 	test("gives a region flow no seed and the region width per fragmentainer", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
 			const { RegionResolver } = await import("/src/resolvers/region-resolver.js");
 
 			const calls = [];
 			class Probe extends LayoutHandler {
-				applyConstraintSpace({ constraintSpace: cs }) {
-					calls.push(["apply", cs.availableInlineSize]);
+				#flow = new FragmentFlow(this.context, {
+					prepareFragmentainer({ constraintSpace: cs }) {
+						calls.push(["apply", cs.availableInlineSize]);
+					},
+				});
+				getFlow() {
+					return this.#flow;
 				}
-				beforeMeasurement() {
-					calls.push(["beforeMeasurement"]);
+				beforeMeasure() {
+					calls.push(["beforeMeasure"]);
 				}
 			}
 
@@ -147,7 +164,7 @@ test.describe("applyConstraintSpace hook", () => {
 
 		expect(result.pages).toBe(2);
 		expect(result.calls).toEqual([
-			["beforeMeasurement"],
+			["beforeMeasure"],
 			["apply", 300],
 			["apply", 400],
 		]);
@@ -156,15 +173,21 @@ test.describe("applyConstraintSpace hook", () => {
 	test("seeds a reattached measurer", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
 
 			const calls = [];
 			class Probe extends LayoutHandler {
-				applyConstraintSpace({ constraintSpace: cs }) {
-					calls.push(["apply", cs.availableInlineSize]);
+				#flow = new FragmentFlow(this.context, {
+					prepareFragmentainer({ constraintSpace: cs }) {
+						calls.push(["apply", cs.availableInlineSize]);
+					},
+				});
+				getFlow() {
+					return this.#flow;
 				}
-				beforeContentLayout() {
+				beforeFragmentLayout() {
 					calls.push(["layout"]);
 					return null;
 				}
@@ -179,7 +202,6 @@ test.describe("applyConstraintSpace hook", () => {
 					<div style="height:150px;margin:0"></div>`;
 				const resolver = new PageResolver([], { width: 300, height: 200 });
 				flow = new Fragmenter(template.content, { resolver });
-				// flow() releases the measurer when it finishes; reflow reattaches it.
 				flow.flow();
 				calls.length = 0;
 				const pageCount = [...flow.reflow(0)].length;

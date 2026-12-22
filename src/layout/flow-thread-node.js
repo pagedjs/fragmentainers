@@ -28,6 +28,11 @@ export class FlowThreadNode extends LayoutNode {
 		return this.#node.children;
 	}
 
+	// The thread has no box, so its children sit inside the container's edges.
+	get edges() {
+		return this.#node.edges;
+	}
+
 	get isFlowThread() {
 		return true;
 	}

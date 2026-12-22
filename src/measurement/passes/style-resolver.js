@@ -1,20 +1,13 @@
-import { LayoutHandler } from "./handler.js";
-import { parseSiblingSelectors, rewriteSiblingSelectors } from "../styles/sibling-selectors.js";
+import { parseSiblingSelectors, rewriteSiblingSelectors } from "../../styles/sibling-selectors.js";
 
 /**
- * Preserve sibling selector matches across breaks. Before measurement,
- * `prepareContent()` marks matching source elements with `data-ref` tokens
- * and rewrites selectors to match those tokens on the source and its clones.
- *
- * `resetRules()`, `restoreContent()` and `destroy()` undo this flow's selector
- * rewrites. `restoreContent()` also restores the original `data-ref` values.
- * Later edits to either value take precedence.
- *
- * @param {import("../fragmentation/flow-context.js").FlowContext|null} [context] - Owning flow
- * @returns {StyleResolver} Sibling selector handler
+ * Preserve sibling selector matches across breaks. Before user handlers
+ * mutate the source, `prepareContent()` marks matching source elements with
+ * `data-ref` tokens and rewrites selectors to match those tokens on the
+ * source and its clones.
  */
-class StyleResolver extends LayoutHandler {
-	/** @type {{ rule: CSSStyleRule, tokens: import("../styles/sibling-selectors.js").SiblingBranch[] }[]} */
+export class StyleResolver {
+	/** @type {{ rule: CSSStyleRule, tokens: import("../../styles/sibling-selectors.js").SiblingBranch[] }[]} */
 	#rules = [];
 	/** @type {{ rule: CSSStyleRule, original: string, written: string }[]} */
 	#rewritten = [];
@@ -93,5 +86,3 @@ class StyleResolver extends LayoutHandler {
 		this.#rewritten = [];
 	}
 }
-
-export { StyleResolver };

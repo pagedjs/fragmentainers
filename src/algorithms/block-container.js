@@ -629,20 +629,30 @@ export class BlockContainerAlgorithm {
 	}
 
 	*runBeforeChildren() {
-		const beforeResult = this.#node.context.handlers.beforeChildren({
+		const descriptors = this.#node.context.handlers.beforeChildren({
 			node: this.#node,
 			constraintSpace: this.#constraintSpace,
 			breakToken: this.#breakToken,
 		});
-		if (!beforeResult) return;
+		if (!descriptors || descriptors.length === 0) return;
 
-		const result = yield new LayoutRequest(beforeResult.node, beforeResult.constraintSpace, null);
-		if (beforeResult.isRepeated) result.fragment.isRepeated = true;
-		if (beforeResult.node.blockSize > result.fragment.blockSize) {
-			result.fragment.blockSize = beforeResult.node.blockSize;
+		for (const descriptor of descriptors) {
+			const cs =
+				descriptor.constraintSpace ??
+				new ConstraintSpace({
+					availableInlineSize: this.#constraintSpace.availableInlineSize,
+					availableBlockSize: Infinity,
+					fragmentainerBlockSize: Infinity,
+					fragmentationType: FRAGMENTATION_NONE,
+				});
+			const result = yield new LayoutRequest(descriptor.child, cs, null);
+			if (descriptor.isRepeated) result.fragment.isRepeated = true;
+			if (descriptor.child.blockSize > result.fragment.blockSize) {
+				result.fragment.blockSize = descriptor.child.blockSize;
+			}
+			this.#childFragments.push(result.fragment);
+			this.#blockOffset += result.fragment.blockSize;
 		}
-		this.#childFragments.push(result.fragment);
-		this.#blockOffset += result.fragment.blockSize;
 	}
 
 	#marginOverflowedFragmentainer() {
@@ -730,7 +740,7 @@ export class BlockContainerAlgorithm {
 			: childOffset;
 		return new ConstraintSpace({
 			availableInlineSize: this.#constraintSpace.availableInlineSize,
-			availableBlockSize: remainingSpace + collapseAdj,
+			availableBlockSize: Math.max(0, remainingSpace + collapseAdj),
 			fragmentainerBlockSize: this.#constraintSpace.fragmentainerBlockSize,
 			blockOffsetInFragmentainer: childOffset,
 			fragmentationType: this.#constraintSpace.fragmentationType,
@@ -784,6 +794,15 @@ export class BlockContainerAlgorithm {
 			scoreClassABreak(prevChild, nextChild, fragType),
 			fragType,
 		);
+	}
+
+	#breakBetween(prevChild, nextChild) {
+		const score = this.#scoreBreakBetween(prevChild, nextChild);
+		const earlyBreak = this.#earlyBreakIfBetter(score);
+		if (earlyBreak) return { fragment: null, breakToken: null, earlyBreak };
+		this.#childBreakTokens.push(BlockBreakToken.createBreakBefore(nextChild));
+		this.#breakScore = score;
+		return null;
 	}
 
 	#updateBestEarlyBreak(i) {
@@ -849,10 +868,10 @@ export class BlockContainerAlgorithm {
 	 * flow parallel to the content after it (§2.1). The fragment is placed
 	 * at the current position and, having no extent, advances nothing.
 	 */
-	*#layoutOverflow(child, childBreakToken) {
+	*#layoutOverflow(child, childConstraint, childBreakToken) {
 		const result = yield new LayoutRequest(
 			child,
-			this.#buildChildConstraint(this.#remainingSpace(), 0),
+			childConstraint,
 			childBreakToken,
 			this.#earlyBreakTargetForChild(),
 		);
@@ -865,6 +884,7 @@ export class BlockContainerAlgorithm {
 		const node = this.#node;
 		const breakToken = this.#breakToken;
 		const children = node.children;
+		const { handlers } = node.context;
 
 		// Children without a token before the last resumed child completed in
 		// an earlier fragmentainer: resumed tokens are sparse, and parallel
@@ -872,6 +892,8 @@ export class BlockContainerAlgorithm {
 		const lastResumed = breakToken?.childBreakTokens[breakToken.childBreakTokens.length - 1];
 		const resumedThrough = lastResumed ? children.indexOf(lastResumed.node) : -1;
 		let placedInFlow = false;
+		// The child whose end reached the end of the fragmentainer.
+		let lastFitting = null;
 
 		// A full prefix sum would measure every sibling again on each width
 		// change. Accumulate the same estimate from this page's resume point.
@@ -897,7 +919,7 @@ export class BlockContainerAlgorithm {
 				continue;
 			}
 
-			if (this.#node.context.handlers.claim(child)) continue;
+			if (lastFitting && childBreakToken) return this.#breakBetween(lastFitting, child);
 
 			// isBreakBefore means "pushed to this fragmentainer, lay out fresh"
 			const effectiveChildBreakToken = childBreakToken?.isBreakBefore ? null : childBreakToken;
@@ -906,12 +928,23 @@ export class BlockContainerAlgorithm {
 			// parallel flow (§2.1): it takes no extent and no margins here, and
 			// the flow goes on to the next sibling.
 			if (effectiveChildBreakToken?.isAtBlockEnd) {
-				yield* this.#layoutOverflow(child, effectiveChildBreakToken);
+				const constraintSpace = this.#buildChildConstraint(this.#remainingSpace(), 0);
+				const claimed = handlers.claimChild({
+					node,
+					child,
+					constraintSpace,
+					breakToken: effectiveChildBreakToken,
+				});
+				if (!claimed && this.#constraintSpace.isFullyReserved) {
+					this.#childBreakTokens.push(effectiveChildBreakToken);
+				} else if (!claimed) {
+					yield* this.#layoutOverflow(child, constraintSpace, effectiveChildBreakToken);
+				}
 				continue;
 			}
 
 			const isFirstInFlow = !placedInFlow;
-			placedInFlow = true;
+			const bodyMarginOffset = this.#margins.bodyMarginOffset;
 
 			// Margin collapsing: sibling collapse and through-collapse —
 			// delegated to MarginState.
@@ -926,17 +959,47 @@ export class BlockContainerAlgorithm {
 			// placed here, and is dropped with the margin at a break.
 			this.#blockOffset += marginDelta + (isFirstInFlow ? 0 : this.#childGap);
 
+			const remainingSpace = this.#remainingSpace();
+			const collapseAdj = this.#margins.collapseAdjustment(
+				collapsedThrough,
+				!!effectiveChildBreakToken,
+			);
+			const marginOverflowed = this.#marginOverflowedFragmentainer();
+			const childConstraint = this.#buildChildConstraint(remainingSpace, collapseAdj);
+			if (marginOverflowed) childConstraint.availableBlockSize = 0;
+			if (
+				handlers.claimChild({
+					node,
+					child,
+					constraintSpace: childConstraint,
+					breakToken: effectiveChildBreakToken ?? null,
+				})
+			) {
+				this.#blockOffset = blockOffsetBeforeMargin;
+				this.#margins.restoreMarginBefore(consumedPrevMarginEnd, bodyMarginOffset);
+				continue;
+			}
+			if (lastFitting) {
+				this.#blockOffset = blockOffsetBeforeMargin;
+				return this.#breakBetween(lastFitting, child);
+			}
+			if (this.#constraintSpace.isFullyReserved) {
+				this.#blockOffset = blockOffsetBeforeMargin;
+				this.#margins.restoreMarginBefore(consumedPrevMarginEnd, bodyMarginOffset);
+				this.#childBreakTokens.push(childBreakToken ?? BlockBreakToken.createBreakBefore(child));
+				break;
+			}
+			placedInFlow = true;
+
 			// If the margin pushed us past the fragmentainer boundary, undo it and push
 			// this child to the next fragmentainer. Margins adjoining a break are truncated.
-			if (this.#marginOverflowedFragmentainer()) {
+			if (marginOverflowed) {
 				this.#blockOffset = blockOffsetBeforeMargin;
 				this.#childBreakTokens.push(BlockBreakToken.createBreakBefore(child, false));
 				break;
 			}
 
 			const nextChild = i < children.length - 1 ? children[i + 1] : null;
-
-			const remainingSpace = this.#remainingSpace();
 
 			if (this.#shouldHonorEarlyBreakBefore(child)) {
 				this.#childBreakTokens.push(BlockBreakToken.createBreakBefore(child, false));
@@ -976,11 +1039,7 @@ export class BlockContainerAlgorithm {
 				}
 			}
 
-			const collapseAdj = this.#margins.collapseAdjustment(
-				collapsedThrough,
-				!!effectiveChildBreakToken,
-			);
-			const childConstraint = this.#buildChildConstraint(remainingSpace, collapseAdj);
+			const claimCount = handlers.claimCount;
 
 			// Early-break target: only the block it names honors it.
 			const result = yield new LayoutRequest(
@@ -989,6 +1048,21 @@ export class BlockContainerAlgorithm {
 				effectiveChildBreakToken,
 				this.#earlyBreakTargetForChild(),
 			);
+
+			// A zero-height prefix (e.g. an empty anchor) would still paint the
+			// list marker. Resume the whole item with its first line.
+			if (
+				result.breakToken?.continuesInFlow &&
+				result.fragment.blockSize === 0 &&
+				!effectiveChildBreakToken &&
+				child.display?.endsWith("list-item") &&
+				this.#hasContentAbove() &&
+				!this.#hasOnlyForcedInFlowBreaks(result.breakToken)
+			) {
+				this.#blockOffset = blockOffsetBeforeMargin;
+				handlers.dropClaimsAfter(claimCount);
+				return this.#breakBetween(prevChild, child);
+			}
 
 			if (
 				this.#margins.shouldTruncateChildMarginStart({
@@ -1050,26 +1124,22 @@ export class BlockContainerAlgorithm {
 			}
 
 			const breakAfter = child.breakAfter;
-			if (isForcedBreakValue(breakAfter) && nextChild) {
+			const forcedBreak = isForcedBreakValue(breakAfter);
+			if (nextChild && forcedBreak) {
+				// Fixed boxes are out of flow: a break needs a following content box.
+				let nextIndex = i + 1;
+				while (children[nextIndex]?.position === "fixed") nextIndex++;
+				const breakChild = children[nextIndex];
+				if (!breakChild) continue;
+
 				this.#childBreakTokens.push(
-					BlockBreakToken.createBreakBefore(nextChild, true, breakAfter),
+					BlockBreakToken.createBreakBefore(breakChild, true, breakAfter),
 				);
 				break;
 			}
-
-			if (this.#fragmentainerExhausted() && nextChild) {
-				const exhaustionScore = this.#scoreBreakBetween(child, nextChild);
-				const earlyBreak = this.#earlyBreakIfBetter(exhaustionScore);
-				if (earlyBreak) {
-					// Return shape matches the free-function contract: driver checks
-					// `result.earlyBreak` in `runLayoutGenerator`. `*layout()`
-					// re-returns this object unchanged via the `yield*` completion value.
-					return { fragment: null, breakToken: null, earlyBreak };
-				}
-				this.#childBreakTokens.push(BlockBreakToken.createBreakBefore(nextChild, false));
-				this.#breakScore = exhaustionScore;
-				break;
-			}
+			// A box taken out of flow needs no room, so handlers are still offered
+			// the children up to the next one that stays in flow.
+			if (this.#fragmentainerExhausted()) lastFitting = child;
 		}
 	}
 }

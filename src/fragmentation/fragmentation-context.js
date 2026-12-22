@@ -28,6 +28,8 @@ export class FragmentationContext extends Iterator {
 	#signal;
 	#layoutFragments;
 	#layoutIndexOffset;
+	#liveProperties;
+	#onContainerCreated;
 
 	/**
 	 * @param {Fragment[]} fragments
@@ -42,12 +44,15 @@ export class FragmentationContext extends Iterator {
 	 * @param {AbortSignal} [range.signal] - Invalidates unfinished iteration.
 	 * @param {Fragment[]} [range.layoutFragments] - Full layout including the retained prefix.
 	 * @param {number} [range.layoutIndexOffset] - Absolute index of the first fragment in the full layout.
+	 * @param {ReadonlyMap<string, string>|null} [range.liveProperties] - Active live custom properties.
+	 * @param {((el: Element) => void)|null} [range.onContainerCreated] - Notified with each created `<fragment-container>`.
 	 */
 	constructor(
 		fragments,
 		contentStyles,
 		{ start = 0, stop, previous = null, handlers = null, indexOffset = 0, signal,
-			layoutFragments = fragments, layoutIndexOffset = indexOffset } = {},
+			layoutFragments = fragments, layoutIndexOffset = indexOffset,
+			liveProperties = null, onContainerCreated = null } = {},
 	) {
 		super();
 		this.#fragments = fragments;
@@ -60,6 +65,8 @@ export class FragmentationContext extends Iterator {
 		this.#signal = signal;
 		this.#layoutFragments = layoutFragments;
 		this.#layoutIndexOffset = layoutIndexOffset;
+		this.#liveProperties = liveProperties;
+		this.#onContainerCreated = onContainerCreated;
 	}
 
 	/**
@@ -134,6 +141,12 @@ export class FragmentationContext extends Iterator {
 			el.style.inlineSize = `${contentArea.inlineSize}px`;
 			el.style.blockSize = `${contentArea.blockSize}px`;
 		}
+		if (this.#liveProperties) {
+			for (const [name, value] of this.#liveProperties) {
+				el.style.setProperty(name, value);
+			}
+		}
+		this.#onContainerCreated?.(el);
 
 		if (fragment.isFirst) el.setAttribute("data-first", "");
 		if (fragment.isFirst && fragment.bodyMarginOffset !== null) {
@@ -153,10 +166,17 @@ export class FragmentationContext extends Iterator {
 			const content = fragment.build(prevBreakToken);
 			restoreComposedCounters(content, fragment, counterSnapshot);
 			el.appendChild(content);
+			el.reservedBlockStart = fragment.reservedBlockStart;
 
-			if (fragment.composeCallbacks) {
-				const input = { element: el, fragment, contentStyles: this.#contentStyles };
-				for (const callback of fragment.composeCallbacks) callback(input);
+			this.#handlers?.composeFragment({
+				element: el,
+				fragment,
+				placements: fragment.handlerPlacements,
+			});
+			if (fragment.flowFragments) {
+				for (const { flow, fragment: flowFrag, breakToken } of fragment.flowFragments) {
+					flow.compose({ element: el, fragment: flowFrag, breakToken });
+				}
 			}
 
 			el.expectedBlockSize = contentArea.blockSize;

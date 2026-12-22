@@ -1,13 +1,11 @@
-import { LayoutHandler } from "./handler.js";
-import { hasNativePseudo } from "../markers.js";
-import { splitSelectorList } from "../styles/selector-utils.js";
-import { parseSiblingSelectors, rewriteSiblingSelectors } from "../styles/sibling-selectors.js";
-import { walkSheets } from "../styles/walk-rules.js";
-import { StyleResolver } from "./style-resolver.js";
-import { contentRendersAsText, parseContentValue } from "../styles/css-values.js";
+import { hasNativePseudo } from "../../markers.js";
+import { splitSelectorList } from "../../styles/selector-utils.js";
+import { parseSiblingSelectors, rewriteSiblingSelectors } from "../../styles/sibling-selectors.js";
+import { walkSheets } from "../../styles/walk-rules.js";
+import { contentRendersAsText, parseContentValue } from "../../styles/css-values.js";
 // Materialized pseudos are upgraded elements, so the class has to be
-// registered before this handler creates the first one.
-import "../components/frag-pseudo.js";
+// registered before this pass creates the first one.
+import "../../components/frag-pseudo.js";
 
 const PSEUDO_TAG = "FRAG-PSEUDO";
 const PSEUDOS = ["before", "after"];
@@ -65,47 +63,38 @@ function wrapRule(ruleText, wrappers) {
  * Materializes `::before` and `::after` for layout measurement.
  *
  * Rule matching emits companion styles for synthetic `<frag-pseudo>` children;
- * beforeMeasurement creates those children. Content requiring live resolution,
+ * beforeMeasure creates those children. Content requiring live resolution,
  * such as `counter()`, remains on the synthetic element's own pseudo. Elements
  * marked with markNativePseudo() retain native browser pseudo handling.
- *
- * @returns {PseudoElements} Pseudo-element layout handler
  */
-export class PseudoElements extends LayoutHandler {
+export class PseudoElements {
+	/** @type {import("../../fragmentation/flow-context.js").FlowContext|null} */
+	context;
 	#rules = [];
 	#hasPseudoRules = false;
-	/**
-	 * Selectors of the elements the processed rules give `::before` and
-	 * `::after` content, per pseudo, or null when one cannot be resolved and
-	 * every element is checked.
-	 *
-	 * @type {{ before: Set<string>, after: Set<string> }|null}
-	 */
+	/** @type {{ before: Set<string>, after: Set<string> }|null} */
 	#hosts = { before: new Set(), after: new Set() };
-	/**
-	 * Per pseudo, whether a processed rule declares content that relocates
-	 * (anything but strings and `attr()`). Without one the relocation rules
-	 * all compute to `none`, so their read is skipped.
-	 *
-	 * @type {{ before: boolean, after: boolean }}
-	 */
+	/** @type {{ before: boolean, after: boolean }} */
 	#relocating = { before: false, after: false };
 	/** @type {{ before: string|null, after: string|null }|null} */
 	#hostSelectors = null;
-	/**
-	 * Whether no measurement rule's match depends on an element's children
-	 * or siblings, so inserting a `<frag-pseudo>` changes no host's computed
-	 * pseudo. Null until read off `context.styles`.
-	 *
-	 * @type {boolean|null}
-	 */
+	/** @type {boolean|null} */
 	#insertionInert = null;
 	/** @type {Element[]} */
 	#synthetics = [];
 	/** @type {Array<{ el: Element, attribute: string }>} */
 	#resolved = [];
-	// Whether StyleResolver stamps the sibling tokens copies are rewritten to.
-	#siblingTokens = false;
+	#siblingTokens;
+
+	/**
+	 * @param {import("../../fragmentation/flow-context.js").FlowContext|null} [context]
+	 * @param {object} [options]
+	 * @param {boolean} [options.siblingTokens] - Whether StyleResolver stamps sibling tokens.
+	 */
+	constructor(context = null, { siblingTokens = true } = {}) {
+		this.context = context;
+		this.#siblingTokens = siblingTokens;
+	}
 
 	resetRules() {
 		this.#rules = [];
@@ -114,7 +103,6 @@ export class PseudoElements extends LayoutHandler {
 		this.#relocating = { before: false, after: false };
 		this.#hostSelectors = null;
 		this.#insertionInert = null;
-		this.#siblingTokens = !!this.context?.handlers?.get(StyleResolver);
 	}
 
 	matchRule({ rule, wrappers = [] }) {
@@ -129,12 +117,6 @@ export class PseudoElements extends LayoutHandler {
 		}
 	}
 
-	/**
-	 * Add the hosts of the selectors' content-generating `::before`/`::after`.
-	 *
-	 * @param {string[]} selectors - Author selector branches
-	 * @param {CSSStyleDeclaration} style - The rule's declarations
-	 */
 	#addHosts(selectors, style) {
 		const content = style.getPropertyValue("content").trim();
 		if (!generatesContent(content)) return;
@@ -147,16 +129,6 @@ export class PseudoElements extends LayoutHandler {
 		}
 	}
 
-	/**
-	 * Copy a pseudo rule onto the `<frag-pseudo>` that stands in for it: every
-	 * declaration but `content` onto the element, and `content` onto the
-	 * element's own pseudo, where `counter()` and other live values resolve.
-	 *
-	 * @param {string[]} selectors - Selector branches, with sibling-dependent
-	 *   subjects rewritten to the tokens StyleResolver stamps
-	 * @param {CSSStyleDeclaration} style - The rule's declarations
-	 * @param {string[]} wrappers - Grouping rule preambles, outermost first
-	 */
 	#addCopies(selectors, style, wrappers) {
 		const styleSelectors = [];
 		const relocateSelectors = [];
@@ -207,22 +179,9 @@ export class PseudoElements extends LayoutHandler {
 		}
 	}
 
-	/**
-	 * Add the hosts and copies of the `::before`/`::after` rules nested in a
-	 * style rule. Chromium serializes every nested selector with an explicit
-	 * `&`, which stands for the parent's selector list. Nested selectors keep
-	 * their author form: StyleResolver stamps tokens only for top-level rules.
-	 *
-	 * @param {CSSRuleList} rules
-	 * @param {string|null} hostParent - The enclosing rule's resolved author
-	 *   selector list, or null once a quoted `&` made hosts unresolvable
-	 * @param {string} copyParent - The enclosing rule's resolved copy selector list
-	 * @param {string[]} wrappers - Grouping rule preambles, outermost first
-	 */
 	#addNestedRules(rules, hostParent, copyParent, wrappers) {
 		for (const rule of rules) {
 			if (!(rule instanceof CSSStyleRule)) {
-				// Conditional groups (@media, @supports, …) keep the parent.
 				if (rule.cssRules) {
 					const preamble = rule.cssText.slice(0, rule.cssText.indexOf("{")).trim();
 					this.#addNestedRules(rule.cssRules, hostParent, copyParent, [...wrappers, preamble]);
@@ -260,7 +219,6 @@ export class PseudoElements extends LayoutHandler {
 			HOST_PROBE.querySelector(selector);
 			this.#hosts[pseudo].add(selector);
 		} catch {
-			// Unqueryable (e.g. `::part()` in the base): check every element.
 			this.#hosts = null;
 		}
 	}
@@ -270,16 +228,11 @@ export class PseudoElements extends LayoutHandler {
 		for (const rule of this.#rules) {
 			rules.push(rule);
 		}
-		// Global suppression rules. These use data-frag-resolved-*
-		// attribute selectors that only match after beforeMeasurement
-		// sets the attributes, so they're safe to include from the start.
 		rules.push("[data-frag-resolved-before]::before { content: none !important; }");
 		rules.push("[data-frag-resolved-after]::after { content: none !important; }");
 	}
 
-	beforeMeasurement({ root: contentRoot }) {
-		// Without a rule giving ::before/::after content only UA pseudos (`q`
-		// quotes) can generate content, and those are left native.
+	beforeMeasure({ root: contentRoot }) {
 		this.#hostSelectors ??= this.#resolveHostSelectors();
 		if (!this.#hostSelectors.before && !this.#hostSelectors.after) return;
 
@@ -295,11 +248,6 @@ export class PseudoElements extends LayoutHandler {
 		}
 		if (candidates.length === 0) return;
 
-		// Each read after a write forces a style update, and one that follows
-		// counter-bearing content walks the whole document. Inserting every
-		// candidate's synthetic first lets one update serve the host reads and
-		// the relocation reads; that needs hosts whose selectors cannot see
-		// the insertion, and a known host set (`*` would insert everywhere).
 		this.#insertionInert ??= this.#readInsertionInert();
 		const early =
 			this.#insertionInert &&
@@ -334,30 +282,12 @@ export class PseudoElements extends LayoutHandler {
 		}
 	}
 
-	/**
-	 * Read whether the relocation rule wins on the inserted synthetic. It
-	 * cascades against the same declarations as the source rule, so its
-	 * computed result is the winning mode: `none` means a string/attr rule
-	 * won and the text belongs in the DOM. An empty string still relocates —
-	 * `var(--x, "")` fills in on a later layout pass once the custom property
-	 * resolves.
-	 *
-	 * @param {{ which: string, synthetic: Element, relocates?: boolean }} entry
-	 */
 	#readRelocation(entry) {
 		if (!this.#relocating[entry.which]) return;
 		const relocated = getComputedStyle(entry.synthetic, "::" + entry.which).content;
 		entry.relocates = relocated !== "" && relocated !== "none" && relocated !== "normal";
 	}
 
-	/**
-	 * Whether no rule the measurement applies matches by state a child
-	 * insertion changes: `:empty`, `:has()`, or siblings, unless StyleResolver
-	 * rewrote the branch to match by a stamped token; nor sits in an
-	 * `@container`, whose size an inserted synthetic can change.
-	 *
-	 * @returns {boolean}
-	 */
 	#readInsertionInert() {
 		const styles = this.context?.styles;
 		if (!styles) return false;
@@ -387,13 +317,6 @@ export class PseudoElements extends LayoutHandler {
 		return inert;
 	}
 
-	/**
-	 * The selector of the elements whose `::before` or `::after` is read.
-	 * A `q` host of either pseudo is read for both: its UA quotes generate
-	 * content no processed rule accounts for.
-	 *
-	 * @returns {{ before: string|null, after: string|null }}
-	 */
 	#resolveHostSelectors() {
 		if (!this.#hosts) return { before: "*", after: "*" };
 		const selectors = {};
@@ -419,20 +342,11 @@ export class PseudoElements extends LayoutHandler {
 	}
 }
 
-/**
- * Whether `el` already holds the synthetic for `which`, from an earlier
- * arrangement.
- *
- * @param {Element} el
- * @param {"before"|"after"} which
- * @returns {boolean}
- */
 function isMaterialized(el, which) {
 	const candidate = which === "before" ? el.firstElementChild : el.lastElementChild;
 	return candidate?.tagName === PSEUDO_TAG && candidate.dataset.pseudo === which;
 }
 
-/** Write only: insert the entry's empty synthetic where its pseudo renders. */
 function insertSynthetic(entry) {
 	const synthetic = document.createElement("frag-pseudo");
 	synthetic.setAttribute("role", "none");
@@ -445,12 +359,6 @@ function insertSynthetic(entry) {
 	entry.synthetic = synthetic;
 }
 
-/**
- * Read only: what materializing the entry's pseudo needs, from computed
- * style. `text` stays null when the pseudo resolves to nothing.
- *
- * @param {{ el: Element, which: string, text?: string|null, display?: string }} entry
- */
 function readPseudo(entry) {
 	const pseudoStyle = getComputedStyle(entry.el, "::" + entry.which);
 	const content = pseudoStyle.content;
@@ -460,7 +368,6 @@ function readPseudo(entry) {
 	entry.display = pseudoStyle.display;
 }
 
-/** Writes only: fill the inserted synthetic and mark its element resolved. */
 function materializePseudo({ el, which, synthetic, text, display, relocates }) {
 	if (!relocates) {
 		synthetic.textContent = text;
@@ -468,9 +375,6 @@ function materializePseudo({ el, which, synthetic, text, display, relocates }) {
 			synthetic.style.display = display;
 		}
 	} else {
-		// Match the original pseudo's display so padding/sizing behaves
-		// identically (inline padding doesn't affect line height,
-		// inline-block does).
 		if (display === "block" || display === "flex" || display === "grid") {
 			synthetic.style.display = display;
 		} else if (display === "inline-block") {

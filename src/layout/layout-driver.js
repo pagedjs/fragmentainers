@@ -7,6 +7,7 @@ import { TableRowAlgorithm } from "../algorithms/table-row.js";
 import { ensureFlowContext } from "../fragmentation/flow-context.js";
 
 /** @import { EarlyBreak } from "../fragmentation/break-scoring.js" */
+/** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
 /** @import { Fragment } from "../fragmentation/fragment.js" */
 /** @import { BreakToken } from "../fragmentation/tokens.js" */
 /** @import { LayoutNode } from "./layout-node-base.js" */
@@ -52,6 +53,22 @@ function runGenerator(algorithm) {
 	}
 
 	return genResult.value;
+}
+
+/**
+ * Lay out one node to completion, taking the earlier break its first pass
+ * asks for.
+ *
+ * @param {LayoutNode} node
+ * @param {ConstraintSpace} constraintSpace
+ * @param {BreakToken|null} [breakToken] - Token to resume from
+ * @returns {{ fragment: Fragment, breakToken: BreakToken|null }}
+ */
+export function layoutNode(node, constraintSpace, breakToken = null) {
+	const Algorithm = getLayoutAlgorithm(node);
+	const result = runLayoutGenerator(new Algorithm(node, constraintSpace, breakToken));
+	if (!result.earlyBreak) return result;
+	return runLayoutGenerator(new Algorithm(node, constraintSpace, breakToken, result.earlyBreak));
 }
 
 /**

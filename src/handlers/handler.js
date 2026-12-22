@@ -1,3 +1,5 @@
+import { SourceStamps } from "../fragmentation/source-stamps.js";
+
 /** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
 /** @import { FlowContext } from "../fragmentation/flow-context.js" */
 /** @import { FragmentFlow } from "../fragmentation/fragment-flow.js" */
@@ -19,29 +21,50 @@
  */
 
 /**
- * @typedef {object} ComposeInput
- * @property {Element} element - The `<fragment-container>` being composed.
- * @property {Fragment} fragment - The fragment it composes.
- * @property {{ sheets: CSSStyleSheet[] }|null} contentStyles - The flow's measured content styles.
+ * A container's border plus padding on each logical side, in CSS pixels, as
+ * its computed style gives them. They describe the whole box, so on a
+ * continuation the block-start inset may already have been used.
+ *
+ * @typedef {object} LayoutEdges
+ * @property {number} inlineStart
+ * @property {number} inlineEnd
+ * @property {number} blockStart
+ * @property {number} blockEnd
  */
 
 /**
- * @callback ComposeCallback
- * @param {ComposeInput} input
- * @returns {void}
+ * What the engine recorded when a handler claimed a child.
+ *
+ * @typedef {object} ChildClaim
+ * @property {LayoutNode} child - The claimed box.
+ * @property {LayoutEdges} edges - Border and padding of the box that contains it.
+ * @property {ConstraintSpace} constraintSpace - The space the child would have been laid out in.
+ * @property {BreakToken|null} breakToken - The child's incoming token.
  */
 
 /**
- * @typedef {object} ContentReservation
- * @property {number|null} [reservedBlockStart] - CSS pixels reserved at the block-start edge.
- * @property {number|null} [reservedBlockEnd] - CSS pixels reserved at the block-end edge.
- * @property {ComposeCallback|null} [compose] - Runs once the fragment is composed.
+ * Lay out one box without placing it. Claims made inside are discarded.
+ *
+ * @callback LayoutChildFunction
+ * @param {LayoutNode} child
+ * @param {ConstraintSpace} constraintSpace
+ * @param {BreakToken|null} [breakToken] - Token to resume from. Defaults to null.
+ * @returns {{ fragment: Fragment, breakToken: BreakToken|null }}
+ */
+
+/**
+ * @typedef {object} FragmentLayoutResult
+ * @property {{ blockStart?: number|null, blockEnd?: number|null }|null} [reserved] - CSS pixels kept clear of main-flow content at each block edge.
+ * @property {unknown} [data] - Handler data for this fragmentainer, passed to `afterFragmentLayout()` and `composeFragment()`.
+ * @property {unknown} [breakData] - Handler data for the next fragmentainer's `beforeFragmentLayout()`.
+ * @property {boolean} [hasPending] - Whether this handler still has deferred content needing another fragmentainer.
  */
 
 /**
  * @typedef {object} LayoutPassInput
  * @property {number} pass - Zero-based pass that just finished.
  * @property {number} fromIndex - Absolute index the pass restarted from.
+ * @property {number} indexOffset - Absolute index of `fragments[0]`.
  * @property {readonly Fragment[]} fragments - The settled fragments.
  * @property {LocateFunction} locate - Lookup over `fragments`.
  */
@@ -49,16 +72,16 @@
 /**
  * Base lifecycle contract for layout handlers. Hooks receive one object of
  * named values; every hook is optional. Stages run in the order listed:
- * configuration, stylesheets, source, measurement, main layout, document
- * passes, completion, composition and cleanup.
+ * setup, measure, fragment layout, settlement, composition, and cleanup.
  *
  * The registry constructs each handler with the owning flow's context and
  * calls `init()` once construction is complete, so field initializers can
  * read `this.context`.
- *
- * @returns {LayoutHandler} Layout handler instance
  */
 export class LayoutHandler {
+	/** @type {SourceStamps|null} */
+	#stamps = null;
+
 	/**
 	 * @param {FlowContext|null} [context] - Owning flow context. Handlers that
 	 *   create layout nodes or parallel flows hand it on to them.
@@ -66,6 +89,28 @@ export class LayoutHandler {
 	constructor(context = null) {
 		/** @type {FlowContext|null} */
 		this.context = context;
+	}
+
+	/**
+	 * Per-handler reversible source DOM mutation log, allocated lazily.
+	 * Unwound automatically in LIFO order after `restoreContent()`.
+	 *
+	 * @returns {SourceStamps}
+	 */
+	get stamps() {
+		if (!this.#stamps) {
+			this.#stamps = new SourceStamps();
+		}
+		return this.#stamps;
+	}
+
+	/**
+	 * Whether this handler has touched `this.stamps`.
+	 *
+	 * @returns {boolean}
+	 */
+	get hasStamps() {
+		return this.#stamps !== null;
 	}
 
 	/**
@@ -79,13 +124,6 @@ export class LayoutHandler {
 	init() {}
 
 	/**
-	 * Reset state accumulated by a previous rule walk.
-	 *
-	 * @returns {void}
-	 */
-	resetRules() {}
-
-	/**
 	 * Inspect one leaf style rule of the flow's stylesheets.
 	 *
 	 * @param {object} input
@@ -97,9 +135,7 @@ export class LayoutHandler {
 
 	/**
 	 * Contribute rule text to the flow's injected sheet, which cascades after
-	 * author rules. `context.styles` is available from here on; once every
-	 * handler has contributed, it is replaced by a new array that includes
-	 * the injected sheet.
+	 * author rules.
 	 *
 	 * @param {object} input
 	 * @param {string[]} input.rules - Push CSS rule text onto this array.
@@ -109,7 +145,8 @@ export class LayoutHandler {
 
 	/**
 	 * Transform the full source content before measurement segments it.
-	 * Every change made here must be undone by `restoreContent()`.
+	 * Reversible changes recorded via `this.stamps` unwind automatically;
+	 * any other changes must be undone in `restoreContent()`.
 	 *
 	 * @param {object} input
 	 * @param {DocumentFragment|Element} input.content
@@ -118,33 +155,8 @@ export class LayoutHandler {
 	prepareContent() {}
 
 	/**
-	 * Undo this handler's `prepareContent()` and measurement changes on the
-	 * reassembled source. Runs once, in reverse registration order, before a
-	 * structural rebuild and at destruction. Author edits since preparation
-	 * stand: restore at a moved node's new location and skip a deleted one.
-	 *
-	 * @param {object} input
-	 * @param {DocumentFragment|Element} input.content
-	 * @returns {void}
-	 */
-	restoreContent() {}
-
-	/**
-	 * Size auxiliary measurers. Called whenever the engine sizes the
-	 * measurement container: at setup, before each arrangement's reflow and at
-	 * the start of every fragmentainer. Region and custom resolvers give setup
-	 * no space, so the first call may be the first fragmentainer's.
-	 *
-	 * @param {object} input
-	 * @param {ConstraintSpace} input.constraintSpace
-	 * @returns {void}
-	 */
-	applyConstraintSpace() {}
-
-	/**
-	 * Mutate the measurement DOM here. A geometry read during this write
-	 * phase can force an extra browser layout. A segment may be arranged
-	 * more than once.
+	 * Mutate the measurement DOM here (write-only phase). A geometry read
+	 * during this phase can force an extra browser layout.
 	 *
 	 * @param {object} input
 	 * @param {Element} input.root - The measurement slot.
@@ -152,11 +164,11 @@ export class LayoutHandler {
 	 * @param {number} input.pass - Zero-based layout pass.
 	 * @returns {void}
 	 */
-	beforeMeasurement() {}
+	beforeMeasure() {}
 
 	/**
-	 * Read geometry and computed style here. Writes to the measurement DOM
-	 * or adopted sheets can invalidate boxes already cached by layout.
+	 * Read geometry and computed style here (read-only phase). Writes to the
+	 * measurement DOM or adopted sheets can invalidate cached boxes.
 	 *
 	 * @param {object} input
 	 * @param {Element} input.root - The measurement slot.
@@ -164,81 +176,102 @@ export class LayoutHandler {
 	 * @param {number} input.pass - Zero-based layout pass.
 	 * @returns {void}
 	 */
-	afterMeasurement() {}
+	afterMeasure() {}
 
 	/**
-	 * Disconnect auxiliary measurement resources. Called once per measurement
-	 * attachment: at completion, early iterator exit, explicit release,
-	 * rebuild and destruction. A reflow may reconnect them.
-	 *
-	 * @returns {void}
-	 */
-	releaseMeasurement() {}
-
-	/**
-	 * Reserve space at the fragmentainer's block edges before the main flow
-	 * is laid out. Omitted or null amounts count as zero.
+	 * Reserve space at the fragmentainer's block edges before the main flow is
+	 * laid out. Runs once for every fragmentainer except a blank page. Main-flow
+	 * content starts after the total block-start reservation; content the
+	 * handler composes at `inset-block-start: 0` stays at the edge.
 	 *
 	 * @param {object} input
-	 * @param {LayoutNode} input.rootNode
+	 * @param {LayoutNode} input.node - The root of the main flow.
+	 * @param {LayoutEdges} input.edges
 	 * @param {ConstraintSpace} input.constraintSpace
-	 * @param {BreakToken|null} input.breakToken - Incoming main-flow token.
-	 * @param {(node: LayoutNode, space: ConstraintSpace) => { fragment: Fragment }} input.layoutChild
-	 * @returns {ContentReservation|null}
+	 * @param {BreakToken|null} input.breakToken - Incoming main-flow token: null
+	 *   at the start of the flow. Its `isComplete` is true once the main content
+	 *   is finished, when the fragmentainer only holds a parallel flow or pending
+	 *   handler content.
+	 * @param {unknown} input.breakData - The `breakData` this handler settled on
+	 *   for the previous fragmentainer. Undefined on the first one, and when the
+	 *   handler returned none there.
+	 * @param {LayoutChildFunction} input.layoutChild
+	 * @returns {FragmentLayoutResult|null}
 	 */
-	beforeContentLayout() {
+	beforeFragmentLayout() {
 		return null;
 	}
 
 	/**
-	 * Remove a block child from normal flow. The first truthy result wins.
-	 *
-	 * @param {object} input
-	 * @param {LayoutNode} input.node
-	 * @returns {boolean}
-	 */
-	claim() {
-		return false;
-	}
-
-	/**
 	 * Return a child to lay out before a container's own children, such as a
-	 * repeated table header. The first non-null result wins.
+	 * repeated table header. All non-null results are collected in registration
+	 * order; omitting `constraintSpace` defaults to unfragmented at the
+	 * container's inline size.
 	 *
 	 * @param {object} input
-	 * @param {LayoutNode} input.node
+	 * @param {LayoutNode} input.node - The container being laid out.
+	 * @param {LayoutEdges} input.edges
 	 * @param {ConstraintSpace} input.constraintSpace
 	 * @param {BreakToken|null} input.breakToken
-	 * @returns {{ node: LayoutNode, constraintSpace: ConstraintSpace, isRepeated?: boolean }|null}
+	 * @returns {{ child: LayoutNode, constraintSpace?: ConstraintSpace, isRepeated?: boolean }|null}
 	 */
 	beforeChildren() {
 		return null;
 	}
 
 	/**
-	 * Inspect a main-flow attempt and request additional block-end space. A
-	 * changed total retries the fragmentainer; callbacks from rejected
-	 * attempts are discarded. The outgoing token is `fragment.breakToken`.
+	 * Remove a block child from normal flow. The first truthy result wins, and
+	 * the engine records the input under this handler's claims for the attempt.
+	 * Claims are dropped when the attempt, or the layout they were made in, is
+	 * discarded. Content of a parallel flow is not offered.
+	 *
+	 * A handler that calls `layoutChild()` here is not offered the descendants
+	 * of that layout; other handlers are.
+	 *
+	 * @param {object} input
+	 * @param {LayoutNode} input.child
+	 * @param {LayoutEdges} input.edges - Border and padding of the child's container.
+	 * @param {ConstraintSpace} input.constraintSpace - The space the child would be
+	 *   laid out in. `blockOffsetInFragmentainer` is the child's position, block-start
+	 *   margin included. `availableBlockSize` is 0 when that margin reaches the end
+	 *   of the fragmentainer.
+	 * @param {BreakToken|null} input.breakToken - The child's incoming token.
+	 * @param {LayoutChildFunction} input.layoutChild
+	 * @returns {boolean}
+	 */
+	claimChild() {
+		return false;
+	}
+
+	/**
+	 * Inspect a main-flow attempt with this handler's claims and the `data` it
+	 * returned from `beforeFragmentLayout()`. The reservation returned here is
+	 * added to the one from `beforeFragmentLayout()`, and a change in it retries
+	 * the fragmentainer. An omitted `data`, `breakData` or `hasPending` keeps the
+	 * value from `beforeFragmentLayout()`. When neither hook returns `breakData`,
+	 * the next fragmentainer receives none.
 	 *
 	 * @param {object} input
 	 * @param {Fragment} input.fragment
+	 * @param {ChildClaim[]} input.claims - Children this handler claimed during the attempt.
+	 * @param {unknown} input.data - This handler's `data` from `beforeFragmentLayout()`.
 	 * @param {ConstraintSpace} input.constraintSpace
-	 * @param {BreakToken|null} input.breakToken - Incoming main-flow token.
-	 * @returns {{ reservedBlockEnd?: number|null, compose?: ComposeCallback|null }|null}
+	 * @param {BreakToken|null} input.breakToken - See `beforeFragmentLayout()`.
+	 * @param {LayoutChildFunction} input.layoutChild
+	 * @returns {FragmentLayoutResult|null}
 	 */
-	afterContentLayout() {
+	afterFragmentLayout() {
 		return null;
 	}
 
 	/**
-	 * Called before an extra layout pass re-lays fragmentainers.
+	 * Return the parallel flow this handler runs, or null.
 	 *
-	 * @param {object} input
-	 * @param {number} input.pass
-	 * @param {number} input.fromIndex
-	 * @returns {void}
+	 * @returns {FragmentFlow|null}
 	 */
-	beforeLayoutPass() {}
+	getFlow() {
+		return null;
+	}
 
 	/**
 	 * Inspect a finished layout pass of a flow registered for layout passes.
@@ -247,14 +280,14 @@ export class LayoutHandler {
 	 * @param {LayoutPassInput} input
 	 * @returns {{ invalidate?: Element[], rebuild?: boolean }|null}
 	 */
-	afterLayoutPass() {
+	afterPass() {
 		return null;
 	}
 
 	/**
 	 * Called when the pass budget is exhausted on a handler whose latest
-	 * `afterLayoutPass()` still invalidated elements. Return `{ accept: true }`
-	 * to accept the unsettled layout for this handler's own work.
+	 * `afterPass()` still invalidated elements. Return `{ accept: true }` to
+	 * accept the unsettled layout for this handler's own work.
 	 *
 	 * @param {LayoutPassInput} input
 	 * @returns {{ accept: true, reason?: string }|null}
@@ -264,25 +297,15 @@ export class LayoutHandler {
 	}
 
 	/**
-	 * Notification that a layout settled. Fires once per completion cycle:
-	 * during streaming before the last page is composed, otherwise before the
-	 * first. Early exit, failed settlement and destruction never fire it.
+	 * Notification that a layout settled. Fires once per completion cycle.
 	 *
 	 * @param {object} input
 	 * @param {readonly Fragment[]} input.fragments
+	 * @param {number} input.indexOffset - Absolute index of `fragments[0]`.
 	 * @param {LocateFunction} input.locate
 	 * @returns {void}
 	 */
 	afterLayout() {}
-
-	/**
-	 * Return sheets for the flow's scoped stylesheet.
-	 *
-	 * @returns {CSSStyleSheet[]}
-	 */
-	getAdoptedSheets() {
-		return [];
-	}
 
 	/**
 	 * Called once before the first selected fragmentainer of a context is
@@ -298,6 +321,19 @@ export class LayoutHandler {
 	beforeComposition() {}
 
 	/**
+	 * Compose handler-owned content into a non-blank `<fragment-container>`,
+	 * before `FragmentFlow.compose()` and `afterCompose()`.
+	 *
+	 * @param {object} input
+	 * @param {Element} input.element - The `<fragment-container>` being composed.
+	 * @param {Fragment} input.fragment - The fragment it composes.
+	 * @param {ChildClaim[]} input.claims - Children this handler claimed in the settled layout.
+	 * @param {unknown} input.data - Settled `data` for this fragmentainer.
+	 * @returns {void}
+	 */
+	composeFragment() {}
+
+	/**
 	 * Called after a `<fragment-container>` is fully composed, blank pages
 	 * included.
 	 *
@@ -309,114 +345,20 @@ export class LayoutHandler {
 	afterCompose() {}
 
 	/**
+	 * Undo handler changes not recorded in `this.stamps`. Runs in reverse
+	 * registration order, before `this.stamps.restore(content)`.
+	 *
+	 * @param {object} input
+	 * @param {DocumentFragment|Element} input.content
+	 * @returns {void}
+	 */
+	restoreContent() {}
+
+	/**
 	 * Release resources held by this instance. The registry calls it before
 	 * replacing instances and when the flow is destroyed.
 	 *
 	 * @returns {void}
 	 */
 	destroy() {}
-
-	/**
-	 * Return the parallel flow this handler runs, or null.
-	 *
-	 * @returns {FragmentFlow|null}
-	 */
-	getFlow() {
-		return null;
-	}
-
-	/**
-	 * Prepare page-dependent parallel-flow geometry before measurement reads.
-	 *
-	 * @param {object} input
-	 * @param {ConstraintSpace} input.constraintSpace
-	 * @param {object|null} input.constraints - Resolved page or region metadata.
-	 * @returns {void}
-	 */
-	prepareFragmentainer() {}
-
-	/**
-	 * Bound the parallel flow's outer reservation.
-	 *
-	 * @param {object} input
-	 * @param {ConstraintSpace} input.constraintSpace
-	 * @param {boolean} input.continuationOnly - Whether only queued parallel content remains.
-	 * @returns {number}
-	 */
-	getFlowCap() {
-		return Infinity;
-	}
-
-	/**
-	 * Return the nodes to enqueue for a main-flow fragment, and anchors whose
-	 * containing block should move to the next fragmentainer.
-	 *
-	 * @param {object} input
-	 * @param {Fragment} input.fragment - The main-flow attempt.
-	 * @param {BreakToken|null} input.breakToken - Incoming main-flow token.
-	 * @param {number} input.cap - Resolved block-size cap for the flow.
-	 * @returns {{ children: LayoutNode[], pushForward: Element[] }}
-	 */
-	extractFlowChildren() {
-		return { children: [], pushForward: [] };
-	}
-
-	/**
-	 * Resolve a rejected parallel-flow body to its main-flow anchor.
-	 *
-	 * @param {object} input
-	 * @param {LayoutNode} input.node
-	 * @returns {Element|null}
-	 */
-	getFlowAnchor({ node }) {
-		return node.element ?? null;
-	}
-
-	/**
-	 * Select a main-flow extent ending before a rejected body's anchor.
-	 *
-	 * @param {object} input
-	 * @param {Fragment} input.fragment - The main-flow attempt.
-	 * @param {Element} input.anchor
-	 * @param {BreakToken|null} input.breakToken - Incoming main-flow token.
-	 * @returns {number|null} Extent in CSS pixels, zero when no earlier break
-	 *   can progress, or null to push the anchor's block ancestor instead.
-	 */
-	getFlowBreak() {
-		return null;
-	}
-
-	/**
-	 * Resolve the content space inside the parallel flow's outer reservation.
-	 *
-	 * @param {object} input
-	 * @param {ConstraintSpace} input.constraintSpace
-	 * @param {number} input.cap - Maximum outer extent.
-	 * @returns {{ availableInlineSize: number, availableBlockSize: number }}
-	 */
-	getFlowLayoutSpace({ constraintSpace, cap }) {
-		return { availableInlineSize: constraintSpace.availableInlineSize, availableBlockSize: cap };
-	}
-
-	/**
-	 * Include flow-owned decorations in the outer reservation.
-	 *
-	 * @param {object} input
-	 * @param {Fragment} input.fragment - The parallel-flow fragment.
-	 * @returns {number}
-	 */
-	getFlowReservation({ fragment }) {
-		return fragment.blockSize;
-	}
-
-	/**
-	 * Build the accepted parallel-flow fragment into its fragmentainer.
-	 *
-	 * @param {object} input
-	 * @param {Element} input.element - The `<fragment-container>`.
-	 * @param {Fragment} input.fragment - The parallel-flow fragment.
-	 * @param {BreakToken|null} input.breakToken - The parallel flow's incoming token.
-	 * @returns {void}
-	 */
-	composeFlowFragment() {}
 }

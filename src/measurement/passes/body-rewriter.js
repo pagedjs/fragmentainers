@@ -1,5 +1,5 @@
-import { LayoutHandler } from "./handler.js";
-import { buildRule } from "../styles/utils.js";
+import { splitSelectorList } from "../../styles/selector-utils.js";
+import { buildRule } from "../../styles/utils.js";
 
 const BACKGROUND_PROPS = new Set([
 	"background", "background-color", "background-image", "background-position",
@@ -23,29 +23,16 @@ function wrap(ruleText, wrappers) {
 	return css;
 }
 
+const SCOPE_RE = /:scope\b/;
 const MEASURE_SLOT_SELECTOR = ":host(content-measure) > slot";
 const MEASURE_HOST_SELECTOR = ":host(content-measure)";
 
 /**
- * BodyRewriter — rewrites `body` and `html` selectors for the engine's
- * two rendering contexts:
- *
- * - `<content-measure>`'s shadow DOM (off-screen measurement). The
- *   `<slot>` stands in for body; `:host` stands in for html.
- * - `<fragment-container>` light-DOM children (visible output). The
- *   host is the body stand-in. Rules emit as `:scope { ... }` and the
- *   composite scoped sheet's `@scope (fragment-container)` wrap binds
- *   `:scope` to the host.
- *
- * Both forms are emitted on every match; each is harmless in the other
- * context. Visible-output backgrounds paint the host directly, so the
- * measurer-side background rule is dropped.
- *
- * Only runs for page-based flows.
- *
- * @returns {BodyRewriter} Body selector rewriting handler
+ * Rewrites `body` and `html` selectors for `<content-measure>`'s shadow DOM
+ * and `<fragment-container>`'s `@scope` stylesheet. Only runs for page-based
+ * flows.
  */
-export class BodyRewriter extends LayoutHandler {
+export class BodyRewriter {
 	#enabled = false;
 	#matches = [];
 
@@ -57,13 +44,28 @@ export class BodyRewriter extends LayoutHandler {
 		this.#matches = [];
 	}
 
-	matchRule({ rule, wrappers }) {
+	/**
+	 * @param {object} input
+	 * @param {CSSStyleRule} input.rule
+	 * @param {string[]} input.wrappers
+	 * @param {boolean} [input.fromHandler] - Whether a handler's `appendRules()` contributed the rule.
+	 * @returns {void}
+	 */
+	matchRule({ rule, wrappers, fromHandler = false }) {
 		if (!this.#enabled) return;
-		const matchesBody = safeMatches(document.body, rule.selectorText);
-		const matchesHtml = safeMatches(document.documentElement, rule.selectorText);
+		let selector = rule.selectorText;
+		if (fromHandler) {
+			// `:scope` is the fragment-container in a handler rule, but
+			// `matches()` binds it to the element it is called on.
+			selector = splitSelectorList(selector).filter((part) => !SCOPE_RE.test(part)).join(", ");
+			if (!selector) return;
+		}
+		const matchesBody = safeMatches(document.body, selector);
+		const matchesHtml = safeMatches(document.documentElement, selector);
 		if (matchesBody || matchesHtml) {
 			this.#matches.push({
 				rule,
+				fromHandler,
 				matchesBody,
 				matchesHtml,
 				wrappers: [...wrappers],
@@ -71,9 +73,16 @@ export class BodyRewriter extends LayoutHandler {
 		}
 	}
 
-	appendRules({ rules }) {
+	/**
+	 * @param {object} input
+	 * @param {string[]} input.rules - Receives the rewritten rules.
+	 * @param {boolean} input.fromHandler - Which rules to rewrite: those of handlers, or the author's.
+	 * @returns {void}
+	 */
+	appendRules({ rules, fromHandler }) {
 		if (!this.#enabled) return;
-		for (const { rule, matchesBody, matchesHtml, wrappers } of this.#matches) {
+		const matches = this.#matches.filter((match) => match.fromHandler === fromHandler);
+		for (const { rule, matchesBody, matchesHtml, wrappers } of matches) {
 			if (matchesBody) {
 				const measureSlot = buildRule(
 					MEASURE_SLOT_SELECTOR,

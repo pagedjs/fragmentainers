@@ -115,3 +115,49 @@ test.describe("EmulatePrintPixelRatio line-height ratio computation", () => {
 		expect(max - min).toBeLessThan(0.15);
 	});
 });
+
+test.describe("EmulatePrintPixelRatio sheet", () => {
+	// The pass runs in Blink above DPR 1, and tells Blink by the "Chrome/" token
+	// that headless Chromium leaves out.
+	test.use({ deviceScaleFactor: 2, userAgent: "Chrome/140.0.0.0" });
+
+	test("is one sheet with every segment's rules, which handler sheets override", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
+
+			let context;
+			class LineHeight extends LayoutHandler {
+				init() {
+					context = this.context;
+					const sheet = new CSSStyleSheet();
+					sheet.replaceSync(":where(.b) { line-height: 3; }");
+					context.addStyleSheet(sheet);
+				}
+			}
+			const styles = new CSSStyleSheet();
+			styles.replaceSync(`
+				@page { size: 300px 200px; margin: 0; }
+				.a, .b { break-before: page; }
+				.a { font-size: 14px; }
+				.b { font-size: 20px; }
+			`);
+			const template = document.createElement("template");
+			template.innerHTML = "<p class=\"a\">a</p><p class=\"b\">b</p>".repeat(3);
+			const flow = new Fragmenter(template.content, { styles: [styles], handlers: [LineHeight] });
+			const elements = [...flow.flow()];
+			document.body.append(...elements);
+			const lineHeight = (selector) => getComputedStyle(document.querySelector(selector)).lineHeight;
+			const result = {
+				sheets: context.styleSheets.length,
+				a: lineHeight("fragment-container .a"),
+				b: lineHeight("fragment-container .b"),
+			};
+			for (const element of elements) element.remove();
+			flow.destroy();
+			return result;
+		});
+		expect(result.sheets).toBe(2);
+		expect(result.a).not.toBe("normal");
+		expect(result.b).toBe("60px");
+	});
+});

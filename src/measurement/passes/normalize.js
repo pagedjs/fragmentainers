@@ -1,6 +1,5 @@
-import { LayoutHandler } from "./handler.js";
-import { getLineHeight, setTargetDevicePixelRatio } from "../measurement/line-box.js";
-import { parseNumeric } from "../styles/css-values.js";
+import { getLineHeight, setTargetDevicePixelRatio } from "../line-box.js";
+import { parseNumeric } from "../../styles/css-values.js";
 
 const BODY_HTML_RE = /^(body|html)\b/i;
 
@@ -16,8 +15,6 @@ function wrapInWhere(selectorText) {
 
 /**
  * Resolve a CSS font-size value to pixels.
- * Handles px, em, rem, %, named sizes, calc expressions, and any
- * absolute unit convertible to px via CSS Typed OM.
  */
 function resolveFontSize(value, defaultSize) {
 	if (!value) return null;
@@ -51,21 +48,32 @@ function resolveFontSize(value, defaultSize) {
  * Browsers round `line-height: normal` to device pixels. The screen stylesheet
  * sets explicit values matching the target DPR for composed fragments.
  * Keeping it off the measurer avoids another reflow.
- *
- * @returns {EmulatePrintPixelRatio} Print pixel-ratio handler
  */
-class EmulatePrintPixelRatio extends LayoutHandler {
+export class EmulatePrintPixelRatio {
+	/** @type {import("../../fragmentation/flow-context.js").FlowContext|null} */
+	context;
 	#collectedRules = [];
+	/** @type {string[]} */
+	#defaultRules = [];
+	/**
+	 * Rule text by selector for every segment measured so far. Composed pages
+	 * of earlier segments share the sheet.
+	 *
+	 * @type {Map<string, string>}
+	 */
+	#selectorRules = new Map();
 	#defaultFont = { family: "serif", weight: "400", style: "normal", size: 16 };
 	/** @type {CSSStyleSheet|null} */
 	#normSheet = null;
 	#enabled = false;
 
+	/** @param {import("../../fragmentation/flow-context.js").FlowContext|null} [context] */
+	constructor(context = null) {
+		this.context = context;
+	}
+
 	init({ options: { emulatePrintPixelRatio = true, isPageBased = false } = {} }) {
-		// Only relevant for print-style (page-based) flows. On-screen
-		// column/region fragmentation uses native browser rendering.
-		// Only Blink-based browsers need line-height normalization.
-		// All Blink browsers (Chrome, Edge, Opera, etc.) include "Chrome/" in the UA.
+		// Only Blink-based browsers need line-height normalization for print flows.
 		this.#enabled =
 			emulatePrintPixelRatio &&
 			isPageBased &&
@@ -75,6 +83,8 @@ class EmulatePrintPixelRatio extends LayoutHandler {
 
 	resetRules() {
 		this.#collectedRules = [];
+		this.#defaultRules = [];
+		this.#selectorRules.clear();
 		this.#defaultFont = { family: "serif", weight: "400", style: "normal", size: 16 };
 		this.#normSheet = null;
 	}
@@ -92,13 +102,11 @@ class EmulatePrintPixelRatio extends LayoutHandler {
 
 		if (!hasFont) return;
 
-		// Skip rules that set an explicit line-height (non-normal)
 		const lh = s.getPropertyValue("line-height").trim();
 		if (lh && lh !== "normal") return;
 
 		const selector = rule.selectorText;
 
-		// Body/html rules update the default font (they don't exist in shadow DOM)
 		if (BODY_HTML_RE.test(selector)) {
 			if (s.fontFamily) this.#defaultFont.family = s.fontFamily;
 			if (s.fontWeight) this.#defaultFont.weight = s.fontWeight;
@@ -116,28 +124,15 @@ class EmulatePrintPixelRatio extends LayoutHandler {
 		});
 	}
 
-	afterMeasurement({ root: contentRoot }) {
+	afterMeasure({ root: contentRoot }) {
 		if (!this.#enabled) return;
 
-		// At DPR 1 the browser's native rounding matches the layout target,
-		// so the normalization sheet would be a no-op.
 		if (devicePixelRatio === 1) return;
 
-		// Set DPR 1 for the entire layout flow — getLineHeight() will
-		// return floored values matching browser DPR 1 behavior.
 		setTargetDevicePixelRatio(1);
 
-		const rules = [];
 		const seen = new Set();
 
-		// Catch-all: the default font's ratio on the slot covers all
-		// elements that inherit line-height: normal without explicit
-		// font-related CSS rules.
-		// "Normal" line-height is not a fixed ratio — it varies by font-size
-		// due to font metrics. Find an existing descendant rendered at the
-		// slot's font-size with line-height: normal so the measured ratio
-		// matches what inheritance will produce (an <h1> would yield a
-		// ratio that inflates smaller text).
 		const slotFontSize = parseFloat(getComputedStyle(contentRoot).fontSize) || 0;
 		let defaultEl = null;
 		for (const el of contentRoot.querySelectorAll("*")) {
@@ -150,12 +145,12 @@ class EmulatePrintPixelRatio extends LayoutHandler {
 		if (defaultEl) {
 			const flooredLh = getLineHeight(defaultEl);
 			const ratio = flooredLh / slotFontSize;
-			rules.push(`slot { line-height: ${ratio}; }`);
-			rules.push(`:scope { line-height: ${ratio}; }`);
+			this.#defaultRules = [
+				`slot { line-height: ${ratio}; }`,
+				`:scope { line-height: ${ratio}; }`,
+			];
 		}
 
-		// Per-selector rules for elements with explicit font properties
-		// that may differ from the default (e.g. headings with sans-serif).
 		for (const { selector, wrappers } of this.#collectedRules) {
 			if (seen.has(selector)) continue;
 			seen.add(selector);
@@ -171,34 +166,36 @@ class EmulatePrintPixelRatio extends LayoutHandler {
 			const cs = getComputedStyle(el);
 			if (cs.lineHeight !== "normal") continue;
 
-			// DPR-1 floored value (what the engine uses for layout)
 			const flooredLh = getLineHeight(el);
 			const fontSize = parseFloat(cs.fontSize) || 16;
-			// Unitless ratio: fontSize * ratio ≈ flooredLh
 			const ratio = flooredLh / fontSize;
 
 			let rule = `${wrapInWhere(selector)} { line-height: ${ratio}; }`;
 
-			// Wrap in @media/@supports if the original rule was nested
 			for (let i = wrappers.length - 1; i >= 0; i--) {
 				rule = `${wrappers[i]} { ${rule} }`;
 			}
-			rules.push(rule);
+			this.#selectorRules.set(selector, rule);
 		}
 
-
-
+		const rules = [...this.#defaultRules];
+		for (const selector of seen) {
+			const rule = this.#selectorRules.get(selector);
+			if (rule) rules.push(rule);
+		}
 		if (rules.length === 0) return;
 
-		const cssText = `@media screen {\n${rules.join("\n")}\n}`;
-		this.#normSheet = new CSSStyleSheet();
-		this.#normSheet.replaceSync(cssText);
+		this.#normSheet ??= new CSSStyleSheet();
+		this.#normSheet.replaceSync(`@media screen {\n${rules.join("\n")}\n}`);
+		this.context?.setEngineSheet(this.#normSheet);
 	}
 
-	getAdoptedSheets() {
-		if (!this.#normSheet) return [];
-		return [this.#normSheet];
+	/**
+	 * The normalization stylesheet produced by `afterMeasure()`, if any.
+	 *
+	 * @returns {CSSStyleSheet|null}
+	 */
+	getSheet() {
+		return this.#normSheet;
 	}
 }
-
-export { EmulatePrintPixelRatio };

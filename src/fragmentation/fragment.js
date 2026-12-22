@@ -11,7 +11,7 @@ import {
 	INLINE_CLOSE_TAG,
 	INLINE_ATOMIC,
 } from "../measurement/collect-inlines.js";
-import { isPseudoElement } from "../handlers/pseudo-elements.js";
+import { isPseudoElement } from "../measurement/passes/pseudo-elements.js";
 import { closesAroundEmptyInlineWithin, emptyInlineIsWithin } from "./inline-break.js";
 import { ensureFlowContext } from "./flow-context.js";
 import { isMonolithic } from "../layout/layout-helpers.js";
@@ -68,11 +68,17 @@ export class Fragment {
 		this.flowSnapshots = [];
 		this.pushedBreakMark = 0;
 		/**
-		 * Compose callbacks run after the content is built and before
-		 * `afterCompose()`, in handler-hook order.
-		 * @type {import("../handlers/handler.js").ComposeCallback[]|null}
+		 * Fragmentainer root only: what each handler claimed and returned for
+		 * this fragmentainer.
+		 * @type {Map<import("../handlers/handler.js").LayoutHandler, import("../handlers/registry.js").HandlerPlacement>|null}
 		 */
-		this.composeCallbacks = null;
+		this.handlerPlacements = null;
+		/**
+		 * Fragmentainer root only: block-start space handlers reserved, in CSS
+		 * pixels. The content is composed after it.
+		 */
+		this.reservedBlockStart = 0;
+		this.flowFragments = null;
 		this.isFirst = false;
 		this.blockOffset = 0;
 		this.isLast = false;

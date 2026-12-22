@@ -1,5 +1,3 @@
-import { LayoutHandler } from "./handler.js";
-
 // Structural and sibling selectors can match differently once the content is
 // split into segments, and pseudo-element rules style boxes added later.
 const UNRESOLVABLE_RE = /:(?:nth-|first-|last-|only-|empty|has\()|[~+]|::?(?:before|after|marker)\b/;
@@ -35,21 +33,18 @@ function nestedDeclaresAny(rules, properties) {
  * Find the source elements a style rule gives `writing-mode`. `writing-mode`
  * inherits, so only these (and elements with an inline style) can differ
  * from their parent; layout skips the computed read for every other element.
- * The results are `FlowContext.writingModeElements` and
- * `FlowContext.writingModeRules`.
- *
- * @returns {WritingModes} Writing mode handler
  */
-export class WritingModes extends LayoutHandler {
-	/**
-	 * Selectors of the rules that declare `writing-mode`, or null when one
-	 * cannot be resolved against the source and every element is read.
-	 *
-	 * @type {string[]|null}
-	 */
+export class WritingModes {
+	/** @type {import("../../fragmentation/flow-context.js").FlowContext|null} */
+	context;
+	/** @type {string[]|null} */
 	#selectors = [];
-	/** Whether a rule declares `writing-mode`, `direction` or `all`. */
 	#declaresPrincipal = false;
+
+	/** @param {import("../../fragmentation/flow-context.js").FlowContext|null} [context] */
+	constructor(context = null) {
+		this.context = context;
+	}
 
 	resetRules() {
 		this.#selectors = [];

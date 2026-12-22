@@ -16,17 +16,14 @@ async function layOut(page, html) {
 		const template = document.createElement("template");
 		template.innerHTML = html;
 
-		const handlers = Fragmenter.handlers;
-		Fragmenter.handlers = [...handlers, PageFloat];
 		let flow;
 		try {
-			flow = new Fragmenter(template.content, { width: 200, height: 120, styles: [sheet] });
+			flow = new Fragmenter(template.content, { width: 200, height: 120, styles: [sheet], handlers: [PageFloat] });
 			return [...flow].map((element) =>
 				[...element.querySelectorAll("p")].map((p) => p.textContent).join(" "),
 			);
 		} finally {
 			flow?.destroy();
-			Fragmenter.handlers = handlers;
 		}
 	}, html);
 }

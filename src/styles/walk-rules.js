@@ -96,15 +96,16 @@ export function wrappersActive(wrappers) {
  * @param {CSSStyleSheet} target - Destination stylesheet
  * @param {string} ruleText - Leaf rule text
  * @param {string[]} wrappers - Grouping-rule preambles
+ * @param {number} [index] - Position in `target`. Defaults to the end.
  * @returns {void}
  */
-export function insertWrappedRule(target, ruleText, wrappers) {
+export function insertWrappedRule(target, ruleText, wrappers, index = target.cssRules.length) {
 	let css = ruleText;
 	for (let i = wrappers.length - 1; i >= 0; i--) {
 		css = `${wrappers[i]} { ${css} }`;
 	}
 	try {
-		target.insertRule(css, target.cssRules.length);
+		target.insertRule(css, index);
 	} catch {
 		/* invalid rule */
 	}

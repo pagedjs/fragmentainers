@@ -143,7 +143,7 @@ test.describe("pseudo materialization style updates", () => {
 });
 
 // Arranges the second segment of a measured flow whose extra handler hides
-// every `.hide` top-level element inline in beforeMeasurement, and reports
+// every `.hide` top-level element inline in beforeMeasure, and reports
 // the segment's children and which of them computed style was read for.
 async function arrangeSecondSegment(page, css) {
 	return page.evaluate(async (css) => {
@@ -153,7 +153,7 @@ async function arrangeSecondSegment(page, css) {
 		const { defaultHandlers } = await import("/src/handlers/catalog.js");
 
 		class Hider extends LayoutHandler {
-			beforeMeasurement({ root }) {
+			beforeMeasure({ root }) {
 				for (const el of root.querySelectorAll(":scope > .hide")) el.style.display = "none";
 			}
 		}

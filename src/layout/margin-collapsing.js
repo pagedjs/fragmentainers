@@ -290,6 +290,18 @@ export class MarginState {
 	}
 
 	/**
+	 * Undo computeMarginBefore() when a handler claims the child.
+	 *
+	 * @param {number} consumedPrevMarginEnd
+	 * @param {number|null} bodyMarginOffset
+	 * @returns {void}
+	 */
+	restoreMarginBefore(consumedPrevMarginEnd, bodyMarginOffset) {
+		this.#prevMarginEnd = consumedPrevMarginEnd;
+		this.bodyMarginOffset = bodyMarginOffset;
+	}
+
+	/**
 	 * Compute the collapse adjustment for the child's constraint space.
 	 *
 	 * When through-collapse is active, the parent already counted the

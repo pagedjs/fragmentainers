@@ -280,7 +280,17 @@ test.describe("Fragmenter.reflow()", () => {
 
 				init() {
 					const context = this.context;
-					this.#flow = new FragmentFlow(context);
+					this.#flow = new FragmentFlow(context, {
+						getMaxBlockSize() {
+							return 50;
+						},
+						compose({ element: wrapper, fragment, breakToken: inputBreakToken }) {
+							const area = document.createElement("div");
+							area.setAttribute("data-seeded-flow", "");
+							area.appendChild(fragment.build(inputBreakToken));
+							wrapper.appendChild(area);
+						},
+					});
 					this.#host = document.createElement("div");
 					this.#host.style.cssText = "position:absolute;left:-9999px;width:300px";
 					this.#host.innerHTML = `<div style="margin:0;padding:0">${["one", "two", "three"]
@@ -297,17 +307,6 @@ test.describe("Fragmenter.reflow()", () => {
 
 				getFlow() {
 					return this.#flow;
-				}
-
-				getFlowCap() {
-					return 50;
-				}
-
-				composeFlowFragment({ element: wrapper, fragment, breakToken: inputBreakToken }) {
-					const area = document.createElement("div");
-					area.setAttribute("data-seeded-flow", "");
-					area.appendChild(fragment.build(inputBreakToken));
-					wrapper.appendChild(area);
 				}
 
 				destroy() {
@@ -381,30 +380,29 @@ test.describe("Fragmenter.reflow()", () => {
 
 				init() {
 					const context = this.context;
-					this.#flow = new FragmentFlow(context);
+					this.#flow = new FragmentFlow(context, {
+						getMaxBlockSize() {
+							return 0;
+						},
+						extractChildren({ fragment }) {
+							const pushForward = [];
+							const visit = (current) => {
+								if (
+									current.blockSize > 0 &&
+									current.node?.element?.hasAttribute("data-push")
+								) {
+									pushForward.push(current.node.element);
+								}
+								for (const child of current.childFragments) visit(child);
+							};
+							visit(fragment);
+							return { children: [], pushForward };
+						},
+					});
 				}
 
 				getFlow() {
 					return this.#flow;
-				}
-
-				getFlowCap() {
-					return 0;
-				}
-
-				extractFlowChildren({ fragment: fragment }) {
-					const pushForward = [];
-					const visit = (current) => {
-						if (
-							current.blockSize > 0 &&
-							current.node?.element?.hasAttribute("data-push")
-						) {
-							pushForward.push(current.node.element);
-						}
-						for (const child of current.childFragments) visit(child);
-					};
-					visit(fragment);
-					return { children: [], pushForward };
 				}
 
 				destroy() {

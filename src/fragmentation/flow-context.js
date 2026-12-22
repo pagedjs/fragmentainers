@@ -27,6 +27,16 @@ export class FlowContext {
 
 	#layoutPassBudget = 0;
 	#principalWritingMode = { writingMode: "horizontal-tb", direction: "ltr" };
+	/** @type {CSSStyleSheet[]} */
+	#styleSheets = [];
+	/** @type {CSSStyleSheet|null} */
+	#engineSheet = null;
+	/** @type {Map<string, string>} */
+	#liveProperties = new Map();
+	/** @type {(() => void)|null} */
+	#onStyleSheetChange = null;
+	/** @type {((name: string, value: string|null) => void)|null} */
+	#onLivePropertyChange = null;
 
 	/** @type {HandlerRegistry} */
 	handlers;
@@ -92,10 +102,116 @@ export class FlowContext {
 	 * @param {Array<typeof LayoutHandler>} [options.handlerClasses]
 	 *   defaults to the shared catalog (`Fragmenter.handlers`)
 	 * @param {Fragmenter|null} [options.flow]
+	 * @param {(() => void)|null} [options.onStyleSheetChange]
+	 * @param {((name: string, value: string|null) => void)|null} [options.onLivePropertyChange]
 	 */
-	constructor({ handlerClasses = defaultHandlers, flow = null } = {}) {
+	constructor({
+		handlerClasses = defaultHandlers,
+		flow = null,
+		onStyleSheetChange = null,
+		onLivePropertyChange = null,
+	} = {}) {
 		this.flow = flow;
+		this.#onStyleSheetChange = onStyleSheetChange;
+		this.#onLivePropertyChange = onLivePropertyChange;
 		this.handlers = new HandlerRegistry(handlerClasses, this);
+	}
+
+	/**
+	 * Include an extra stylesheet in the flow's composite sheet, which holds a
+	 * copy of its rules. After changing a sheet, add it again to refresh the
+	 * copy; the sheet keeps its place in the order.
+	 *
+	 * The composite sheet is only rewritten when a fragmentainer is about to be
+	 * composed, so a change made after the last one is not picked up until the
+	 * next `next()`, `flow()` or `reflow()` composes.
+	 *
+	 * @param {CSSStyleSheet} sheet
+	 * @returns {void}
+	 */
+	addStyleSheet(sheet) {
+		if (!sheet) return;
+		if (!this.#styleSheets.includes(sheet)) this.#styleSheets.push(sheet);
+		this.#onStyleSheetChange?.();
+	}
+
+	/**
+	 * Take a stylesheet added with `addStyleSheet()` out of the composite sheet,
+	 * from the next composition on. An unknown sheet is ignored.
+	 *
+	 * @param {CSSStyleSheet} sheet
+	 * @returns {void}
+	 */
+	removeStyleSheet(sheet) {
+		const index = this.#styleSheets.indexOf(sheet);
+		if (index === -1) return;
+		this.#styleSheets.splice(index, 1);
+		this.#onStyleSheetChange?.();
+	}
+
+	/**
+	 * Include the engine's own sheet in the composite sheet, ahead of the ones
+	 * from `addStyleSheet()` so that handler rules win. Call it again after
+	 * changing the sheet.
+	 *
+	 * @param {CSSStyleSheet} sheet
+	 * @returns {void}
+	 */
+	setEngineSheet(sheet) {
+		this.#engineSheet = sheet;
+		this.#onStyleSheetChange?.();
+	}
+
+	/**
+	 * The engine's sheet and those registered via `addStyleSheet()`, in cascade
+	 * order.
+	 *
+	 * @returns {readonly CSSStyleSheet[]}
+	 */
+	get styleSheets() {
+		return this.#engineSheet ? [this.#engineSheet, ...this.#styleSheets] : this.#styleSheets;
+	}
+
+	/**
+	 * Set or remove (when `value` is null/undefined) an inline custom property
+	 * on every live `<fragment-container>` owned by this flow.
+	 *
+	 * @param {string} name - CSS custom property name.
+	 * @param {string|null|undefined} value
+	 * @returns {void}
+	 */
+	setLiveProperty(name, value) {
+		if (value == null) {
+			if (!this.#liveProperties.delete(name)) return;
+			this.#onLivePropertyChange?.(name, null);
+			return;
+		}
+		const str = String(value);
+		if (this.#liveProperties.get(name) === str) return;
+		this.#liveProperties.set(name, str);
+		this.#onLivePropertyChange?.(name, str);
+	}
+
+	/**
+	 * Live inline properties currently active for this flow.
+	 *
+	 * @returns {ReadonlyMap<string, string>}
+	 */
+	get liveProperties() {
+		return this.#liveProperties;
+	}
+
+	/**
+	 * Clear extra stylesheets and live properties on rebuild or destroy.
+	 *
+	 * @returns {void}
+	 */
+	reset() {
+		const hadSheets = this.styleSheets.length > 0;
+		this.#engineSheet = null;
+		this.#styleSheets.length = 0;
+		this.#liveProperties.clear();
+		if (hadSheets) this.#onStyleSheetChange?.();
 	}
 
 	/**

@@ -1,4 +1,7 @@
 /** @import { FlowContext } from "../fragmentation/flow-context.js" */
+/** @import { LayoutEdges } from "../handlers/handler.js" */
+
+const EMPTY_STYLE_MAP = Object.freeze({ get: () => null });
 
 /**
  * Abstract base class for layout nodes. Implements the full LayoutNode
@@ -99,6 +102,25 @@ export class LayoutNode {
 	 */
 	getCustomProperty() {
 		return null;
+	}
+
+	/**
+	 * Read-only access to computed values, by property name. `get()` returns
+	 * null for a property without a value, and for a node without an element.
+	 *
+	 * @returns {{ get(property: string): CSSStyleValue|null }}
+	 */
+	get styleMap() {
+		return EMPTY_STYLE_MAP;
+	}
+
+	/**
+	 * Border plus padding on each logical side.
+	 *
+	 * @returns {LayoutEdges}
+	 */
+	get edges() {
+		return { inlineStart: 0, inlineEnd: 0, blockStart: 0, blockEnd: 0 };
 	}
 
 	get isInlineFormattingContext() {

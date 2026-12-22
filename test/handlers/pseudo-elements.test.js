@@ -6,7 +6,7 @@ async function inspectMaterializedPseudo(
 ) {
 	return page.evaluate(
 		async ({ css: sourceCSS, html: sourceHTML, pseudo: which, updateProperty, updateValue }) => {
-			const { PseudoElements } = await import("/src/handlers/pseudo-elements.js");
+			const { PseudoElements } = await import("/src/measurement/passes/pseudo-elements.js");
 			const sourceSheet = new CSSStyleSheet();
 			sourceSheet.replaceSync(sourceCSS);
 			const handler = new PseudoElements();
@@ -23,7 +23,7 @@ async function inspectMaterializedPseudo(
 			const root = document.createElement("div");
 			root.innerHTML = sourceHTML;
 			document.body.appendChild(root);
-			handler.beforeMeasurement({ root: root });
+			handler.beforeMeasure({ root: root });
 
 			const target = root.querySelector(".target");
 			const synthetic = target.querySelector(
@@ -60,7 +60,7 @@ async function inspectMaterializedPseudo(
 test.describe("PseudoElements selector lists", () => {
 	test("keeps a comma inside :is() intact when rewriting ::before", async ({ page }) => {
 		const rules = await page.evaluate(async () => {
-			const { PseudoElements } = await import("/src/handlers/pseudo-elements.js");
+			const { PseudoElements } = await import("/src/measurement/passes/pseudo-elements.js");
 			const sheet = new CSSStyleSheet();
 			sheet.insertRule(':is(h1, h2)::before { content: "\\bb "; color: red; }');
 			const handler = new PseudoElements();
@@ -76,7 +76,7 @@ test.describe("PseudoElements selector lists", () => {
 
 	test("rewrites each selector in a comma-separated list", async ({ page }) => {
 		const rules = await page.evaluate(async () => {
-			const { PseudoElements } = await import("/src/handlers/pseudo-elements.js");
+			const { PseudoElements } = await import("/src/measurement/passes/pseudo-elements.js");
 			const sheet = new CSSStyleSheet();
 			sheet.insertRule('h1::before, .note::before { content: "x"; color: blue; }');
 			const handler = new PseudoElements();
@@ -95,7 +95,7 @@ test.describe("PseudoElements selector lists", () => {
 async function inspectPseudoHosts(page, fixture) {
 	return page.evaluate(
 		async ({ css, html }) => {
-			const { PseudoElements } = await import("/src/handlers/pseudo-elements.js");
+			const { PseudoElements } = await import("/src/measurement/passes/pseudo-elements.js");
 			const style = document.createElement("style");
 			style.textContent = css;
 			document.head.appendChild(style);
@@ -117,7 +117,7 @@ async function inspectPseudoHosts(page, fixture) {
 				return original.apply(this, arguments);
 			};
 			try {
-				handler.beforeMeasurement({ root });
+				handler.beforeMeasure({ root });
 			} finally {
 				window.getComputedStyle = original;
 			}
@@ -370,7 +370,7 @@ test.describe("frag-pseudo element API", () => {
 	async function readPseudoText(page, { css, html, pseudo = "before" }) {
 		return page.evaluate(
 			async ({ css: sourceCSS, html: sourceHTML, pseudo: which }) => {
-				const { PseudoElements } = await import("/src/handlers/pseudo-elements.js");
+				const { PseudoElements } = await import("/src/measurement/passes/pseudo-elements.js");
 				const { pseudoFor, FragPseudoElement } = await import(
 					"/src/components/frag-pseudo.js"
 				);
@@ -390,7 +390,7 @@ test.describe("frag-pseudo element API", () => {
 				const root = document.createElement("div");
 				root.innerHTML = sourceHTML;
 				document.body.appendChild(root);
-				handler.beforeMeasurement({ root: root });
+				handler.beforeMeasure({ root: root });
 
 				const target = root.querySelector(".target");
 				const materialized = pseudoFor(target, which);
@@ -502,7 +502,7 @@ test.describe("frag-pseudo element API", () => {
 test.describe("native pseudo preservation", () => {
 	test("skips materialization for marked native pseudos", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { PseudoElements } = await import("/src/handlers/pseudo-elements.js");
+			const { PseudoElements } = await import("/src/measurement/passes/pseudo-elements.js");
 			const { markNativePseudo } = await import("/src/handlers.js");
 
 			const style = document.createElement("style");
@@ -519,7 +519,7 @@ test.describe("native pseudo preservation", () => {
 			const handler = new PseudoElements();
 			handler.resetRules();
 			handler.matchRule({ rule: style.sheet.cssRules[0], wrappers: [] });
-			handler.beforeMeasurement({ root: root });
+			handler.beforeMeasure({ root: root });
 
 			const hasMaterializedPseudo = el.querySelector("frag-pseudo") !== null;
 			const nativeContent = getComputedStyle(el, "::after").content;

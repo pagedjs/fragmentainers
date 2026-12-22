@@ -96,6 +96,8 @@ export class DOMLayoutNode extends LayoutNode {
 	#parent;
 	#styleMap = null;
 	#disconnectedStyleMap = null;
+	/** @type {{ get(property: string): CSSStyleValue|null }|null} */
+	#publicStyleMap = null;
 	/** @type {Record<string, object|null>|null} */
 	#styleValues = null;
 	#styleValuesEpoch = -1;
@@ -223,6 +225,30 @@ export class DOMLayoutNode extends LayoutNode {
 		const values = this.#styleValues;
 		if (values[property] === undefined) values[property] = map.get(property) ?? null;
 		return values[property];
+	}
+
+	/**
+	 * Computed values by property name, cached for the layout like the getters.
+	 * After its segment leaves the document, a node still reports the values
+	 * read while it was attached.
+	 *
+	 * @returns {{ get(property: string): CSSStyleValue|null }}
+	 */
+	get styleMap() {
+		this.#publicStyleMap ??= Object.freeze({ get: (property) => this.#computedValue(property) });
+		return this.#publicStyleMap;
+	}
+
+	#computedValue(property) {
+		// The record keeps the node's box snapshot under this key.
+		if (property === "snapshot") return null;
+		const value = this.#style(property);
+		if (value != null || !this.element.isConnected) return value ?? null;
+		// The style cache stores null for a property no rule declares, which the
+		// getters read as its initial value. Keep the value the browser computes.
+		const computed = this.#styleMap?.get(property) ?? null;
+		if (computed !== null && this.#styleValues) this.#styleValues[property] = computed;
+		return computed;
 	}
 
 	get #axes() {
@@ -511,7 +537,24 @@ export class DOMLayoutNode extends LayoutNode {
 		return [
 			resolvedPaddingPx(style, "padding-block-start"),
 			resolvedPaddingPx(style, "padding-block-end"),
+			resolvedPaddingPx(style, "padding-inline-start"),
+			resolvedPaddingPx(style, "padding-inline-end"),
 		];
+	}
+
+	get edges() {
+		return {
+			inlineStart: this.#inlineEdge("inline-start", 2),
+			inlineEnd: this.#inlineEdge("inline-end", 3),
+			blockStart: this.paddingBlockStart + this.borderBlockStart,
+			blockEnd: this.paddingBlockEnd + this.borderBlockEnd,
+		};
+	}
+
+	#inlineEdge(side, paddingIndex) {
+		const padding =
+			typedLengthToPx(this.#style(`padding-${side}`)) ?? this.#resolvedPadding()[paddingIndex];
+		return padding + cssBorderWidth({ get: (property) => this.#style(property) }, side);
 	}
 
 	get borderBlockStart() {

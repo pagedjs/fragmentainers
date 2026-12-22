@@ -306,7 +306,17 @@ test.describe("FragmentFlow", () => {
 
 				init() {
 					const context = this.context;
-					this.#flow = new FragmentFlow(context);
+					this.#flow = new FragmentFlow(context, {
+						getMaxBlockSize() {
+							return 200;
+						},
+						compose({ element: wrapper, fragment, breakToken: inputBreakToken }) {
+							const area = document.createElement("aside");
+							area.dataset.scoredFlow = "";
+							area.appendChild(fragment.build(inputBreakToken));
+							wrapper.appendChild(area);
+						},
+					});
 					this.#host = document.createElement("div");
 					this.#host.style.cssText = "position:absolute;left:-9999px;width:400px;font:16px/20px monospace";
 					this.#host.innerHTML = `<div><div style="height:100px">A</div>
@@ -319,17 +329,6 @@ test.describe("FragmentFlow", () => {
 
 				getFlow() {
 					return this.#flow;
-				}
-
-				getFlowCap() {
-					return 200;
-				}
-
-				composeFlowFragment({ element: wrapper, fragment, breakToken: inputBreakToken }) {
-					const area = document.createElement("aside");
-					area.dataset.scoredFlow = "";
-					area.appendChild(fragment.build(inputBreakToken));
-					wrapper.appendChild(area);
 				}
 
 				destroy() {
@@ -386,7 +385,7 @@ test.describe("flow.segment", () => {
 			const measured = [];
 			Fragmenter.handlers.push(
 				class extends LayoutHandler {
-					beforeMeasurement({ segment }) {
+					beforeMeasure({ segment }) {
 						measured.push(segment);
 					}
 				},

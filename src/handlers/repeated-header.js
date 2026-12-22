@@ -1,12 +1,9 @@
 import { LayoutHandler } from "./handler.js";
-import { ConstraintSpace } from "../fragmentation/constraint-space.js";
 import { findChildBreakToken } from "../fragmentation/tokens.js";
-import { FRAGMENTATION_NONE, FRAGMENTATION_PAGE } from "../fragmentation/constraint-space.js";
+import { FRAGMENTATION_PAGE } from "../fragmentation/constraint-space.js";
 
 /**
  * Repeats a table header group on continued page fragments.
- *
- * @returns {RepeatedTableHeader} Repeated table-header handler
  */
 class RepeatedTableHeader extends LayoutHandler {
 	beforeChildren({ node, constraintSpace, breakToken }) {
@@ -17,13 +14,7 @@ class RepeatedTableHeader extends LayoutHandler {
 		if (!thead || findChildBreakToken(breakToken, thead)) return null;
 
 		return {
-			node: thead,
-			constraintSpace: new ConstraintSpace({
-				availableInlineSize: constraintSpace.availableInlineSize,
-				availableBlockSize: constraintSpace.fragmentainerBlockSize,
-				fragmentainerBlockSize: constraintSpace.fragmentainerBlockSize,
-				fragmentationType: FRAGMENTATION_NONE,
-			}),
+			child: thead,
 			isRepeated: true,
 		};
 	}

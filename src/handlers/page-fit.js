@@ -1,27 +1,35 @@
 import { LayoutHandler } from "./handler.js";
-import { ConstraintSpace } from "../fragmentation/constraint-space.js";
-import { FRAGMENTATION_NONE } from "../fragmentation/constraint-space.js";
+import { ConstraintSpace, FRAGMENTATION_NONE } from "../fragmentation/constraint-space.js";
 
 const VALID_VALUES = new Set(["fill", "contain", "cover"]);
 
 /**
- * Places page-fit elements over a full fragmentainer.
+ * How a box asks to fill a page.
  *
- * @returns {PageFit} Page-fit layout handler
+ * @param {import("../layout/layout-node-base.js").LayoutNode} node
+ * @returns {string|null} The `--page-fit` value, or null when it names none
+ */
+function pageFitValue(node) {
+	const value = node.getCustomProperty("page-fit");
+	return VALID_VALUES.has(value) ? value : null;
+}
+
+/**
+ * Places page-fit elements over a full fragmentainer.
  */
 class PageFit extends LayoutHandler {
-	claim({ node }) {
-		const value = node.getCustomProperty("page-fit");
-		return value !== null && VALID_VALUES.has(value);
+	claimChild({ child }) {
+		return pageFitValue(child) !== null;
 	}
 
-	beforeContentLayout({ rootNode, constraintSpace, layoutChild }) {
+	beforeFragmentLayout({ node, constraintSpace, breakToken, layoutChild }) {
+		if (breakToken?.isComplete) return null;
 		const placed = [];
 
-		for (const child of rootNode.children) {
-			if (!this.claim({ node: child })) continue;
+		for (const child of node.children) {
+			const fit = pageFitValue(child);
+			if (fit === null) continue;
 
-			const value = child.getCustomProperty("page-fit");
 			const floatSpace = new ConstraintSpace({
 				availableInlineSize: constraintSpace.availableInlineSize,
 				availableBlockSize: constraintSpace.fragmentainerBlockSize,
@@ -29,30 +37,32 @@ class PageFit extends LayoutHandler {
 				fragmentationType: FRAGMENTATION_NONE,
 			});
 
-			const result = layoutChild(child, floatSpace);
-			placed.push({ node: child, fragment: result.fragment, fit: value });
+			const { fragment } = layoutChild(child, floatSpace);
+			placed.push({ child, fragment, fit });
 		}
 
 		if (placed.length === 0) return null;
 
 		return {
-			reservedBlockStart: constraintSpace.fragmentainerBlockSize,
-			compose({ element: fragment }) {
-				fragment.style.setProperty("position", "relative");
-				for (const pf of placed) {
-					const clone = pf.node.element.cloneNode(true);
-					// An inline `!important` width or height would outrank the logical sizes.
-					clone.style.removeProperty("width");
-					clone.style.removeProperty("height");
-					clone.style.setProperty("inline-size", "100%");
-					clone.style.setProperty("block-size", "100%");
-					clone.style.setProperty("object-fit", pf.fit);
-					clone.style.setProperty("position", "absolute");
-					clone.style.setProperty("inset", "0");
-					fragment.appendChild(clone);
-				}
-			},
+			reserved: { blockStart: constraintSpace.fragmentainerBlockSize },
+			data: placed,
 		};
+	}
+
+	composeFragment({ element: fragment, data: placed }) {
+		if (!placed || placed.length === 0) return;
+		fragment.style.setProperty("position", "relative");
+		for (const pf of placed) {
+			const clone = pf.child.element.cloneNode(true);
+			clone.style.removeProperty("width");
+			clone.style.removeProperty("height");
+			clone.style.setProperty("inline-size", "100%");
+			clone.style.setProperty("block-size", "100%");
+			clone.style.setProperty("object-fit", pf.fit);
+			clone.style.setProperty("position", "absolute");
+			clone.style.setProperty("inset", "0");
+			fragment.appendChild(clone);
+		}
 	}
 }
 

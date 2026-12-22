@@ -9,6 +9,7 @@ import "../components/content-measure.js";
 import { hasNonCollapsibleText } from "../styles/css-values.js";
 import { cascadedValue } from "../styles/css-wide-keywords.js";
 import { collectDeclarations, elementDeclarations } from "../styles/rule-cascade.js";
+import { InternalPasses } from "./internal-passes.js";
 
 export {
 	measureElementBlockSize,
@@ -96,7 +97,7 @@ const HTML_NS = "http://www.w3.org/1999/xhtml";
 /**
  * Whether a connected top-level element generates a box, read from the
  * cascade so building a segment's children forces no style update after the
- * handlers' `beforeMeasurement` writes. The match runs against the live
+ * handlers' `beforeMeasure` writes. The match runs against the live
  * element, so a class, attribute or inline style a handler wrote counts.
  *
  * Null where only computed style can tell: a `var()` or unevaluated group
@@ -209,7 +210,7 @@ export class Measurer {
 	#nodes = null;
 	#segmentOf = null;
 	#activatedElements = new WeakSet();
-	// Pending input for afterMeasurement().
+	// Pending input for afterMeasure().
 	#unsettled = null;
 	#onResourceLoad = () => {
 		this.#context.layoutEpoch++;
@@ -217,6 +218,7 @@ export class Measurer {
 
 	#context;
 	#inheritWritingMode;
+	#internalPasses;
 	/** @type {{ writingMode: string }} */
 	#slotBox;
 
@@ -233,12 +235,21 @@ export class Measurer {
 	 *   to, where a flow without page boxes places its fragmentainers. Page
 	 *   flows leave it off: their principal writing mode comes from the
 	 *   content's own body/html rules.
+	 * @param {boolean} [options.isPageBased=false]
+	 * @param {boolean} [options.emulatePrintPixelRatio=true]
 	 */
-	constructor(content, styles, context = new FlowContext(), { inheritWritingMode = false } = {}) {
+	constructor(
+		content,
+		styles,
+		context = new FlowContext(),
+		{ inheritWritingMode = false, isPageBased = false, emulatePrintPixelRatio = true } = {},
+	) {
 		this.#content = content;
 		this.#styles = styles;
 		this.#context = context;
 		this.#inheritWritingMode = inheritWritingMode;
+		this.#internalPasses = new InternalPasses(context);
+		this.#internalPasses.init({ isPageBased, emulatePrintPixelRatio });
 		// Parent box of the top-level nodes: the slot, whose computed writing
 		// mode is the principal one.
 		this.#slotBox = {
@@ -270,11 +281,16 @@ export class Measurer {
 	 * @returns {Element} the content root (slot element)
 	 */
 	setup(resolveConstraintSpace = null) {
-		// Walk CSS rules, then let handlers prepare the full source content.
-		// The PseudoElements handler contributes ::before/::after companion,
-		// relocation, and suppression rules via matchRule/appendRules.
-		this.#styles = this.#handlers.processRules(this.#styles);
+		// User rule hooks run first so internal passes (including PseudoElements)
+		// see handler-injected rules; StyleResolver stamps before user
+		// prepareContent so sibling selectors survive node relocation.
+		const userRules = this.#handlers.processRules(this.#styles);
+		const internalRules = this.#internalPasses.processRules(userRules.styles, userRules.injectedSheet);
+		this.#styles = internalRules.styles;
+		this.#handlers.setInjectedSheet(internalRules.injectedSheet);
+		this.#internalPasses.prepareBeforeHandlers({ content: this.#content });
 		this.#handlers.prepareContent({ content: this.#content });
+		this.#internalPasses.prepareAfterHandlers({ content: this.#content });
 		this.refreshStyleCache();
 		this.indexSource();
 
@@ -318,13 +334,15 @@ export class Measurer {
 		const constraintSpace = resolveConstraintSpace?.() ?? null;
 		if (constraintSpace) this.#applyConstraintSpace(measurer, constraintSpace);
 		const input = { root: measurer.contentRoot, segment: 0, pass: this.#context.layoutPass };
-		this.#handlers.beforeMeasurement(input);
+		this.#internalPasses.beforeMeasure(input);
+		this.#handlers.beforeMeasure(input);
 		void measurer.offsetHeight;
 
 		this.#measureElement = measurer;
 		this.#contentStyles = measurer.getContentStyles();
 
-		this.#handlers.afterMeasurement(input);
+		this.#internalPasses.afterMeasure(input);
+		this.#handlers.afterMeasure(input);
 		this.#context.layoutEpoch++;
 
 		return measurer.contentRoot;
@@ -484,7 +502,8 @@ export class Measurer {
 		this.#currentSegment = segIndex;
 
 		const input = { root: slot, segment: segIndex, pass: this.#context.layoutPass };
-		this.#handlers.beforeMeasurement(input);
+		this.#internalPasses.beforeMeasure(input);
+		this.#handlers.beforeMeasure(input);
 		this.#context.styleEpoch++;
 		// The next segment's boundary node is exposed to layout as a
 		// disconnected lookahead. Margin collapsing can cache its child tree
@@ -506,7 +525,8 @@ export class Measurer {
 		if (!input) return;
 		this.#unsettled = null;
 		void this.#measureElement.offsetHeight;
-		this.#handlers.afterMeasurement(input);
+		this.#internalPasses.afterMeasure(input);
+		this.#handlers.afterMeasure(input);
 		this.#context.layoutEpoch++;
 	}
 
@@ -710,11 +730,12 @@ export class Measurer {
 	 * Apply all size changes before measuring the pending arrangement.
 	 *
 	 * @param {import('../fragmentation/constraint-space.js').ConstraintSpace} constraintSpace
+	 * @param {{ skipFlows?: boolean }} [options]
 	 * @returns {void}
 	 */
-	applyConstraintSpace(constraintSpace) {
+	applyConstraintSpace(constraintSpace, { skipFlows = false } = {}) {
 		if (!this.#measureElement) return;
-		this.#applyConstraintSpace(this.#measureElement, constraintSpace);
+		this.#applyConstraintSpace(this.#measureElement, constraintSpace, { skipFlows });
 		this.#settle();
 	}
 
@@ -740,13 +761,37 @@ export class Measurer {
 		measurer.applyPrincipalWritingMode(principal);
 	}
 
-	#applyConstraintSpace(measurer, constraintSpace) {
+	#applyConstraintSpace(measurer, constraintSpace, { skipFlows = false } = {}) {
 		if (measurer.applyConstraintSpace(constraintSpace)) {
 			// Container queries can change computed values as well as geometry.
 			this.#context.styleEpoch++;
 			this.#context.layoutEpoch++;
 		}
-		this.#handlers.applyConstraintSpace({ constraintSpace });
+		if (!skipFlows) {
+			for (const flow of this.#handlers.getFlows()) {
+				flow.prepareFragmentainer({ constraintSpace, page: null });
+			}
+		}
+	}
+
+	/**
+	 * Undo the source changes of the internal passes, once the handlers have
+	 * restored theirs.
+	 *
+	 * @param {{ content: DocumentFragment|Element }} input
+	 * @returns {void}
+	 */
+	restoreContent(input) {
+		this.#internalPasses.restoreContent(input);
+	}
+
+	/**
+	 * Release resources held by internal passes.
+	 *
+	 * @returns {void}
+	 */
+	destroyPasses() {
+		this.#internalPasses.destroy();
 	}
 
 	/**

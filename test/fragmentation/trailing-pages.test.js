@@ -22,7 +22,14 @@ async function layOut(page, options) {
 			#host;
 
 			init() {
-				this.#flow = new FragmentFlow(this.context);
+				this.#flow = new FragmentFlow(this.context, {
+					getMaxBlockSize: () => 100,
+					compose({ element, fragment, breakToken }) {
+						const area = document.createElement("aside");
+						area.appendChild(fragment.build(breakToken));
+						element.appendChild(area);
+					},
+				});
 				this.#host = document.createElement("div");
 				this.#host.style.cssText = "position:absolute;left:-9999px;width:300px";
 				this.#host.innerHTML = bodies
@@ -40,16 +47,6 @@ async function layOut(page, options) {
 
 			getFlow() {
 				return this.#flow;
-			}
-
-			getFlowCap() {
-				return 100;
-			}
-
-			composeFlowFragment({ element, fragment, breakToken }) {
-				const area = document.createElement("aside");
-				area.appendChild(fragment.build(breakToken));
-				element.appendChild(area);
 			}
 
 			destroy() {
@@ -75,11 +72,9 @@ async function layOut(page, options) {
 				return [...main, parallel].filter(Boolean).join(" ");
 			});
 
-		const handlers = Fragmenter.handlers;
-		Fragmenter.handlers = [...handlers, ParallelBodies];
 		let flow;
 		try {
-			flow = new Fragmenter(template.content, { styles: [sheet] });
+			flow = new Fragmenter(template.content, { styles: [sheet], handlers: [ParallelBodies] });
 			const pages = describe(flow.flow(), flow.fragments);
 			let reflowed = null;
 			if (reflowFrom !== undefined) {
@@ -89,7 +84,6 @@ async function layOut(page, options) {
 			return { pages, reflowed };
 		} finally {
 			flow?.destroy();
-			Fragmenter.handlers = handlers;
 		}
 	}, options);
 }
