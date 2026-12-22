@@ -1,4 +1,4 @@
-import { propagatedBreakBefore } from "../layout/break-propagation.js";
+import { edgePage, propagatedBreakBefore } from "../layout/break-propagation.js";
 import { ConstraintSpace, FRAGMENTATION_PAGE } from "../fragmentation/constraint-space.js";
 import { BREAK_TOKEN_INLINE } from "../fragmentation/tokens.js";
 import { toPx } from "../styles/css-values.js";
@@ -950,7 +950,7 @@ function usedNamedPage(node, ancestors) {
  */
 export function resolveNamedPageForBreakToken(rootNode, breakToken) {
 	if (!breakToken) {
-		return usedNamedPage(rootNode.children[0], [rootNode]);
+		return edgePage(rootNode.children.find((child) => !child.isOutOfFlow)) ?? getNamedPage(rootNode);
 	}
 
 	// Ancestors of the node that starts the next page, collected on the way
@@ -961,7 +961,7 @@ export function resolveNamedPageForBreakToken(rootNode, breakToken) {
 	while (current.childBreakTokens && current.childBreakTokens.length > 0) {
 		const lastChild = current.childBreakTokens[current.childBreakTokens.length - 1];
 		if (lastChild.isBreakBefore) {
-			return usedNamedPage(lastChild.node, ancestors);
+			return edgePage(lastChild.node) ?? usedNamedPage(null, ancestors);
 		}
 		ancestors.push(lastChild.node);
 		current = lastChild;
@@ -973,7 +973,7 @@ export function resolveNamedPageForBreakToken(rootNode, breakToken) {
 	}
 
 	const next = findNextUnvisited(rootNode, breakToken);
-	if (next.node) return usedNamedPage(next.node, next.ancestors);
+	if (next.node) return edgePage(next.node) ?? usedNamedPage(null, next.ancestors);
 
 	// Nothing unvisited above: the next page resumes inside the deepest box
 	// the token names, which `ancestors` ends with.

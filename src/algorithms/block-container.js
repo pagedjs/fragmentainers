@@ -1,4 +1,4 @@
-import { propagatedBreakBefore } from "../layout/break-propagation.js";
+import { edgePage, propagatedBreakBefore } from "../layout/break-propagation.js";
 import {
 	BlockBreakToken,
 	findChildBreakToken,
@@ -726,9 +726,8 @@ export class BlockContainerAlgorithm {
 		) {
 			return false;
 		}
-		const prevPage = prevChild.page || null;
-		const thisPage = child.page || null;
-		return prevPage !== thisPage && (thisPage !== null || prevPage !== null);
+		const inherited = this.#node.usedPage ?? this.#node.page;
+		return (edgePage(prevChild, true) ?? inherited) !== (edgePage(child) ?? inherited);
 	}
 
 	#buildChildConstraint(remainingSpace, collapseAdj) {

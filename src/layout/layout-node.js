@@ -547,6 +547,10 @@ export class DOMLayoutNode extends LayoutNode {
 		return val && val !== "auto" ? val : null;
 	}
 
+	get usedPage() {
+		return this.page ?? this.#parent?.usedPage ?? null;
+	}
+
 	set page(value) {
 		this.#pageOverride = value;
 	}

@@ -138,18 +138,22 @@ function cascadedGeneratesBox(el, rules) {
  * A segment boundary starts at index i (i > 0) when:
  * - child[i] has forced break-before
  * - child[i-1] has forced break-after
- * - child[i].page !== child[i-1].page (named page change)
+ * - adjacent leaf boxes have different page names
  *
  * @param {{ breakBefore: string, breakAfter: string, page: string|null }[]} props
+ * @param {Element[]} elements - Top-level flow elements.
  * @returns {number[]} — start indices of each segment (always starts with 0)
  */
-function findSegmentBoundaries(props) {
+function findSegmentBoundaries(props, elements) {
 	const boundaries = [0];
 	for (let i = 1; i < props.length; i++) {
 		if (
 			isForcedBreakValue(props[i].breakBefore) ||
 			isForcedBreakValue(props[i - 1].breakAfter) ||
-			props[i].page !== props[i - 1].page
+			// CSS Page §8.1: a descendant can override either edge name.
+			// Keep both boxes mounted until layout can compare their used names.
+			(props[i].page !== props[i - 1].page &&
+				!elements[i].childElementCount && !elements[i - 1].childElementCount)
 		) {
 			boundaries.push(i);
 		}
@@ -303,7 +307,7 @@ export class Measurer {
 				!SKIP_TAGS.has(el.tagName.toLowerCase()),
 		);
 		this.#breakProps = resolveBreakProperties(flowElements, this.#styles);
-		const boundaries = findSegmentBoundaries(this.#breakProps);
+		const boundaries = findSegmentBoundaries(this.#breakProps, flowElements);
 
 		if (boundaries.length <= 1) {
 			return this.#setupSingle(resolveConstraintSpace);
