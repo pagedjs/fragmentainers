@@ -374,37 +374,16 @@ function normalizeFontFamily(family) {
 	return family.trim().replace(/^["']|["']$/g, "").toLowerCase();
 }
 
-function loadImageProbe(img, signal) {
-	return new Promise((resolve) => {
-		const probe = new Image();
-		const cleanup = () => {
-			probe.onload = null;
-			probe.onerror = null;
-			signal?.removeEventListener("abort", onAbort);
-		};
-		const onAbort = () => {
-			probe.src = "";
-			cleanup();
-			resolve();
-		};
-		if (signal?.aborted) {
-			onAbort();
-			return;
-		}
-		signal?.addEventListener("abort", onAbort, { once: true });
-		probe.onload = () => {
-			img.width = probe.naturalWidth;
-			img.height = probe.naturalHeight;
-			cleanup();
-			resolve();
-		};
-		probe.onerror = () => {
-			img.remove();
-			cleanup();
-			resolve();
-		};
-		probe.src = img.src;
-	});
+async function loadImage(img, signal) {
+	img.removeAttribute("loading");
+	if (!img.complete) {
+		const loaded = new Promise((resolve) => {
+			img.addEventListener("load", resolve, { once: true });
+			img.addEventListener("error", resolve, { once: true });
+		});
+		await abortable(loaded, signal).catch(() => {});
+	}
+	if (img.complete && img.naturalWidth === 0) img.remove();
 }
 
 /**
@@ -1957,12 +1936,17 @@ export class Fragmenter extends Iterator {
 	 * @returns {Promise<void[]>}
 	 */
 	preloadImages(options = {}) {
+		if (this.#content.ownerDocument !== document) {
+			const fragment = document.createDocumentFragment();
+			fragment.append(this.#content);
+			this.#content = fragment;
+		}
 		const images = this.#content.querySelectorAll("img:not([width][height])");
 		const signal = preloadSignal(options);
 		const promises = [];
 		for (const img of images) {
 			if (img.complete && img.naturalWidth > 0) continue;
-			promises.push(loadImageProbe(img, signal));
+			promises.push(loadImage(img, signal));
 		}
 		return Promise.all(promises);
 	}
