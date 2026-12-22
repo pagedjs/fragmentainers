@@ -373,6 +373,53 @@ test.describe("FragmentFlow", () => {
 		expect(result.flowText).toEqual(["A", "BC"]);
 		expect(result.mainText).toEqual(["MAIN", ""]);
 	});
+
+	test("a body taller than the page starts beside its anchor in a padded box", async ({ page }) => {
+		const pages = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
+			const { LayoutHandler } = await import("/src/handlers/handler.js");
+			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const host = document.createElement("div");
+			host.innerHTML = `<div>${"<div style='height:20px'>n</div>".repeat(12)}</div>`;
+			document.body.appendChild(host);
+
+			class TallBody extends LayoutHandler {
+				#flow;
+
+				init() {
+					const node = new DOMLayoutNode(host.firstElementChild);
+					node.context = this.context;
+					this.#flow = new FragmentFlow(this.context, {
+						getMaxBlockSize: ({ constraintSpace }) => constraintSpace.availableBlockSize,
+						extractChildren: ({ fragment, breakToken }) => ({
+							children: breakToken === null && fragment.blockSize > 0 ? [node] : [],
+							pushForward: [],
+						}),
+					});
+				}
+
+				getFlow() {
+					return this.#flow;
+				}
+			}
+
+			const template = document.createElement("template");
+			template.innerHTML = `<div style="padding:20px"><div style="height:20px">A</div></div>
+				<div style="height:140px">B</div>`;
+			const layout = new Fragmenter(template.content, { width: 300, height: 200, handlers: [TallBody] });
+			try {
+				return [...layout.flow()].map((element, i) => [
+					element.textContent.trim(),
+					layout.fragments[i].flowFragments?.[0].fragment.blockSize ?? 0,
+				]);
+			} finally {
+				layout.destroy();
+				host.remove();
+			}
+		});
+		expect(pages).toEqual([["A", 140], ["B", 100], ["", 0]]);
+	});
 });
 
 test.describe("flow.segment", () => {

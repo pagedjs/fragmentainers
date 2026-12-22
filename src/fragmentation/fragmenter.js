@@ -1283,6 +1283,7 @@ export class Fragmenter extends Iterator {
 		let appliedBlockStart = 0;
 		// Set when reservations left the flows of a trailing fragmentainer no room.
 		let flowsIgnoreReserved = false;
+		let reservationCut = 1;
 		let afterResult = null;
 		let result;
 		let mainLimit = Infinity;
@@ -1516,6 +1517,22 @@ export class Fragmenter extends Iterator {
 					iterationLimit = iter + 3;
 					continue;
 				}
+			}
+			// A flow starts in the room its anchor leaves and continues on the next
+			// fragmentainer.
+			if (
+				(settled || iter === iterationLimit) &&
+				!mainDone &&
+				flowTotal > 0 &&
+				(reservationCut > 1 || !hasPlacedContent(result.fragment)) &&
+				!flowFragments.some((fragment) => fragment && hasPlacedContent(fragment))
+			) {
+				for (let i = 0; i < flows.length; i++) {
+					flowReservations[i] = Math.max(0, flowReservations[i] - reservationCut);
+				}
+				reservationCut *= 2;
+				iterationLimit = iter + 1;
+				continue;
 			}
 			if (settled) break;
 		}
