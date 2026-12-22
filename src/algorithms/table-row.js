@@ -131,6 +131,24 @@ export class TableRowAlgorithm {
 				this.#cellBreakTokens.push(null);
 			}
 		}
+
+		this.#shareSpanningCells();
+	}
+
+	/**
+	 * Cells spanning several rows need only those rows together to hold them
+	 * (CSS 2.1 §17.5.3). The browser has shared their height among the rows, so
+	 * a whole row takes its measured size, which its own cells can still exceed.
+	 */
+	#shareSpanningCells() {
+		const { joiningCells } = this.#node;
+		if (!joiningCells?.size || this.#breakToken || this.#anyChildBroke) return;
+		// The measured size still includes content a handler took out.
+		if (this.#removedCells.length > 0 || this.#cellFragments.some(hasHandlerLayout)) return;
+		const ownSizes = this.#cellFragments
+			.filter((fragment) => !joiningCells.has(fragment.node))
+			.map((fragment) => fragment.blockSize);
+		this.#maxCellBlockSize = Math.max(this.#node.blockSize, ...ownSizes);
 	}
 
 	#fillCompletedCellTokens(cells) {

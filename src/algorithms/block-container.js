@@ -818,10 +818,22 @@ export class BlockContainerAlgorithm {
 
 	#scoreBreakBetween(prevChild, nextChild) {
 		const fragType = this.#constraintSpace.fragmentationType;
-		return applyBreakInsideAvoid(
-			this.#node,
-			scoreClassABreak(prevChild, nextChild, fragType),
-			fragType,
+		const score = scoreClassABreak(prevChild, nextChild, fragType);
+		return applyBreakInsideAvoid(this.#node, this.#spanningCellScore(nextChild, score), fragType);
+	}
+
+	/**
+	 * The score of a break before or inside a row, which also breaks the cells
+	 * spanning into it. Those cells are inside the rows they start in, so
+	 * `break-inside: avoid` on either applies (CSS Fragmentation §4.4).
+	 */
+	#spanningCellScore(row, score) {
+		const spanningCells = row.isTableRow ? this.#node.spanningCells?.(row) : null;
+		if (!spanningCells) return score;
+		const fragType = this.#constraintSpace.fragmentationType;
+		return spanningCells.reduce(
+			(worst, cell) => applyBreakInsideAvoid(cell.row, applyBreakInsideAvoid(cell.node, worst, fragType), fragType),
+			score,
 		);
 	}
 
@@ -888,7 +900,7 @@ export class BlockContainerAlgorithm {
 		// itself a violation regardless of the child's own score.
 		return applyBreakInsideAvoid(
 			this.#node,
-			result.breakScore ?? BreakScore.PERFECT,
+			this.#spanningCellScore(result.fragment.node, result.breakScore ?? BreakScore.PERFECT),
 			this.#constraintSpace.fragmentationType,
 		);
 	}

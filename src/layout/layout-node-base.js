@@ -333,6 +333,10 @@ export class LayoutNode {
 	spanningCells(_row) {
 		return [];
 	}
+	/** @returns {Set<LayoutNode>} */
+	get joiningCells() {
+		return new Set();
+	}
 	get position() {
 		return "static";
 	}

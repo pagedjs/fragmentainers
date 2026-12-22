@@ -145,6 +145,8 @@ export class AnonymousBlockNode extends LayoutNode {
 	get contentBoxExtent() {
 		if (!this.#parentNode?.isInlineFormattingContext) return null;
 		const parent = this.#parentNode;
+		// Stretched over its rows, a spanning cell would pass for one tall line.
+		if (parent.isTableCell && (parent.element.rowSpan ?? 1) !== 1) return null;
 		const insets =
 			parent.borderBlockStart +
 			parent.paddingBlockStart +

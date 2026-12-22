@@ -990,6 +990,18 @@ export class DOMLayoutNode extends LayoutNode {
 	spanningCells(row) {
 		return this.#cellPlacement.spanningCells.get(row) ?? [];
 	}
+
+	/**
+	 * The cells joining this row to others in its row group: its own that span
+	 * into later rows, and those spanning in from earlier ones.
+	 *
+	 * @returns {Set<LayoutNode>}
+	 */
+	get joiningCells() {
+		const group = this.#parent;
+		if (!group?.isTable && !group?.isTableSection) return new Set();
+		return group.#cellPlacement.joiningCells.get(this) ?? new Set();
+	}
 }
 
 const BLOCK_DISPLAYS = new Set([
