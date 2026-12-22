@@ -13,6 +13,13 @@ const MEASURE_HOST_STYLES = `
   slot {
     display: block;
   }
+  /* CSS Cascade 5 §6.4.3: an !important declaration in the first layer
+     outranks the author's. */
+  @layer content-measure {
+    html, body, page-ancestors {
+      display: contents !important;
+    }
+  }
 `;
 
 let hostSheet = null;
@@ -57,6 +64,22 @@ export class ContentMeasureElement extends HTMLElement {
 		this.#slot = document.createElement("slot");
 		this.#shadow.appendChild(this.#slot);
 		this.#syncLangDir();
+	}
+
+	/**
+	 * Hold the slot in copies of the document's html and body, so that a
+	 * selector through either one matches the content here as it does on the
+	 * finished pages. The innermost element stands for whatever holds a page
+	 * in body, where `body > *` does not reach the content.
+	 */
+	#copyAncestors() {
+		const html = document.documentElement.cloneNode(false);
+		const body = document.body.cloneNode(false);
+		const ancestors = document.createElement("page-ancestors");
+		html.append(body);
+		body.append(ancestors);
+		ancestors.append(this.#slot);
+		this.#shadow.replaceChildren(html);
 	}
 
 	/**
@@ -148,6 +171,7 @@ export class ContentMeasureElement extends HTMLElement {
 		this.#ensureSetup();
 		this.#slot.innerHTML = "";
 		this.#shadow.adoptedStyleSheets = [hostSheet, ...styles];
+		this.#copyAncestors();
 		this.#syncLangDir();
 		return this.#slot;
 	}

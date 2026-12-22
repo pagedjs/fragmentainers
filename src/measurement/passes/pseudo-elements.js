@@ -142,7 +142,9 @@ export class PseudoElements {
 		for (const sel of selectors) {
 			const pseudo = extractPseudo(sel);
 			if (!pseudo) continue;
-			const fragSel = `${sel.replace(PSEUDO_END_RE, "").trim()} > frag-pseudo[data-pseudo="${pseudo}"]`;
+			// CSS Cascade 6 §3.5.3: a scoped selector has to mention `:scope` for
+			// its ancestors to match outside the scoping root.
+			const fragSel = `${sel.replace(PSEUDO_END_RE, "").trim()} > frag-pseudo[data-pseudo="${pseudo}"]:where(:scope, *)`;
 			styleSelectors.push(fragSel);
 			if (hasContent) relocateSelectors.push(`${fragSel}::${pseudo}`);
 		}

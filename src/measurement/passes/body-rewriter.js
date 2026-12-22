@@ -24,7 +24,7 @@ function wrap(ruleText, wrappers) {
 }
 
 const SCOPE_RE = /:scope\b/;
-const MEASURE_SLOT_SELECTOR = ":host(content-measure) > slot";
+const MEASURE_SLOT_SELECTOR = ":host(content-measure) slot";
 const MEASURE_HOST_SELECTOR = ":host(content-measure)";
 
 /**
@@ -82,25 +82,33 @@ export class BodyRewriter {
 	appendRules({ rules, fromHandler }) {
 		if (!this.#enabled) return;
 		const matches = this.#matches.filter((match) => match.fromHandler === fromHandler);
+		const resolvesFontSize = !fromHandler && matches.some(({ rule }) => rule.style.fontSize);
+		const isCopied = (p) => p !== "font-size" || !resolvesFontSize;
 		for (const { rule, matchesBody, matchesHtml, wrappers } of matches) {
 			if (matchesBody) {
 				const measureSlot = buildRule(
 					MEASURE_SLOT_SELECTOR,
 					rule.style,
-					(p) => !BACKGROUND_PROPS.has(p),
+					(p) => !BACKGROUND_PROPS.has(p) && isCopied(p),
 				);
 				if (measureSlot) rules.push(wrap(measureSlot, wrappers));
 
-				const scopeAll = buildRule(":scope", rule.style);
+				const scopeAll = buildRule(":scope", rule.style, isCopied);
 				if (scopeAll) rules.push(wrap(scopeAll, wrappers));
 			}
 			if (matchesHtml && !matchesBody) {
-				const measureHost = buildRule(MEASURE_HOST_SELECTOR, rule.style);
+				const measureHost = buildRule(MEASURE_HOST_SELECTOR, rule.style, isCopied);
 				if (measureHost) rules.push(wrap(measureHost, wrappers));
 
-				const scopeAll = buildRule(":scope", rule.style);
+				const scopeAll = buildRule(":scope", rule.style, isCopied);
 				if (scopeAll) rules.push(wrap(scopeAll, wrappers));
 			}
+		}
+		if (resolvesFontSize) {
+			// CSS Fonts 4 §2.5: a relative font size resolves against the parent's,
+			// and the slot and the pages already descend from a body that has it.
+			const { fontSize } = getComputedStyle(document.body);
+			rules.push(`${MEASURE_SLOT_SELECTOR}, :scope { font-size: ${fontSize}; }`);
 		}
 	}
 }

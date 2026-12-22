@@ -662,7 +662,7 @@ test.describe("Rules from appendRules()", () => {
 			class Rules extends LayoutHandler {
 				appendRules({ rules }) {
 					rules.push(
-						":host(content-measure) > slot { margin-top: 30px; }",
+						":host(content-measure) slot { margin-top: 30px; }",
 						":scope { padding-top: 40px; }",
 					);
 				}

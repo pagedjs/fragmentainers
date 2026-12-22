@@ -1,10 +1,14 @@
 import { parseSiblingSelectors, rewriteSiblingSelectors } from "../../styles/sibling-selectors.js";
 
+// Selectors 4 §13.1: `:root` matches only the document's root element, not
+// the copy of it that `<content-measure>` holds.
+const ROOT_OR_COPY = ":is(:root, :where(html))";
+
 /**
  * Preserve sibling selector matches across breaks. Before user handlers
  * mutate the source, `prepareContent()` marks matching source elements with
  * `data-ref` tokens and rewrites selectors to match those tokens on the
- * source and its clones.
+ * source and its clones. `:root` is rewritten to reach measured content too.
  */
 export class StyleResolver {
 	/** @type {{ rule: CSSStyleRule, tokens: import("../../styles/sibling-selectors.js").SiblingBranch[] }[]} */
@@ -22,6 +26,7 @@ export class StyleResolver {
 	matchRule({ rule }) {
 		if (rule instanceof CSSPageRule) return;
 		if (!rule.selectorText) return;
+		this.#rewrite(rule, rule.selectorText.replaceAll(":root", ROOT_OR_COPY));
 		const tokens = parseSiblingSelectors(rule.selectorText).filter((b) => b.token);
 		if (tokens.length > 0) this.#rules.push({ rule, tokens });
 	}
@@ -54,14 +59,17 @@ export class StyleResolver {
 		}
 
 		for (const { rule } of this.#rules) {
-			const original = rule.selectorText;
-			const text = rewriteSiblingSelectors(original);
-			if (text === original) continue;
-			rule.selectorText = text;
-			// The setter ignores a selector it cannot parse.
-			const written = rule.selectorText;
-			if (written !== original) this.#rewritten.push({ rule, original, written });
+			this.#rewrite(rule, rewriteSiblingSelectors(rule.selectorText));
 		}
+	}
+
+	#rewrite(rule, text) {
+		const original = rule.selectorText;
+		if (text === original) return;
+		rule.selectorText = text;
+		// The setter ignores a selector it cannot parse.
+		const written = rule.selectorText;
+		if (written !== original) this.#rewritten.push({ rule, original, written });
 	}
 
 	restoreContent() {
@@ -80,7 +88,7 @@ export class StyleResolver {
 	}
 
 	#restoreSelectors() {
-		for (const { rule, original, written } of this.#rewritten) {
+		for (const { rule, original, written } of this.#rewritten.reverse()) {
 			if (rule.selectorText === written) rule.selectorText = original;
 		}
 		this.#rewritten = [];
