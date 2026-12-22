@@ -1,3 +1,4 @@
+import { propagatedBreakBefore } from "../layout/break-propagation.js";
 import { ConstraintSpace, FRAGMENTATION_PAGE } from "../fragmentation/constraint-space.js";
 import { BREAK_TOKEN_INLINE } from "../fragmentation/tokens.js";
 import { toPx } from "../styles/css-values.js";
@@ -892,20 +893,20 @@ export function findForcedBreakToken(breakToken) {
  */
 export function resolveNextPageBreakBefore(rootNode, breakToken) {
 	if (!breakToken) {
-		return rootNode.children[0]?.breakBefore || null;
+		return propagatedBreakBefore(rootNode.children[0]);
 	}
 	let current = breakToken;
 	while (current.childBreakTokens && current.childBreakTokens.length > 0) {
 		const lastChild = current.childBreakTokens[current.childBreakTokens.length - 1];
 		if (lastChild.isBreakBefore) {
-			return lastChild.node?.breakBefore || null;
+			return propagatedBreakBefore(lastChild.node);
 		}
 		current = lastChild;
 	}
 	if (current.type === BREAK_TOKEN_INLINE) return null;
 
 	const nextChild = findNextUnvisited(rootNode, breakToken).node;
-	return nextChild?.breakBefore || null;
+	return propagatedBreakBefore(nextChild);
 }
 
 /**

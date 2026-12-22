@@ -1,3 +1,4 @@
+import { propagatedBreakBefore } from "../layout/break-propagation.js";
 import {
 	BlockBreakToken,
 	findChildBreakToken,
@@ -716,16 +717,6 @@ export class BlockContainerAlgorithm {
 		);
 	}
 
-	#shouldForceBreakBefore(child, childBT, blockOffsetBeforeMargin, isFirstInFlow) {
-		// CSS Fragmentation 3 §4.1: a class A break point needs only a preceding
-		// in-flow sibling, whatever its block size.
-		return (
-			isForcedBreakValue(child.breakBefore) &&
-			!childBT &&
-			(blockOffsetBeforeMargin > 0 || !isFirstInFlow)
-		);
-	}
-
 	#namedPageChanged(child, prevChild, childBT) {
 		if (
 			this.#constraintSpace.fragmentationType !== FRAGMENTATION_PAGE ||
@@ -1023,16 +1014,14 @@ export class BlockContainerAlgorithm {
 			}
 			if (!estimateBreaks || estimatedSize >= scoringStart) this.#updateBestEarlyBreak(i);
 
-			// Forced break-before: break-before: page|column|always. Checks the
-			// raw token so a child already carrying a break-before token here is
-			// laid out rather than pushed forward again.
-			if (
-				this.#shouldForceBreakBefore(child, childBreakToken, blockOffsetBeforeMargin, isFirstInFlow)
-			) {
-				this.#childBreakTokens.push(
-					BlockBreakToken.createBreakBefore(child, true, child.breakBefore),
-				);
-				break;
+			// CSS Break §4.1: even a zero-height sibling creates a class A break.
+			// A break-before token has already consumed this boundary.
+			if (!childBreakToken && (blockOffsetBeforeMargin > 0 || !isFirstInFlow)) {
+				const before = propagatedBreakBefore(child);
+				if (isForcedBreakValue(before)) {
+					this.#childBreakTokens.push(BlockBreakToken.createBreakBefore(child, true, before));
+					break;
+				}
 			}
 
 			// CSS Paged Media §8.1: a change in the used `page` value forces a page break.
