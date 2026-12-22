@@ -623,6 +623,7 @@ export class BlockContainerAlgorithm {
 		// a zero-progress continuation still owes its block-start decorations.
 		// For clone: on every fragment (repeated decorations).
 		this.#blockOffset = this.#isClone || !this.#hasConsumedExtent() ? this.#containerBoxStart : 0;
+		if (!this.#hasConsumedExtent()) this.#blockOffset += node.markerLineBlockSize || 0;
 
 		// Table border-spacing (separated borders model): adds gaps between
 		// rows/sections and at table edges. Non-zero only for <table> and
@@ -859,7 +860,7 @@ export class BlockContainerAlgorithm {
 		if (
 			this.#constraintSpace.fragmentationType === FRAGMENTATION_NONE ||
 			i <= this.#startIndex ||
-			this.#blockOffset === 0
+			!this.#hasPlacedContent()
 		) {
 			return;
 		}

@@ -42,3 +42,14 @@ test("breaking before an item respects break-inside on the list", async ({ page 
 
 	expect(pages.map((items) => items.map((item) => item.text))).toEqual([[], ["A", "B"]]);
 });
+
+test("an inside marker above a paragraph takes a line on the item's first page", async ({ page }) => {
+	const pages = await paginate(page, `
+		<ul style="list-style-position: inside">
+			<li><p>A</p></li>
+			<li><p>B<br>C<br>D<br>E<br>F<br>G<br>H</p></li>
+			<li><p style="break-before: page">I</p></li>
+		</ul>`);
+
+	expect(pages.map((items) => items.map((item) => item.text))).toEqual([["A"], ["BCD"], ["EFGH"], ["I"]]);
+});

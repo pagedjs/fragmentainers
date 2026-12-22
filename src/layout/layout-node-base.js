@@ -213,6 +213,14 @@ export class LayoutNode {
 	get borderSpacingBlock() {
 		return 0;
 	}
+	/**
+	 * Block size of the line an inside list marker takes above a block-level
+	 * first child.
+	 * @returns {number}
+	 */
+	get markerLineBlockSize() {
+		return 0;
+	}
 	get boxSizing() {
 		return "content-box";
 	}

@@ -11,7 +11,7 @@ import { AnonymousBlockNode } from "./anonymous-block-node.js";
 import { flowAxes, HORIZONTAL_AXES } from "./flow-axes.js";
 import { LayoutNode } from "./layout-node-base.js";
 import { boxValue } from "../measurement/box-tree.js";
-import { collectThroughMarginEnd } from "./margin-collapsing.js";
+import { collectThroughMarginEnd, collectThroughMargins, MarginStrut } from "./margin-collapsing.js";
 import { placeCells } from "./table-grid.js";
 
 // Box decoration break (node.boxDecorationBreak)
@@ -94,7 +94,7 @@ export class DOMLayoutNode extends LayoutNode {
 	/** @type {ReturnType<typeof placeCells>|null} */
 	#placedCells = null;
 	#isInlineFormattingContext = null;
-	/** @type {{ epoch: number, rect: DOMRect|null, intrinsicBlockSize: number|null, cumulativeHeights: Float64Array|null, padding: number[]|null, lineHeight: number|null, tableData: { inlineSize: number, columnWidths: Array<number|null> }|null, gridRows: { rows: Array<{ start: number, end: number }>, childRows: number[] }|null }|null} */
+	/** @type {{ epoch: number, rect: DOMRect|null, intrinsicBlockSize: number|null, cumulativeHeights: Float64Array|null, padding: number[]|null, lineHeight: number|null, markerLine: number|null, tableData: { inlineSize: number, columnWidths: Array<number|null> }|null, gridRows: { rows: Array<{ start: number, end: number }>, childRows: number[] }|null }|null} */
 	#box = null;
 	/** @type {number|undefined} */
 	#borderSpacingBlock = undefined;
@@ -589,6 +589,47 @@ export class DOMLayoutNode extends LayoutNode {
 		return this.#boxStyle?.borderBlockEnd ?? 0;
 	}
 
+	/**
+	 * An inside marker is inline content of its list item. Before a block-level
+	 * child it takes a line of its own, which no child node represents, so the
+	 * line is read as the space above that child.
+	 */
+	get markerLineBlockSize() {
+		if (!this.display.endsWith("list-item") || this.isMulticolContainer) return 0;
+		if (cssKeyword(this.styleMap.get("list-style-position"), "outside") !== "inside") return 0;
+		// A segment's lookahead box is detached and has no geometry.
+		if (!this.element.isConnected) return 0;
+		// An empty inline, such as an anchor, makes no line apart from the marker's.
+		const first = this.children.find(
+			(child) => !child.isOutOfFlow && child.inlineItemsData?.textContent !== "",
+		);
+		if (!first?.element) return 0;
+		return boxValue(
+			this,
+			this.#currentBox(),
+			"markerLine",
+			() => (this.#hasMarker() ? this.#readMarkerLine(first) : 0),
+			(size) => [size],
+		);
+	}
+
+	#hasMarker() {
+		const { content, listStyleType, listStyleImage } = getComputedStyle(this.element, "::marker");
+		if (content === "normal" && listStyleImage !== "none") return true;
+		// A marker of only spaces makes no line.
+		return !/^(none|" *")$/.test(content === "normal" ? listStyleType : content);
+	}
+
+	#readMarkerLine(first) {
+		const start = (node) => this.#axes.blockStart(node.element.getClientRects()[0]);
+		const margin = new MarginStrut();
+		for (const m of [first.marginBlockStart, ...collectThroughMargins(first)]) margin.append(m);
+		const size =
+			start(first) - start(this) - this.borderBlockStart - this.paddingBlockStart - margin.resolve();
+		// Native columns can break after the marker and start the child higher up.
+		return size < 0 ? this.lineHeight : size;
+	}
+
 	// Fragmentation CSS
 
 	get page() {
@@ -813,6 +854,7 @@ export class DOMLayoutNode extends LayoutNode {
 				cumulativeHeights: null,
 				padding: null,
 				lineHeight: null,
+				markerLine: null,
 				tableData: null,
 				gridRows: null,
 			};

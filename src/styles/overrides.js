@@ -89,8 +89,17 @@ const OVERRIDES_TEXT = `
   content: none !important;
 }
 
+/* WebKit ignores content on ::marker. The list-style shorthand would also
+   reset the position that nested items inherit. */
 li[data-split-from] {
-  list-style: none !important;
+  list-style-type: none !important;
+  list-style-image: none !important;
+}
+
+/* An empty inside marker still counts toward the height of its line. */
+[data-split-from]::marker {
+  content: "" !important;
+  font: inherit !important;
 }
 
 /* Margins adjoining a fragmentation break are truncated (CSS Fragmentation L3 §5.2). */

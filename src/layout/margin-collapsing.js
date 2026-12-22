@@ -95,8 +95,9 @@ function lastInFlowChild(node) {
  * from first children that escape through nodes with no border/padding.
  *
  * CSS2 §8.3.1 / §3.2: a parent's margin-block-start collapses with its
- * first child's margin-block-start when the parent has no border-block-start
- * and no padding-block-start. This repeats recursively.
+ * first child's margin-block-start when the parent has no border-block-start,
+ * no padding-block-start and no list marker line above the child. This
+ * repeats recursively.
  *
  * @param {Object} node - LayoutNode to walk
  * @returns {number[]} Margins from the through-collapse chain (may be empty)
@@ -107,7 +108,11 @@ export function collectThroughMargins(node) {
 	if (node.establishesBlockFormattingContext) return [];
 	const margins = [];
 	let current = node;
-	while ((current.paddingBlockStart || 0) === 0 && (current.borderBlockStart || 0) === 0) {
+	while (
+		(current.paddingBlockStart || 0) === 0 &&
+		(current.borderBlockStart || 0) === 0 &&
+		(current.markerLineBlockSize || 0) === 0
+	) {
 		const first = firstInFlowChild(current);
 		if (!first) break;
 		const m = first.marginBlockStart || 0;
