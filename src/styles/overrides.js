@@ -212,12 +212,13 @@ ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
 
 /* The page-sized frame that holds the copy of a fixed box must not take
    clicks meant for the page. Zero specificity on the copy leaves an authored
-   pointer-events in force. */
+   pointer-events in force. The copy carries its own attribute because a
+   selector ending in "*" is tried against every composed element. */
 [data-fixed-frame] {
   pointer-events: none !important;
 }
 
-:where([data-fixed-frame] > * > *) {
+:where([data-fixed-copy]) {
   pointer-events: auto;
 }
 

@@ -124,27 +124,29 @@ unwinds recorded mutations LIFO while respecting author edits made since.
 The fragment layout hooks separate pure layout data from DOM composition. In
 all of them `node` is the box being laid out and `child` is a box inside it.
 
-- **`beforeFragmentLayout({ node, edges, constraintSpace, constraints, breakToken, breakData, layoutChild })`**
+- **`beforeFragmentLayout({ node, constraintSpace, constraints, breakToken, breakData, layoutChild })`**
   runs before the main flow on every non-blank fragmentainer. Return
   `{ reserved?, data?, breakData?, hasPending? }`, or `null`.
-- **`beforeChildren({ node, edges, constraintSpace, breakToken })`**
+- **`beforeChildren({ node, constraintSpace, breakToken })`**
   returns `{ child, constraintSpace?, isRepeated? }` or `null`. All non-null
   descriptors are collected in registration order; omitting `constraintSpace`
   defaults to unfragmented at the container's inline size.
-- **`claimChild({ child, edges, constraintSpace, breakToken, layoutChild })`**
+- **`claimChild({ child, constraintSpace, breakToken })`**
   removes a block child from normal flow when it returns `true`. The first
   handler to claim a child gets it. `constraintSpace` is the child's own:
   `availableBlockSize` is the room left at its position and
   `blockOffsetInFragmentainer` is that position. The content of a parallel
   flow is not offered.
 - **`afterFragmentLayout({ fragment, claims, data, constraintSpace, constraints, breakToken, layoutChild })`**
-  receives the attempt's `claims`, as `{ child, edges, constraintSpace, breakToken }`
-  records, and `beforeFragmentLayout`'s `data`. It returns the same shape as
+  receives the attempt's `claims`, as
+  `{ child, containerEdges, constraintSpace, breakToken }` records, and
+  `beforeFragmentLayout`'s `data`. It returns the same shape as
   `beforeFragmentLayout()`. A field it omits keeps the value from
   `beforeFragmentLayout()`.
 
-`edges` is the border and padding of the container,
-`{ inlineStart, inlineEnd, blockStart, blockEnd }` in CSS pixels.
+A claim's `containerEdges` is the border and padding of the box that contained
+the child, `{ inlineStart, inlineEnd, blockStart, blockEnd }` in CSS pixels.
+`node.edges` gives the same for a node.
 `child.styleMap.get(name)` reads a computed value, or `null` when there is none.
 
 `constraints` is what the resolver returned for the fragmentainer. For a page it
@@ -167,8 +169,7 @@ When the total fills the fragmentainer, main content waits for the next one.
 `layoutChild(child, constraintSpace, breakToken = null)` lays out a box without
 placing it and returns `{ fragment, breakToken }`. Pass the returned token back
 to lay out the next part. It records no claims. The calling handler is not
-offered the boxes inside `child`, whichever hook it calls from; other handlers
-are.
+offered the boxes inside `child`; other handlers are.
 
 `data` belongs to one fragmentainer: `composeFragment()` receives it. `breakData`
 is passed on to `beforeFragmentLayout()` of the next fragmentainer, across blank
@@ -238,7 +239,9 @@ On each non-blank fragmentainer, after main content is appended, the engine runs
    flow fragment.
 
 `afterCompose({ element, fragment })` runs on every `<fragment-container>`,
-including blank pages.
+including blank pages. A page whose layout a pass leaves unchanged is not
+composed again, so a handler that writes changing values here corrects earlier
+pages itself.
 
 ## Parallel flows
 

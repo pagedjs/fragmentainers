@@ -39,7 +39,7 @@ import { SourceStamps } from "../fragmentation/source-stamps.js";
  *
  * @typedef {object} ChildClaim
  * @property {LayoutNode} child - The claimed box.
- * @property {LayoutEdges} edges - Border and padding of the box that contains it.
+ * @property {LayoutEdges} containerEdges - Border and padding of the box that contained the child.
  * @property {ConstraintSpace} constraintSpace - The space the child would have been laid out in.
  * @property {BreakToken|null} breakToken - The child's incoming token.
  */
@@ -190,7 +190,6 @@ export class LayoutHandler {
 	 *
 	 * @param {object} input
 	 * @param {LayoutNode} input.node - The root of the main flow.
-	 * @param {LayoutEdges} input.edges
 	 * @param {ConstraintSpace} input.constraintSpace
 	 * @param {PageConstraints|RegionConstraints|null} input.constraints - What the resolver
 	 *   returned for this fragmentainer, such as the page's index, side and
@@ -217,7 +216,6 @@ export class LayoutHandler {
 	 *
 	 * @param {object} input
 	 * @param {LayoutNode} input.node - The container being laid out.
-	 * @param {LayoutEdges} input.edges
 	 * @param {ConstraintSpace} input.constraintSpace
 	 * @param {BreakToken|null} input.breakToken
 	 * @returns {{ child: LayoutNode, constraintSpace?: ConstraintSpace, isRepeated?: boolean }|null}
@@ -232,18 +230,16 @@ export class LayoutHandler {
 	 * Claims are dropped when the attempt, or the layout they were made in, is
 	 * discarded. Content of a parallel flow is not offered.
 	 *
-	 * While a handler lays out a box with `layoutChild()`, from this or any other
-	 * hook, it is not offered the boxes inside; other handlers are.
+	 * While a handler lays out a box with `layoutChild()`, it is not offered the
+	 * boxes inside; other handlers are.
 	 *
 	 * @param {object} input
 	 * @param {LayoutNode} input.child
-	 * @param {LayoutEdges} input.edges - Border and padding of the child's container.
 	 * @param {ConstraintSpace} input.constraintSpace - The space the child would be
 	 *   laid out in. `blockOffsetInFragmentainer` is the child's position, block-start
 	 *   margin included. `availableBlockSize` is 0 when that margin reaches the end
 	 *   of the fragmentainer.
 	 * @param {BreakToken|null} input.breakToken - The child's incoming token.
-	 * @param {LayoutChildFunction} input.layoutChild
 	 * @returns {boolean}
 	 */
 	claimChild() {
@@ -343,7 +339,9 @@ export class LayoutHandler {
 
 	/**
 	 * Called after a `<fragment-container>` is fully composed, blank pages
-	 * included.
+	 * included. A page whose layout a pass leaves unchanged is not composed
+	 * again, so a handler that writes changing values here corrects earlier
+	 * pages itself.
 	 *
 	 * @param {object} input
 	 * @param {Element} input.element

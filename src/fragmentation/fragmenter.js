@@ -209,10 +209,10 @@ function claimsEqual(left, right) {
 		a.availableBlockSize === b.availableBlockSize &&
 		a.fragmentainerBlockSize === b.fragmentainerBlockSize &&
 		a.fragmentationType === b.fragmentationType &&
-		left.edges.inlineStart === right.edges.inlineStart &&
-		left.edges.inlineEnd === right.edges.inlineEnd &&
-		left.edges.blockStart === right.edges.blockStart &&
-		left.edges.blockEnd === right.edges.blockEnd
+		left.containerEdges.inlineStart === right.containerEdges.inlineStart &&
+		left.containerEdges.inlineEnd === right.containerEdges.inlineEnd &&
+		left.containerEdges.blockStart === right.containerEdges.blockStart &&
+		left.containerEdges.blockEnd === right.containerEdges.blockEnd
 	);
 }
 
@@ -249,12 +249,10 @@ function fragmentsComposeEqual(left, right) {
 	return fragmentTreesEqual(left, right);
 }
 
-// Whether the handler writes to composed elements, where it can read state of
-// its own that no layout records.
+// Whether the handler composes content of its own, which can come from state
+// that no layout records.
 function composesContent(handler) {
-	return ["composeFragment", "afterCompose"].some(
-		(hook) => handler[hook] !== LayoutHandler.prototype[hook],
-	);
+	return handler.composeFragment !== LayoutHandler.prototype.composeFragment;
 }
 
 function elementLabel(element) {
@@ -719,9 +717,9 @@ export class Fragmenter extends Iterator {
 	 * when its fragments or parallel-flow fragments differ in what composition
 	 * reads, when a handler's claims differ, or when a handler returned another
 	 * `data` value. It also counts when the handler that invalidated it
-	 * overrides `composeFragment()` or `afterCompose()`. Null while iteration is
-	 * still laying out, when settling changed no layout, and when only
-	 * fragmentainers composed after settling were affected.
+	 * overrides `composeFragment()`. Null while iteration is still laying out,
+	 * when settling changed no layout, and when only fragmentainers composed
+	 * after settling were affected.
 	 *
 	 * @returns {number|null}
 	 */

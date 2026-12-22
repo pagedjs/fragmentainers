@@ -398,9 +398,6 @@ export class HandlerRegistry {
 		for (const handler of this.#handlers) {
 			const input = {
 				node,
-				get edges() {
-					return node.edges;
-				},
 				constraintSpace,
 				constraints,
 				breakToken,
@@ -432,25 +429,14 @@ export class HandlerRegistry {
 	claimChild({ node, child, constraintSpace, breakToken }) {
 		if (this.#claimsSuspended) return false;
 		this.#ensureReady();
-		if (this.#handlers.length === 0) return false;
-		const input = {
-			child,
-			get edges() {
-				return node.edges;
-			},
-			constraintSpace,
-			breakToken,
-			layoutChild: this.#layoutChild,
-		};
+		const input = { child, constraintSpace, breakToken };
 		for (const handler of this.#handlers) {
-			if (this.#running.has(handler)) continue;
-			if (this.#runHook(handler, () => handler.claimChild(input))) {
-				// Composition reads the claim after the container has left the
-				// document, so its edges are resolved here.
-				const claim = { child, edges: node.edges, constraintSpace, breakToken };
-				this.#attemptClaims.push({ handler, claim });
-				return true;
-			}
+			if (this.#running.has(handler) || !handler.claimChild(input)) continue;
+			// Composition reads the claim after the container has left the
+			// document, so its edges are resolved here.
+			const claim = { child, containerEdges: node.edges, constraintSpace, breakToken };
+			this.#attemptClaims.push({ handler, claim });
+			return true;
 		}
 		return false;
 	}
@@ -464,14 +450,7 @@ export class HandlerRegistry {
 	beforeChildren({ node, constraintSpace, breakToken }) {
 		this.#ensureReady();
 		const results = [];
-		const input = {
-			node,
-			get edges() {
-				return node.edges;
-			},
-			constraintSpace,
-			breakToken,
-		};
+		const input = { node, constraintSpace, breakToken };
 		for (const handler of this.#handlers) {
 			const result = handler.beforeChildren(input);
 			if (result) results.push(result);

@@ -278,15 +278,15 @@ class FixedPosition extends LayoutHandler {
 	 * @param {LayoutNode} rootNode
 	 * @returns {{ inlineStart: number, inlineEnd: number, direction: string }}
 	 */
-	#staticInlineEdges({ child, edges }, rootNode) {
+	#staticInlineEdges({ child, containerEdges }, rootNode) {
 		const parent = child.element.parentElement;
 		const { writingMode, direction: flowDirection } = this.context?.axes ?? flowAxes();
 		const { direction } = getComputedStyle(parent);
 		const page = rootNode.element.getBoundingClientRect();
 		const box = parent.getBoundingClientRect();
 		const { inlineStartSide, inlineEndSide } = flowAxes(writingMode, direction);
-		const start = Math.abs(box[inlineStartSide] - page[inlineStartSide]) + edges.inlineStart;
-		const end = Math.abs(box[inlineEndSide] - page[inlineEndSide]) + edges.inlineEnd;
+		const start = Math.abs(box[inlineStartSide] - page[inlineStartSide]) + containerEdges.inlineStart;
+		const end = Math.abs(box[inlineEndSide] - page[inlineEndSide]) + containerEdges.inlineEnd;
 		return direction === flowDirection
 			? { inlineStart: start, inlineEnd: end, direction }
 			: { inlineStart: end, inlineEnd: start, direction };
@@ -323,6 +323,7 @@ class FixedPosition extends LayoutHandler {
 			);
 			const clone = source.cloneNode(true);
 			cloneMap?.trackDeep(clone, source);
+			clone.dataset.fixedCopy = "";
 			clone.style.setProperty("position", "absolute");
 			container.append(spacer, clone);
 			frame.append(container);

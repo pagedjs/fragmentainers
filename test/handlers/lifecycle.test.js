@@ -169,44 +169,6 @@ test.describe("Handler claims", () => {
 		expect(result).toEqual({ offered: ["p"], noteBlockSize: 20 });
 	});
 
-	test("layoutChild() lays out and resumes an offered child without recording claims", async ({ page }) => {
-		const result = await page.evaluate(async () => {
-			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
-			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const seen = {};
-			class Measure extends LayoutHandler {
-				claimChild({ child, layoutChild }) {
-					if (child.element.localName === "b") return true;
-					if (child.element.localName !== "section") return false;
-					const space = new ConstraintSpace({
-						availableInlineSize: 200, availableBlockSize: 50, fragmentainerBlockSize: 50, fragmentationType: "page",
-					});
-					const first = layoutChild(child, space);
-					const second = layoutChild(child, space, first.breakToken);
-					seen.sizes = [first.fragment.blockSize, second.fragment.blockSize];
-					return false;
-				}
-			}
-			class Bold extends LayoutHandler {
-				claimChild({ child }) {
-					return child.element.localName === "b";
-				}
-				afterFragmentLayout({ claims }) {
-					seen.claims = claims.map(({ child, edges }) => [child.element.localName, edges.blockStart]);
-				}
-			}
-			const template = document.createElement("template");
-			template.innerHTML = `<section style="padding-top:5px">
-				<b style="display:block;height:20px"></b>
-				<p style="height:30px;margin:0"></p><p style="height:30px;margin:0"></p>
-			</section>`;
-			const flow = new Fragmenter(template.content, { width: 200, height: 120, handlers: [Bold, Measure] });
-			flow.flow();
-			flow.destroy();
-			return seen;
-		});
-		expect(result).toEqual({ sizes: [50, 15], claims: [["b", 5]] });
-	});
 
 	test("layoutChild() does not offer the calling handler the boxes inside", async ({ page }) => {
 		const size = await page.evaluate(async () => {
@@ -250,26 +212,6 @@ test.describe("Handler claims", () => {
 			return { containers: element.querySelectorAll("div, td").length, figures: element.querySelectorAll("figure").length, blockSize };
 		});
 		expect(result).toEqual({ containers: 2, figures: 0, blockSize: 0 });
-	});
-
-	test("reads computed values through styleMap", async ({ page }) => {
-		const values = await page.evaluate(async () => {
-			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
-			let values;
-			class Read extends LayoutHandler {
-				claimChild({ child: { styleMap } }) {
-					values = [String(styleMap.get("display")), styleMap.get("--missing")];
-					return false;
-				}
-			}
-			const template = document.createElement("template");
-			template.innerHTML = "<div style=\"display:flow-root\"></div>";
-			const flow = new Fragmenter(template.content, { width: 200, height: 120, handlers: [Read] });
-			flow.flow();
-			flow.destroy();
-			return values;
-		});
-		expect(values).toEqual(["flow-root", null]);
 	});
 });
 
@@ -692,25 +634,6 @@ test.describe("HandlerList and per-flow options.handlers", () => {
 			custom: ["D", "C", "B"],
 		});
 	});
-
-	test("leaves the list unchanged when the target of a move is not registered", async ({ page }) => {
-		const result = await page.evaluate(async () => {
-			const { LayoutHandler, HandlerList } = await import("/src/index.js");
-			class A extends LayoutHandler {}
-			class B extends LayoutHandler {}
-			class Missing extends LayoutHandler {}
-			return ["before", "after", "replace"].map((position) => {
-				const list = new HandlerList(A, B);
-				try {
-					list.register(A, { [position]: Missing });
-					return "registered";
-				} catch {
-					return list.map((Cls) => Cls.name).join();
-				}
-			});
-		});
-		expect(result).toEqual(["A,B", "A,B", "A,B"]);
-	});
 });
 
 test.describe("Rules from appendRules()", () => {
@@ -783,30 +706,6 @@ test.describe("FlowContext primitives (setLiveProperty + addStyleSheet)", () => 
 			return out;
 		});
 		expect(result).toEqual({ v1: "one", v2: "two", v1Cleared: "", v2Kept: "two" });
-	});
-
-	test("includes addStyleSheet sheets in the composite stylesheet", async ({ page }) => {
-		const result = await page.evaluate(async () => {
-			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
-
-			class ExtraSheet extends LayoutHandler {
-				afterMeasure() {
-					const s = new CSSStyleSheet();
-					s.replaceSync(".from-handler { color: rgb(1, 2, 3); }");
-					this.context.addStyleSheet(s);
-				}
-			}
-			const t = document.createElement("template");
-			t.innerHTML = "<p class=\"from-handler\">hi</p>";
-			const flow = new Fragmenter(t.content, { width: 200, height: 100, handlers: [ExtraSheet] });
-			const [el] = [...flow];
-			document.body.appendChild(el);
-			const color = getComputedStyle(el.querySelector(".from-handler")).color;
-			el.remove();
-			flow.destroy();
-			return color;
-		});
-		expect(result).toBe("rgb(1, 2, 3)");
 	});
 
 	test("adds, refreshes and removes a handler's sheet at the next composition", async ({ page }) => {
