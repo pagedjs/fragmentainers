@@ -4,6 +4,7 @@ import {
 	FRAGMENTATION_NONE,
 } from "../fragmentation/constraint-space.js";
 import { Fragment } from "../fragmentation/fragment.js";
+import { applyBreakInsideAvoid, BreakScore } from "../fragmentation/break-scoring.js";
 import { FlowThreadNode } from "../layout/flow-thread-node.js";
 import { layoutItem, LayoutRequest } from "../layout/layout-request.js";
 
@@ -35,6 +36,7 @@ export class FlexAlgorithm {
 	#blockOffset = 0;
 	#startLine = 0;
 	#containerBreakToken = null;
+	#breakScore = BreakScore.PERFECT;
 	#earlyBreakTarget = null;
 
 	// Class A break scoring (earlyBreakTarget) is only implemented by
@@ -96,10 +98,18 @@ export class FlexAlgorithm {
 			// Lay out this flex line as parallel flows (table-row pattern)
 			const lineResult = yield* this.layoutFlexLine(lineItems, this.#blockOffset, lineBreakToken);
 
+			if (this.#blockOffset > 0 && lineResult.breakScore > BreakScore.PERFECT) {
+				for (const item of lineItems) this.#node.context.handlers.discardLayout(item);
+				this.#blockOffset -= rowGap;
+				this.#containerBreakToken = this.#buildContainerBreakTokenForLine(lineIdx, [], lineItems[0]);
+				break;
+			}
+
 			this.#lineFragments.push(lineResult.fragment);
 			this.#blockOffset += lineResult.fragment.blockSize;
 
 			if (lineResult.anyBroke) {
+				this.#breakScore = lineResult.breakScore;
 				this.#containerBreakToken = this.#buildContainerBreakTokenForLine(
 					lineIdx,
 					lineResult.breakToken ? [lineResult.breakToken] : [],
@@ -136,6 +146,7 @@ export class FlexAlgorithm {
 		let maxItemBlockSize = 0;
 		let anyBroke = false;
 		let anyBrokeInFlow = false;
+		let breakScore = BreakScore.PERFECT;
 
 		const itemCount = lineItems.length;
 		const itemInlineSize = this.#constraintSpace.availableInlineSize / itemCount;
@@ -175,7 +186,12 @@ export class FlexAlgorithm {
 			if (result.breakToken) {
 				itemBreakTokens.push(result.breakToken);
 				anyBroke = true;
-				if (result.breakToken.continuesOwnBox) anyBrokeInFlow = true;
+				if (result.breakToken.continuesOwnBox) {
+					anyBrokeInFlow = true;
+					const itemScore = result.breakScore ??
+						applyBreakInsideAvoid(item, BreakScore.PERFECT, this.#constraintSpace.fragmentationType);
+					breakScore = Math.max(breakScore, itemScore);
+				}
 			} else {
 				itemBreakTokens.push(null);
 			}
@@ -208,7 +224,7 @@ export class FlexAlgorithm {
 			lineToken.algorithmData = { type: ALGORITHM_FLEX_LINE };
 		}
 
-		return { fragment: lineFragment, breakToken: lineToken, anyBroke };
+		return { fragment: lineFragment, breakToken: lineToken, anyBroke, breakScore };
 	}
 
 	*layoutColumnFlow() {
@@ -269,7 +285,9 @@ export class FlexAlgorithm {
 		const fragment = new Fragment(this.#node, this.#blockOffset, this.#lineFragments);
 		fragment.inlineSize = this.#constraintSpace.availableInlineSize;
 		if (this.#containerBreakToken) fragment.breakToken = this.#containerBreakToken;
-		return { fragment, breakToken: fragment.breakToken || null };
+		const { fragmentationType } = this.#constraintSpace;
+		const breakScore = applyBreakInsideAvoid(this.#node, this.#breakScore, fragmentationType);
+		return { fragment, breakToken: fragment.breakToken || null, breakScore };
 	}
 }
 

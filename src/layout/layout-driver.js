@@ -52,7 +52,8 @@ function runGenerator(algorithm) {
 }
 
 function runRequest({ node, earlyBreakTarget }, constraintSpace, breakToken) {
-	const Algorithm = getLayoutAlgorithm(node);
+	// A complete box is empty here, whatever its display.
+	const Algorithm = breakToken?.isComplete ? BlockContainerAlgorithm : getLayoutAlgorithm(node);
 	return runGenerator(new Algorithm(node, constraintSpace, breakToken, earlyBreakTarget));
 }
 

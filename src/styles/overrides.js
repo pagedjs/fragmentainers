@@ -152,6 +152,11 @@ li[data-split-from] {
   grid-row-end: attr(data-grid-row-end type(<integer>)) !important;
 }
 
+/* What is left of a broken grid row does not need its whole track again. */
+[data-split-from]:has(> [data-split-from]) {
+  grid-template-rows: auto !important;
+}
+
 ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
 
 /* Materialized pseudo element suppression */

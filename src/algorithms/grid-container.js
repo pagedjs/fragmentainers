@@ -1,10 +1,12 @@
-import { BlockBreakToken, findChildBreakToken } from "../fragmentation/tokens.js";
+import { BlockBreakToken, findChildBreakToken, isAvoidBreakValue } from "../fragmentation/tokens.js";
 import {
 	ConstraintSpace,
 	FRAGMENTATION_NONE,
 } from "../fragmentation/constraint-space.js";
-import { Fragment } from "../fragmentation/fragment.js";
+import { Fragment, hasHandlerLayout } from "../fragmentation/fragment.js";
+import { applyBreakInsideAvoid, BreakScore } from "../fragmentation/break-scoring.js";
 import { layoutItem } from "../layout/layout-request.js";
+import { EXTENT_TOLERANCE } from "../measurement/line-box.js";
 
 /** @import { EarlyBreak } from "../fragmentation/break-scoring.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
@@ -18,9 +20,9 @@ export const ALGORITHM_GRID = "GridData";
  * as table-row). Rows are stacked in the block direction with
  * breaks between rows.
  *
- * Grid row membership is determined from each item's gridRowStart
- * property. Items are assumed to span exactly one row (spanning
- * grid items are stubbed).
+ * An item belongs to the row its `grid-row-start` names, or else to the row
+ * the browser placed it in. Items are assumed to span exactly one row
+ * (spanning grid items are stubbed).
  *
  * @returns {GridAlgorithm} Grid container layout algorithm
  */
@@ -33,6 +35,7 @@ export class GridAlgorithm {
 	#blockOffset = 0;
 	#startRow = 0;
 	#containerBreakToken = null;
+	#breakScore = BreakScore.PERFECT;
 	#earlyBreakTarget = null;
 
 	// Class A break scoring (earlyBreakTarget) is only implemented by
@@ -49,9 +52,7 @@ export class GridAlgorithm {
 		this.#constraintSpace = constraintSpace;
 		this.#breakToken = breakToken;
 		this.#earlyBreakTarget = earlyBreakTarget;
-		if (breakToken?.algorithmData?.type === ALGORITHM_GRID) {
-			this.#startRow = breakToken.algorithmData.rowIndex;
-		}
+		if (!breakToken) this.#blockOffset = node.paddingBlockStart + node.borderBlockStart;
 	}
 
 	get node() {
@@ -59,11 +60,23 @@ export class GridAlgorithm {
 	}
 
 	*layout() {
-		const children = this.#node.children;
-		if (children.length === 0) return this.#emptyOutput();
-		const gridRows = groupGridRows(children);
+		if (this.#node.children.length === 0) return this.#emptyOutput();
+		const gridRows = groupGridRows(this.#node);
+		if (this.#breakToken) this.#findStartRow(gridRows);
 		yield* this.layoutRows(gridRows);
 		return this.#buildOutput();
+	}
+
+	/**
+	 * A fragmentainer of another width can fit another number of auto-repeated
+	 * columns, so the row to resume at is found by its item.
+	 */
+	#findStartRow(gridRows) {
+		const { algorithmData, childBreakTokens } = this.#breakToken;
+		const resumeItem = algorithmData.resumeItem ?? childBreakTokens[0].childBreakTokens[0].node;
+		this.#startRow = gridRows.findIndex(({ items }) => items.includes(resumeItem));
+		const { items } = gridRows[this.#startRow];
+		items.splice(0, items.indexOf(resumeItem));
 	}
 
 	#emptyOutput() {
@@ -74,12 +87,17 @@ export class GridAlgorithm {
 
 	*layoutRows(gridRows) {
 		const rowGap = this.#node.rowGap ?? 0;
+		const { fragmentationType, availableBlockSize } = this.#constraintSpace;
 		// A continuation numbers its rows from the first one it holds: the rows
 		// left on earlier fragmentainers would otherwise stay as empty tracks,
 		// each still followed by a gutter.
-		const rowShift = this.#breakToken ? firstRowLine(gridRows[this.#startRow]) - 1 : 0;
+		const rowShift = this.#breakToken ? gridRows[this.#startRow].line - 1 : 0;
+		// Where this fragment starts in the browser's layout of the grid.
+		let origin = this.#breakToken
+			? Math.max(gridRows[this.#startRow].start, this.#breakToken.consumedBlockSize)
+			: 0;
 		for (let rowIdx = this.#startRow; rowIdx < gridRows.length; rowIdx++) {
-			const rowItems = gridRows[rowIdx];
+			const { items: rowItems, end: rowEnd } = gridRows[rowIdx];
 
 			// The container token nests the broken row's per-item tokens under a
 			// single row wrapper (childBreakTokens[0]); only the resumed row has
@@ -95,10 +113,30 @@ export class GridAlgorithm {
 				rowShift,
 			);
 
-			this.#rowFragments.push(rowResult.fragment);
-			this.#blockOffset += rowResult.fragment.blockSize;
+			// A track can be larger than the items in it.
+			const { fragment } = rowResult;
+			if (hasHandlerLayout(fragment)) {
+				origin = rowEnd - this.#blockOffset - fragment.blockSize;
+			} else if (!rowResult.anyBroke) {
+				fragment.blockSize = Math.max(fragment.blockSize, rowEnd - origin - this.#blockOffset);
+			}
+
+			const isCut =
+				fragmentationType !== FRAGMENTATION_NONE &&
+				this.#blockOffset + fragment.blockSize > availableBlockSize + EXTENT_TOLERANCE &&
+				rowItems.some((item) => isAvoidBreakValue(item.breakInside, fragmentationType));
+			if (this.#rowFragments.length > 0 && (isCut || rowResult.breakScore > BreakScore.PERFECT)) {
+				for (const item of rowItems) this.#node.context.handlers.discardLayout(item);
+				this.#blockOffset -= rowGap;
+				this.#buildContainerBreakToken(rowIdx, [], false, rowItems[0]);
+				break;
+			}
+
+			this.#rowFragments.push(fragment);
+			this.#blockOffset += fragment.blockSize;
 
 			if (rowResult.anyBroke) {
+				this.#breakScore = rowResult.breakScore;
 				this.#buildContainerBreakToken(
 					rowIdx,
 					rowResult.breakToken ? [rowResult.breakToken] : [],
@@ -117,7 +155,7 @@ export class GridAlgorithm {
 					this.#constraintSpace.fragmentainerBlockSize -
 						this.#constraintSpace.blockOffsetInFragmentainer
 			) {
-				this.#buildContainerBreakToken(rowIdx + 1, [], false, gridRows[rowIdx + 1][0]);
+				this.#buildContainerBreakToken(rowIdx + 1, [], false, gridRows[rowIdx + 1].items[0]);
 				break;
 			}
 			this.#blockOffset += rowGap;
@@ -131,6 +169,7 @@ export class GridAlgorithm {
 		let maxItemBlockSize = 0;
 		let anyBroke = false;
 		let anyBrokeInFlow = false;
+		let breakScore = BreakScore.PERFECT;
 
 		const itemCount = rowItems.length;
 		const itemInlineSize = this.#constraintSpace.availableInlineSize / itemCount;
@@ -144,7 +183,7 @@ export class GridAlgorithm {
 			const marginStart = effectiveItemBreakToken ? 0 : item.marginBlockStart || 0;
 
 			const itemConstraint = new ConstraintSpace({
-				availableInlineSize: itemInlineSize,
+				availableInlineSize: item.inlineSize ?? itemInlineSize,
 				availableBlockSize: this.#constraintSpace.availableBlockSize - blockOffset - marginStart,
 				fragmentainerBlockSize: this.#constraintSpace.fragmentainerBlockSize,
 				blockOffsetInFragmentainer:
@@ -178,7 +217,12 @@ export class GridAlgorithm {
 			if (result.breakToken) {
 				itemBreakTokens.push(result.breakToken);
 				anyBroke = true;
-				if (result.breakToken.continuesOwnBox) anyBrokeInFlow = true;
+				if (result.breakToken.continuesOwnBox) {
+					anyBrokeInFlow = true;
+					const itemScore = result.breakScore ??
+						applyBreakInsideAvoid(item, BreakScore.PERFECT, this.#constraintSpace.fragmentationType);
+					breakScore = Math.max(breakScore, itemScore);
+				}
 			} else {
 				itemBreakTokens.push(null);
 			}
@@ -210,7 +254,7 @@ export class GridAlgorithm {
 			rowToken.hasSeenAllChildren = true;
 		}
 
-		return { fragment: rowFragment, breakToken: rowToken, anyBroke };
+		return { fragment: rowFragment, breakToken: rowToken, anyBroke, breakScore };
 	}
 
 	/**
@@ -239,50 +283,40 @@ export class GridAlgorithm {
 	}
 
 	#buildOutput() {
+		if (!this.#containerBreakToken) {
+			this.#blockOffset += this.#node.paddingBlockEnd + this.#node.borderBlockEnd;
+		}
 		const fragment = new Fragment(this.#node, this.#blockOffset, this.#rowFragments);
 		fragment.inlineSize = this.#constraintSpace.availableInlineSize;
 		if (this.#containerBreakToken) fragment.breakToken = this.#containerBreakToken;
-		return { fragment, breakToken: fragment.breakToken || null };
+		const { fragmentationType } = this.#constraintSpace;
+		const breakScore = applyBreakInsideAvoid(this.#node, this.#breakScore, fragmentationType);
+		return { fragment, breakToken: fragment.breakToken || null, breakScore };
 	}
 }
 
 /**
- * The lowest numeric `grid-row-start` among a row's items.
+ * Group the items of a grid container by row, in row order.
  *
- * @param {LayoutNode[]} [rowItems] - Items of one grid row
- * @returns {number} The row's line number, 1 when no item names one
+ * @param {LayoutNode} node - Grid container
+ * @returns {Array<{ line: number, items: LayoutNode[], start: number, end: number }>}
+ *   Each row's first line number, and the extent of its tracks and of any
+ *   without items after them, zero when the browser has not measured them
  */
-function firstRowLine(rowItems = []) {
-	let line = Infinity;
-	for (const item of rowItems) {
-		const start = item.gridRowStart;
-		if (start > 0 && start < line) line = start;
-	}
-	return Number.isFinite(line) ? line : 1;
-}
-
-/**
- * Group grid children by row index.
- * Uses gridRowStart property; items without explicit placement
- * are assigned sequentially.
- */
-function groupGridRows(children) {
-	const rowMap = new Map();
-
-	for (const child of children) {
-		const rowStart = child.gridRowStart ?? null;
-
-		if (rowStart != null) {
-			const key = rowStart;
-			if (!rowMap.has(key)) rowMap.set(key, []);
-			rowMap.get(key).push(child);
-		} else {
-			// Auto-placed: each item gets its own row
-			const nextRow = rowMap.size + 1;
-			rowMap.set(nextRow, [child]);
-		}
-	}
-
-	// Sort by row index and return as array of arrays
-	return [...rowMap.entries()].sort((a, b) => a[0] - b[0]).map(([, items]) => items);
+function groupGridRows(node) {
+	const measured = node.gridRows;
+	const rows = new Map();
+	node.children.forEach((child, i) => {
+		const line =
+			child.gridRowStart > 0 ? child.gridRowStart : (measured?.childRows[i] ?? rows.size) + 1;
+		if (!rows.has(line)) rows.set(line, []);
+		rows.get(line).push(child);
+	});
+	const lines = [...rows.keys()].sort((a, b) => a - b);
+	return lines.map((line, i) => ({
+		line,
+		items: rows.get(line),
+		start: measured?.rows[line - 1]?.start ?? 0,
+		end: measured?.rows[(lines[i + 1] ?? measured.rows.length + 1) - 2]?.end ?? 0,
+	}));
 }

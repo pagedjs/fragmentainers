@@ -256,6 +256,10 @@ export class LayoutNode {
 	get gridRowEnd() {
 		return null;
 	}
+	/** @returns {{ rows: Array<{ start: number, end: number }>, childRows: number[] }|null} */
+	get gridRows() {
+		return null;
+	}
 	/** @returns {number|null} */
 	get columnCount() {
 		return null;

@@ -245,43 +245,25 @@ test.describe("layoutGridContainer", () => {
 		expect(result.breakToken).toBe(null);
 	});
 
-	test("auto-placed items (no gridRowStart) each get their own row", async ({ page }) => {
-		const result = await page.evaluate(async () => {
-			const { runLayoutGenerator, getLayoutAlgorithm } =
-				await import("/src/layout/layout-driver.js");
-			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+	test("auto-placed items are laid out in the row the browser put them in", async ({ page }) => {
+		const result = await layoutContainer(page, 400, `
+			<div style="display:grid;grid-template-columns:90px 1fr;align-items:end">
+				<div style="height:30px"></div>
+				<div style="height:50px"></div>
+				<div style="height:40px"></div>
+			</div>
+		`);
 
-			const container = document.createElement("div");
-			container.style.cssText = "position:absolute;left:-9999px;width:600px";
-			container.innerHTML = `<div style="display:grid;margin:0;padding:0">
-        <div style="height:50px;margin:0;padding:0"></div>
-        <div style="height:50px;margin:0;padding:0"></div>
-      </div>`;
-			document.body.appendChild(container);
+		expect(result.firstPageChildSizes).toEqual([50, 40]);
+	});
 
-			const root = new DOMLayoutNode(container.firstElementChild);
-			const cs = new ConstraintSpace({
-				availableInlineSize: 600,
-				availableBlockSize: 400,
-				fragmentainerBlockSize: 400,
-				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
-			});
-			const AlgoClass = getLayoutAlgorithm(root);
-			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
+	test("a row or flex line whose items avoid breaks moves whole", async ({ page }) => {
+		const item = '<div style="width:300px;height:60px;break-inside:avoid"></div>';
+		for (const style of ["display:grid;grid-template-columns:1fr 1fr", "display:flex;flex-wrap:wrap"]) {
+			const result = await layoutContainer(page, 100, `<div style="${style}">${item.repeat(4)}</div>`);
 
-			const out = {
-				rowCount: result.fragment.childFragments.length,
-				blockSize: result.fragment.blockSize,
-			};
-
-			container.remove();
-			return out;
-		});
-
-		expect(result.rowCount).toBe(2);
-		expect(result.blockSize).toBe(100);
+			expect(result.blockSizes).toEqual([60, 60]);
+		}
 	});
 
 	test("container break token nests the broken row's per-item tokens", async ({ page }) => {

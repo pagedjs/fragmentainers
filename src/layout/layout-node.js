@@ -1,5 +1,5 @@
 import { measureCellContentBlockSize } from "../measurement/block-size.js";
-import { resolveLineHeight } from "../measurement/line-box.js";
+import { EXTENT_TOLERANCE, resolveLineHeight } from "../measurement/line-box.js";
 import { computedStyleMap, HAS_TYPED_OM } from "../styles/computed-style-map.js";
 import { hasNonCollapsibleText, typedLengthToPx } from "../styles/css-values.js";
 import {
@@ -94,7 +94,7 @@ export class DOMLayoutNode extends LayoutNode {
 	/** @type {ReturnType<typeof placeCells>|null} */
 	#placedCells = null;
 	#isInlineFormattingContext = null;
-	/** @type {{ epoch: number, rect: DOMRect|null, intrinsicBlockSize: number|null, cumulativeHeights: Float64Array|null, padding: number[]|null, lineHeight: number|null, tableData: { inlineSize: number, columnWidths: Array<number|null> }|null }|null} */
+	/** @type {{ epoch: number, rect: DOMRect|null, intrinsicBlockSize: number|null, cumulativeHeights: Float64Array|null, padding: number[]|null, lineHeight: number|null, tableData: { inlineSize: number, columnWidths: Array<number|null> }|null, gridRows: { rows: Array<{ start: number, end: number }>, childRows: number[] }|null }|null} */
 	#box = null;
 	/** @type {number|undefined} */
 	#borderSpacingBlock = undefined;
@@ -461,6 +461,53 @@ export class DOMLayoutNode extends LayoutNode {
 		return v && v.unit === "px" ? v.value : null;
 	}
 
+	/**
+	 * The rows the browser laid out for a grid container, implicit ones
+	 * included, in px from its border edge, and the index of the row each
+	 * child starts in. Null when the computed style does not tell where the
+	 * rows are, and for a `grid-auto-flow: column` grid of several rows, whose
+	 * items cannot be composed row by row.
+	 *
+	 * @returns {{ rows: Array<{ start: number, end: number }>, childRows: number[] }|null}
+	 */
+	get gridRows() {
+		return boxValue(
+			this,
+			this.#currentBox(),
+			"gridRows",
+			() => this.#readGridRows(),
+			({ rows, childRows }) => [...rows.map((row) => row.end), ...childRows],
+		);
+	}
+
+	#readGridRows() {
+		const style = getComputedStyle(this.element);
+		const sizes = style.gridTemplateRows.replace(/\[.*?\]/g, "").match(/[\d.]+(?=px)/g)?.map(Number);
+		if (!sizes || (sizes.length > 1 && style.gridAutoFlow.startsWith("column"))) return null;
+		// Inside a multicol container, the measured grid is itself broken into columns.
+		if (this.element.getClientRects().length > 1) return null;
+
+		const axes = this.#axes;
+		const { blockStart, blockEnd } = this.edges;
+		const contentSize = this.blockSize - blockStart - blockEnd;
+		const gap = (parseFloat(style.rowGap) || 0) * (style.rowGap.endsWith("%") ? contentSize / 100 : 1);
+		let start = blockStart;
+		const rows = sizes.map((size) => {
+			const row = { start, end: start + size };
+			start = row.end + gap;
+			return row;
+		});
+		const free = blockStart + contentSize - rows.at(-1).end;
+		if (Math.abs(free) > EXTENT_TOLERANCE && /center|end|space/.test(style.alignContent)) return null;
+
+		const origin = axes.blockStart(this.#rect);
+		const childRows = this.children.map((child) => {
+			const rect = child.isInlineNode ? child.contentRect : child.#rect;
+			return startingRow(rows, axes.blockStart(rect) - origin, axes.blockEnd(rect) - origin);
+		});
+		return { rows, childRows };
+	}
+
 	get columnFill() {
 		return cssKeyword(this.#style("column-fill"), "balance");
 	}
@@ -750,6 +797,7 @@ export class DOMLayoutNode extends LayoutNode {
 			this.#box.intrinsicBlockSize = null;
 			this.#box.cumulativeHeights = null;
 			this.#box.tableData = null;
+			this.#box.gridRows = null;
 		}
 	}
 
@@ -766,6 +814,7 @@ export class DOMLayoutNode extends LayoutNode {
 				padding: null,
 				lineHeight: null,
 				tableData: null,
+				gridRows: null,
 			};
 		}
 		return this.#box;
@@ -1002,6 +1051,20 @@ export class DOMLayoutNode extends LayoutNode {
 		if (!group?.isTable && !group?.isTableSection) return new Set();
 		return group.#cellPlacement.joiningCells.get(this) ?? new Set();
 	}
+}
+
+/**
+ * The first row that shares more than half of itself or of the box with it.
+ * Alignment, margins and transforms all move a box's edges off its row's.
+ */
+function startingRow(rows, start, end) {
+	const index = rows.findIndex(
+		(row) =>
+			Math.min(row.end, end) - Math.max(row.start, start) >
+			Math.min(row.end - row.start, end - start) / 2,
+	);
+	if (index !== -1) return index;
+	return Math.max(0, rows.findLastIndex((row) => row.start <= start + EXTENT_TOLERANCE));
 }
 
 const BLOCK_DISPLAYS = new Set([
