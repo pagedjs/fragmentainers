@@ -109,8 +109,8 @@ export class HandlerRegistry {
 	/** @type {{ handler: LayoutHandler, claim: ChildClaim }[]} */
 	#attemptClaims = [];
 	#claimsSuspended = false;
-	/** @type {Set<LayoutHandler>} Handlers running a hook that can call `layoutChild()`. */
-	#running = new Set();
+	/** @type {LayoutHandler|null} The handler running a hook that can call `layoutChild()`. */
+	#measuring = null;
 	/** @type {LayoutChildFunction|null} */
 	#runLayout = null;
 
@@ -212,11 +212,11 @@ export class HandlerRegistry {
 	 * @returns {T}
 	 */
 	#runHook(handler, hook) {
-		this.#running.add(handler);
+		this.#measuring = handler;
 		try {
 			return hook();
 		} finally {
-			this.#running.delete(handler);
+			this.#measuring = null;
 		}
 	}
 
@@ -431,7 +431,7 @@ export class HandlerRegistry {
 		this.#ensureReady();
 		const input = { child, constraintSpace, breakToken };
 		for (const handler of this.#handlers) {
-			if (this.#running.has(handler) || !handler.claimChild(input)) continue;
+			if (handler === this.#measuring || !handler.claimChild(input)) continue;
 			// Composition reads the claim after the container has left the
 			// document, so its edges are resolved here.
 			const claim = { child, containerEdges: node.edges, constraintSpace, breakToken };
