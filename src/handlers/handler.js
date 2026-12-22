@@ -35,19 +35,42 @@ import { SourceStamps } from "../fragmentation/source-stamps.js";
  */
 
 /**
- * What the engine recorded when a handler claimed a child.
+ * How a handler lays out a box.
  *
- * @typedef {object} ChildClaim
- * @property {LayoutNode} child - The claimed box.
- * @property {LayoutEdges} containerEdges - Border and padding of the box that contained the child.
- * @property {ConstraintSpace} constraintSpace - The space the child would have been laid out in.
- * @property {BreakToken|null} breakToken - The child's incoming token.
+ * | `fragment` | `breakToken` | Meaning                                              |
+ * | ---------- | ------------ | ---------------------------------------------------- |
+ * | set        | null         | The rest of the box is here.                         |
+ * | set        | set          | Part is here, and the rest on the next fragmentainer. |
+ * | null       | set          | Moved to the next fragmentainer. What follows carries on. |
+ * | null       | null         | Removed from the flow: `REMOVED`.                    |
+ *
+ * @typedef {object} NodeLayoutResult
+ * @property {Fragment|null} fragment
+ * @property {BreakToken|null} [breakToken]
  */
 
 /**
- * Lay out one box without placing it. The boxes inside it are offered to the
- * `claimChild()` of every handler but the calling one, and the claims made
- * there are discarded.
+ * Lay out the box with the handlers after this one and then the engine, and
+ * everything inside it. It can be called once, and what it returns is the
+ * handler's to change and return. When the container turns out to break before
+ * the box, or the engine starts the fragmentainer again, it does not return.
+ *
+ * @callback LayoutFunction
+ * @param {{ constraintSpace?: ConstraintSpace }} [options] - Defaults to the space the handler received.
+ * @returns {{ fragment: Fragment|null, breakToken: BreakToken|null }} `fragment` is
+ *   null when a later handler moved or removed the box.
+ */
+
+/**
+ * Return this from `layoutNode()` to take a box out of the flow.
+ *
+ * @type {Readonly<{ fragment: null, breakToken: null }>}
+ */
+export const REMOVED = Object.freeze({ fragment: null, breakToken: null });
+
+/**
+ * Lay out one box without placing it. No handler's `layoutNode()` runs for the
+ * boxes inside it.
  *
  * @callback LayoutChildFunction
  * @param {LayoutNode} child
@@ -59,8 +82,8 @@ import { SourceStamps } from "../fragmentation/source-stamps.js";
 /**
  * @typedef {object} FragmentLayoutResult
  * @property {{ blockStart?: number|null, blockEnd?: number|null }|null} [reserved] - CSS pixels kept clear of main-flow content at each block edge.
- * @property {unknown} [data] - Handler data for this fragmentainer, passed to `afterFragmentLayout()` and `composeFragment()`.
- * @property {unknown} [breakData] - Handler data for the next fragmentainer's `beforeFragmentLayout()`.
+ * @property {unknown} [data] - Handler data for this fragmentainer, passed to `afterLayout()` and `renderFragment()`.
+ * @property {unknown} [breakData] - Handler data for the next fragmentainer's `beforeLayout()`.
  * @property {boolean} [hasPending] - Whether this handler still has deferred content needing another fragmentainer.
  */
 
@@ -204,7 +227,7 @@ export class LayoutHandler {
 	 * @param {LayoutChildFunction} input.layoutChild
 	 * @returns {FragmentLayoutResult|null}
 	 */
-	beforeFragmentLayout() {
+	beforeLayout() {
 		return null;
 	}
 
@@ -225,46 +248,68 @@ export class LayoutHandler {
 	}
 
 	/**
-	 * Remove a block child from normal flow. The first truthy result wins, and
-	 * the engine records the input under this handler's claims for the attempt.
-	 * Claims are dropped when the attempt, or the layout they were made in, is
-	 * discarded. Content of a parallel flow is not offered.
+	 * Change how a box is laid out. Return nothing to leave it alone, `REMOVED`
+	 * to take it out of the flow, or a fragment and break token for it. The first
+	 * handler to return a result decides.
 	 *
-	 * While a handler lays out a box with `layoutChild()`, it is not offered the
-	 * boxes inside; other handlers are.
+	 * Runs for the root and for every box in it that is laid out on its own, on
+	 * every attempt. Content of a parallel flow, lines of text and inline boxes are
+	 * left out, and so is what is inside a box laid out whole, such as one with
+	 * `break-inside: avoid` or an image.
+	 *
+	 * A node moved to the next fragmentainer is placed anyway when this one would be
+	 * empty without it.
+	 *
+	 * A size set on the fragment is written onto the box. Its content is not laid
+	 * out again for a new width, so the handler answers for the height matching it.
 	 *
 	 * @param {object} input
-	 * @param {LayoutNode} input.child
-	 * @param {ConstraintSpace} input.constraintSpace - The space the child would be
-	 *   laid out in. `blockOffsetInFragmentainer` is the child's position, block-start
-	 *   margin included. `availableBlockSize` is 0 when that margin reaches the end
-	 *   of the fragmentainer.
-	 * @param {BreakToken|null} input.breakToken - The child's incoming token.
-	 * @returns {boolean}
+	 * @param {LayoutNode} input.node
+	 * @param {ConstraintSpace} input.constraintSpace - The space the box is laid out
+	 *   in. `blockOffsetInFragmentainer` is its position, block-start margin
+	 *   included. `availableBlockSize` is 0 when that margin reaches the end of the
+	 *   fragmentainer.
+	 * @param {BreakToken|null} input.breakToken - Where the box resumes. For one a
+	 *   handler moved before it started, `isBreakBefore` is `true`.
+	 * @param {boolean} input.isRoot - Whether this is the root, which starts an
+	 *   attempt: reset what the handler tracks per fragmentainer here. It is passed
+	 *   with a complete `breakToken` once the main content is finished.
+	 * @param {LayoutFunction} input.layout
+	 * @param {LayoutChildFunction} input.layoutChild
+	 * @returns {NodeLayoutResult|null|void}
 	 */
-	claimChild() {
-		return false;
-	}
+	layoutNode() {}
 
 	/**
-	 * Inspect a main-flow attempt with this handler's claims and the `data` it
-	 * returned from `beforeFragmentLayout()`. The reservation returned here is
-	 * added to the one from `beforeFragmentLayout()`, and a change in it retries
+	 * A layout `layoutNode()` was called for is not used: the box moves to the next
+	 * fragmentainer after all, or another handler changed it. Forget what was
+	 * recorded for the box and everything inside it. An attempt that starts again
+	 * passes the root to `layoutNode()` instead.
+	 *
+	 * @param {object} input
+	 * @param {LayoutNode} input.node
+	 * @returns {void}
+	 */
+	discardLayout() {}
+
+	/**
+	 * Inspect a main-flow attempt with the `data` this handler returned from
+	 * `beforeLayout()`. The reservation returned here is
+	 * added to the one from `beforeLayout()`, and a change in it retries
 	 * the fragmentainer. An omitted `data`, `breakData` or `hasPending` keeps the
-	 * value from `beforeFragmentLayout()`. When neither hook returns `breakData`,
+	 * value from `beforeLayout()`. When neither hook returns `breakData`,
 	 * the next fragmentainer receives none.
 	 *
 	 * @param {object} input
 	 * @param {Fragment} input.fragment
-	 * @param {ChildClaim[]} input.claims - Children this handler claimed during the attempt.
-	 * @param {unknown} input.data - This handler's `data` from `beforeFragmentLayout()`.
+	 * @param {unknown} input.data - This handler's `data` from `beforeLayout()`.
 	 * @param {ConstraintSpace} input.constraintSpace
-	 * @param {PageConstraints|RegionConstraints|null} input.constraints - See `beforeFragmentLayout()`.
-	 * @param {BreakToken|null} input.breakToken - See `beforeFragmentLayout()`.
+	 * @param {PageConstraints|RegionConstraints|null} input.constraints - See `beforeLayout()`.
+	 * @param {BreakToken|null} input.breakToken - See `beforeLayout()`.
 	 * @param {LayoutChildFunction} input.layoutChild
 	 * @returns {FragmentLayoutResult|null}
 	 */
-	afterFragmentLayout() {
+	afterLayout() {
 		return null;
 	}
 
@@ -284,13 +329,13 @@ export class LayoutHandler {
 	 * @param {LayoutPassInput} input
 	 * @returns {{ invalidate?: Element[], rebuild?: boolean }|null}
 	 */
-	afterPass() {
+	afterLayoutPass() {
 		return null;
 	}
 
 	/**
 	 * Called when the pass budget is exhausted on a handler whose latest
-	 * `afterPass()` still invalidated elements. Return `{ accept: true }` to
+	 * `afterLayoutPass()` still invalidated elements. Return `{ accept: true }` to
 	 * accept the unsettled layout for this handler's own work.
 	 *
 	 * @param {LayoutPassInput} input
@@ -309,37 +354,23 @@ export class LayoutHandler {
 	 * @param {LocateFunction} input.locate
 	 * @returns {void}
 	 */
-	afterLayout() {}
+	afterFlow() {}
 
 	/**
-	 * Called once before the first selected fragmentainer of a context is
-	 * composed.
+	 * Add handler-owned content to a non-blank `<fragment-container>`,
+	 * before `FragmentFlow.compose()` and `afterRender()`.
 	 *
 	 * @param {object} input
-	 * @param {number} input.fromIndex - Absolute index of the first selected element.
-	 * @param {number} input.indexOffset - Absolute index of `fragments[0]`.
-	 * @param {readonly Fragment[]} input.fragments - Available layout, including any retained prefix.
-	 * @param {LocateFunction} input.locate - Lookup over `fragments` with absolute indexes.
-	 * @returns {void}
-	 */
-	beforeComposition() {}
-
-	/**
-	 * Compose handler-owned content into a non-blank `<fragment-container>`,
-	 * before `FragmentFlow.compose()` and `afterCompose()`.
-	 *
-	 * @param {object} input
-	 * @param {Element} input.element - The `<fragment-container>` being composed.
-	 * @param {Fragment} input.fragment - The fragment it composes.
-	 * @param {ChildClaim[]} input.claims - Children this handler claimed in the settled layout.
+	 * @param {Element} input.element - The `<fragment-container>` being built.
+	 * @param {Fragment} input.fragment - The fragment it renders.
 	 * @param {unknown} input.data - Settled `data` for this fragmentainer.
 	 * @returns {void}
 	 */
-	composeFragment() {}
+	renderFragment() {}
 
 	/**
-	 * Called after a `<fragment-container>` is fully composed, blank pages
-	 * included. A page whose layout a pass leaves unchanged is not composed
+	 * Called after a `<fragment-container>` is fully built, blank pages
+	 * included. A page whose layout a pass leaves unchanged is not built
 	 * again, so a handler that writes changing values here corrects earlier
 	 * pages itself.
 	 *
@@ -348,7 +379,18 @@ export class LayoutHandler {
 	 * @param {Fragment} input.fragment
 	 * @returns {void}
 	 */
-	afterCompose() {}
+	afterRender() {}
+
+	/**
+	 * Called the first time a `<fragment-container>` enters a document, blank pages
+	 * included. Its size and position can be read here. Changes do not affect layout.
+	 *
+	 * @param {object} input
+	 * @param {Element} input.element
+	 * @param {Fragment} input.fragment
+	 * @returns {void}
+	 */
+	fragmentConnected() {}
 
 	/**
 	 * Undo handler changes not recorded in `this.stamps`. Runs in reverse

@@ -25,7 +25,7 @@ test.describe("FragmentFlow.prepareFragmentainer hook", () => {
 				beforeMeasure() {
 					calls.push(["beforeMeasure"]);
 				}
-				beforeFragmentLayout() {
+				beforeLayout() {
 					calls.push(["layout"]);
 					return null;
 				}
@@ -187,7 +187,7 @@ test.describe("FragmentFlow.prepareFragmentainer hook", () => {
 				getFlow() {
 					return this.#flow;
 				}
-				beforeFragmentLayout() {
+				beforeLayout() {
 					calls.push(["layout"]);
 					return null;
 				}

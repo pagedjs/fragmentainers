@@ -21,7 +21,8 @@ function previousInTreeOrder(node) {
 
 /**
  * Follow a block token to the token where in-flow layout resumes. Tokens for
- * finished subtrees and repeated content name no resume point.
+ * finished subtrees and repeated content name no resume point, and one passed
+ * on by a handler does only when nothing else continues.
  *
  * @param {BreakToken} token
  * @returns {BreakToken}
@@ -29,7 +30,8 @@ function previousInTreeOrder(node) {
 function resumeToken(token) {
 	let current = token;
 	while (current.type !== BREAK_TOKEN_INLINE && !current.isBreakBefore) {
-		const next = current.childBreakTokens?.find((child) => !child.isComplete && !child.isRepeated);
+		const unfinished = current.childBreakTokens?.filter((child) => !child.isComplete && !child.isRepeated) ?? [];
+		const next = unfinished.find((child) => !child.isDeferred) ?? unfinished[0];
 		if (!next) break;
 		current = next;
 	}

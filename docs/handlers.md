@@ -7,16 +7,17 @@ of named values, so a handler destructures only what it reads.
 
 The built-in [RepeatedTableHeader](../src/handlers/repeated-header.js)
 uses `beforeChildren()` to lay out the header before the remaining rows
-on each continuation page. A handler that only annotates composed pages can
-use `afterCompose()`.
+on each continuation page. A handler that only annotates rendered pages can
+use `afterRender()`.
 
 | Stage | Hooks | Runs |
 | --- | --- | --- |
 | Setup | `init`, `matchRule`, `appendRules`, `prepareContent` | Before measurement, and again after a rebuild |
 | Measurement | `beforeMeasure`, `afterMeasure` | Each time a segment is measured |
-| Fragment layout | `beforeFragmentLayout`, `beforeChildren`, `claimChild`, `afterFragmentLayout` | On each non-blank fragmentainer |
-| Layout passes | `afterPass`, `onPassLimit`, `afterLayout` | When layout reaches the end of the flow |
-| Composition | `beforeComposition`, `composeFragment`, `afterCompose` | As each `<fragment-container>` is created |
+| Fragment layout | `beforeLayout`, `layoutNode`, `beforeChildren`, `discardLayout`, `afterLayout` | On each non-blank fragmentainer |
+| Layout passes | `afterLayoutPass`, `onPassLimit`, `afterFlow` | When layout reaches the end of the flow |
+| Rendering | `renderFragment`, `afterRender` | As each `<fragment-container>` is created |
+| Connection | `fragmentConnected` | When a `<fragment-container>` enters the document |
 | Cleanup | `restoreContent`, `destroy` | On rebuild and `destroy()` |
 
 ## Registration
@@ -30,7 +31,7 @@ import { Fragmenter, LayoutHandler } from "@pagedjs/fragmentainers";
 import { RepeatedTableHeader } from "@pagedjs/fragmentainers/handlers.js";
 
 class PageNumber extends LayoutHandler {
-	afterCompose({ element }) {
+	afterRender({ element }) {
 		element.dataset.pageNumber = element.fragmentIndex + 1;
 	}
 }
@@ -132,38 +133,35 @@ author edits made since.
 ## Fragment layout and deferral
 
 The fragment layout hooks separate pure layout data from DOM composition.
-`node` is the box being laid out and `child` is a box inside it.
+`node` is the node being laid out and `child` is a node inside it.
 
 ### Hooks
 
-- **`beforeFragmentLayout({ node, constraintSpace, constraints, breakToken, breakData, layoutChild })`**
+- **`beforeLayout({ node, constraintSpace, constraints, breakToken, breakData, layoutChild })`**
   runs before the main flow on every non-blank fragmentainer. Return
   `{ reserved?, data?, breakData?, hasPending? }`, or `null`.
 - **`beforeChildren({ node, constraintSpace, breakToken })`**
   returns `{ child, constraintSpace?, isRepeated? }` or `null`. All non-null
   descriptors are collected in registration order; omitting `constraintSpace`
   defaults to unfragmented at the container's inline size.
-- **`claimChild({ child, constraintSpace, breakToken })`**
-  removes a block child from normal flow when it returns `true`. The first
-  handler to claim a child gets it. `constraintSpace` is the child's own:
-  `availableBlockSize` is the room left at its position and
-  `blockOffsetInFragmentainer` is that position. The content of a parallel
-  flow is not offered.
-- **`afterFragmentLayout({ fragment, claims, data, constraintSpace, constraints, breakToken, layoutChild })`**
-  receives the attempt's `claims`, as
-  `{ child, containerEdges, constraintSpace, breakToken }` records, and
-  `beforeFragmentLayout`'s `data`. It returns the same shape as
-  `beforeFragmentLayout()`. Its `reserved` is added to the one from
-  `beforeFragmentLayout()`. Any other field it omits or
+- **`layoutNode({ node, constraintSpace, breakToken, isRoot, layout, layoutChild })`**
+  runs for the root and every node laid out on its own. Return nothing to leave
+  the node alone, or `{ fragment, breakToken }` to change its layout. See
+  [Laying out a node](#laying-out-a-node).
+- **`discardLayout({ node })`** runs when a layout the handler was passed is not
+  used. See [Tracking removed nodes](#tracking-removed-nodes).
+- **`afterLayout({ fragment, data, constraintSpace, constraints, breakToken, layoutChild })`**
+  receives `beforeLayout`'s `data`. It returns the same shape as
+  `beforeLayout()`. Its `reserved` is added to the one from
+  `beforeLayout()`. Any other field it omits or
   returns as `undefined` keeps the value from there.
 
-`beforeFragmentLayout()` runs once per fragmentainer. The other three run again
+`beforeLayout()` runs once per fragmentainer. The others run again
 on each attempt, for example when a reservation changes.
 
-A claim's `containerEdges` is the border and padding of the box that contained
-the child, `{ inlineStart, inlineEnd, blockStart, blockEnd }` in CSS pixels.
-`node.edges` gives the same for a node.
-`child.styleMap.get(name)` reads a computed value, or `null` when there is none.
+`node.edges` is a node's border and padding,
+`{ inlineStart, inlineEnd, blockStart, blockEnd }` in CSS pixels.
+`node.styleMap.get(name)` reads a computed value, or `null` when there is none.
 
 `constraints` is what the resolver returned for the fragmentainer. For a page it
 is a `PageConstraints`, with `pageIndex`, `namedPage`, `isLeft`, `isRight`,
@@ -172,15 +170,131 @@ and `element`. It is `null` when the flow has no resolver, as with a fixed
 `width` and `height`. Composition hooks read it from `fragment.constraints`,
 which has only a `contentArea` when there is no resolver.
 
-`breakToken` is where the fragmentainer resumes. In `beforeFragmentLayout()` and
-`afterFragmentLayout()` it is `null` at the start of the flow, and its
+`breakToken` is where the fragmentainer resumes. In `beforeLayout()` and
+`afterLayout()` it is `null` at the start of the flow, and its
 `isComplete` is `true` once the main content is finished and the page only holds
 a parallel flow or pending handler content.
 
-`layoutChild(child, constraintSpace, breakToken = null)` lays out a box without
+`layoutChild(child, constraintSpace, breakToken = null)` lays out a node without
 placing it and returns `{ fragment, breakToken }`. Pass the returned token back
-to lay out the next part. It records no claims. The calling handler is not
-offered the boxes inside `child`; other handlers are.
+to lay out the next part. `layoutNode()` does not run for the nodes inside `child`.
+
+### Laying out a node
+
+`layoutNode()` is called for each node before it is laid out. What it returns
+decides what happens to the node:
+
+| Return | Result |
+| --- | --- |
+| nothing | The node is laid out as usual |
+| `{ fragment }` | The node is placed with this fragment |
+| `{ fragment, breakToken }` | This part is placed here, and the rest on the next page |
+| `{ fragment: null, breakToken }` | The node moves to the next page, and the content after it fills the space |
+| `REMOVED` | The node is taken out of the flow, and the handler places it |
+
+Handlers run in registration order, and the first to return a result decides.
+
+A node that a handler moves is placed anyway when the page would be empty without
+it. The page is laid out again to do so, and the hook is called again for its nodes.
+
+Some nodes are not passed to the hook: lines of text, inline elements, the content
+of parallel flows, and anything inside a node laid out whole, such as one with
+`break-inside: avoid`.
+
+### Moving a node to the next page
+
+This handler moves a figure that does not fit. The content after it fills the
+space:
+
+```js
+import { LayoutHandler } from "@pagedjs/fragmentainers";
+import { BlockBreakToken } from "@pagedjs/fragmentainers/fragmentation.js";
+
+class FigureToNextPage extends LayoutHandler {
+	layoutNode({ node, constraintSpace }) {
+		if (node.element?.localName !== "figure") return;
+		// First on the page: the next page has no more room.
+		if (constraintSpace.isAtFragmentainerStart) return;
+		if (node.blockSize <= constraintSpace.availableBlockSize) return;
+		return { fragment: null, breakToken: BlockBreakToken.createBreakBefore(node) };
+	}
+}
+```
+
+### Changing the space for a node
+
+```js
+const { fragment, breakToken } = layout({ constraintSpace });
+```
+
+- `constraintSpace`: the space to lay the node out in. Leave it out to use the
+  space it already has.
+- `fragment` and `breakToken`: the result, to return from `layoutNode()`.
+
+This handler keeps 20px free below each blockquote that reaches the end of the
+page:
+
+```js
+layoutNode({ node, constraintSpace, layout }) {
+	if (node.element?.localName !== "blockquote") return;
+	const availableBlockSize = constraintSpace.availableBlockSize - 20;
+	return layout({ constraintSpace: new ConstraintSpace({ ...constraintSpace, availableBlockSize }) });
+}
+```
+
+### Setting the size of a node
+
+```js
+const fragment = new Fragment(node, blockSize);
+fragment.inlineSize = inlineSize;
+return { fragment };
+```
+
+- `blockSize`: the size of the node in the block direction, which is its height in
+  horizontal text.
+- `inlineSize`: its size in the inline direction, which is its width. Leave it out
+  to keep the measured size.
+
+Both are border-box sizes in CSS pixels.
+
+This handler scales down an image to fit the page:
+
+```js
+layoutNode({ node, constraintSpace }) {
+	const scale = constraintSpace.availableBlockSize / node.blockSize;
+	if (node.element?.localName !== "img" || scale >= 1 || scale < 0.5) return;
+	const fragment = new Fragment(node, node.blockSize * scale);
+	fragment.inlineSize = node.inlineSize * scale;
+	return { fragment };
+}
+```
+
+### Tracking removed nodes
+
+A handler that places the nodes it removed keeps them in a list:
+
+```js
+class Asides extends LayoutHandler {
+	#removed = [];
+
+	layoutNode({ node, breakToken, isRoot }) {
+		// The root comes first each time a page is laid out.
+		if (isRoot) this.#removed = [];
+		if (node.element?.localName !== "aside") return;
+		// A complete node was removed on an earlier page.
+		if (!breakToken?.isComplete) this.#removed.push(node);
+		return REMOVED;
+	}
+
+	discardLayout({ node }) {
+		this.#removed = this.#removed.filter((removed) => !node.element?.contains(removed.element));
+	}
+}
+```
+
+A list item has an aside inside it. The aside is removed, then the list item turns
+out not to fit and moves to the next page. `discardLayout()` is called with the
+list item, so the handler can drop the aside from this page's list.
 
 ### Reserving space
 
@@ -192,8 +306,8 @@ When the total fills the fragmentainer, main content waits for the next one.
 
 ### Passing data between fragmentainers
 
-`data` belongs to one fragmentainer: `composeFragment()` receives it. `breakData`
-is passed on to `beforeFragmentLayout()` of the next fragmentainer, across blank
+`data` belongs to one fragmentainer: `renderFragment()` receives it. `breakData`
+is passed on to `beforeLayout()` of the next fragmentainer, across blank
 pages too. When neither hook returns any, the next fragmentainer receives none.
 Neither value asks for more pages. `hasPending: true` does, once the main content
 is finished. The engine compares both with `Object.is()` to decide which
@@ -206,32 +320,41 @@ a `breakData` whose contents changed.
 
 ### Example
 
-A handler that defers claimed boxes keeps its queue in `breakData`. This one
-places boxes with `--float-reference: page` at the block-end edge of the page and
-ignores their margins. A box that does not fit moves to the next page.
+A handler that defers removed nodes keeps its queue in `breakData`. This one
+places nodes with `--float-reference: page` at the block-end edge of the page and
+ignores their margins. A node that does not fit moves to the next page.
 
 ```js
 class BottomFloats extends LayoutHandler {
-	beforeFragmentLayout({ breakData: queue = [] }) {
+	#removed = [];
+
+	beforeLayout({ breakData: queue = [] }) {
 		return { data: queue };
 	}
 
-	claimChild({ child }) {
-		return child.getCustomProperty("float-reference") === "page";
+	layoutNode({ node, constraintSpace, isRoot }) {
+		if (isRoot) this.#removed = [];
+		if (node.getCustomProperty("float-reference") !== "page") return;
+		this.#removed.push({ node, constraintSpace });
+		return REMOVED;
 	}
 
-	afterFragmentLayout({ claims, data: queue, constraintSpace, layoutChild }) {
+	discardLayout({ node }) {
+		this.#removed = this.#removed.filter((removed) => !node.element?.contains(removed.node.element));
+	}
+
+	afterLayout({ data: queue, constraintSpace, layoutChild }) {
 		const pageSize = constraintSpace.fragmentainerBlockSize;
-		const claimed = claims.map(({ child, constraintSpace: space }) => ({
-			child,
-			blockSize: layoutChild(child, constraintSpace).fragment.blockSize,
+		const added = this.#removed.map(({ node, constraintSpace: space }) => ({
+			child: node,
+			blockSize: layoutChild(node, constraintSpace).fragment.blockSize,
 			room: pageSize - space.blockOffsetInFragmentainer,
 		}));
 
 		const placed = [];
 		const waiting = [];
 		let blockEnd = 0;
-		for (const float of [...queue, ...claimed]) {
+		for (const float of [...queue, ...added]) {
 			// The first queued float is placed even when it fills the page.
 			const fits = float === queue[0] || blockEnd + float.blockSize < float.room;
 			if (fits && waiting.length === 0) {
@@ -250,7 +373,7 @@ class BottomFloats extends LayoutHandler {
 		};
 	}
 
-	composeFragment({ element, data: placed }) {
+	renderFragment({ element, data: placed }) {
 		for (const { child, offset } of placed) {
 			const float = child.element.cloneNode(true);
 			float.style.position = "absolute";
@@ -267,31 +390,32 @@ class BottomFloats extends LayoutHandler {
 Call `this.context.registerLayoutPass(maxPasses)` from `matchRule()` to
 request settlement passes over the whole document.
 
-`afterPass({ pass, fromIndex, indexOffset, fragments, locate })` runs when layout reaches
+`afterLayoutPass({ pass, fromIndex, indexOffset, fragments, locate })` runs when layout reaches
 the end of the flow, if any handler registered a pass. Return `{ invalidate: [element] }` to re-lay matching
 fragmentainers or `{ rebuild: true }` to rebuild from source. When the pass
 budget is exhausted, invalidating handlers receive `onPassLimit(...)`; return
 `{ accept: true }` to accept the layout, or let the flow throw
 `LayoutPassLimitError`. Asking for a second rebuild throws it too.
 
-`afterLayout({ fragments, indexOffset, locate })` fires once per settled completion cycle,
+`afterFlow({ fragments, indexOffset, locate })` fires once per settled completion cycle,
 before the last streamed page (or first `flow()`/`reflow()` page) is composed.
 
-## Composition
-
-`beforeComposition({ fromIndex, indexOffset, fragments, locate })` runs once
-before a context composes its first fragmentainer.
+## Rendering
 
 On each non-blank fragmentainer, after main content is appended, the engine runs:
-1. `composeFragment({ element, fragment, claims, data })` for each handler in
+1. `renderFragment({ element, fragment, data })` for each handler in
    registration order.
 2. `flow.compose({ element, fragment, breakToken })` for each active parallel
    flow fragment.
 
-`afterCompose({ element, fragment })` runs on every `<fragment-container>`,
+`afterRender({ element, fragment })` runs on every `<fragment-container>`,
 including blank pages. A page whose layout a pass leaves unchanged is not
-composed again, so a handler that writes changing values here corrects earlier
+rendered again, so a handler that writes changing values here corrects earlier
 pages itself.
+
+`fragmentConnected({ element, fragment })` runs the first time a `<fragment-container>`
+enters the document, including blank pages. The element has its rendered size here,
+so a handler can measure it or draw into it. Changes made here do not affect layout.
 
 ## Parallel flows
 

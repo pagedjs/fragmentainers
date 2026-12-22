@@ -11,6 +11,7 @@ const COMPOSITOR_ATTRS = new Set([
 	"data-table-inline-size",
 	"data-table-column",
 	"data-block-size",
+	"data-inline-size",
 	"data-block-slice",
 	"data-slice-offset",
 	"data-multicol-block-size",

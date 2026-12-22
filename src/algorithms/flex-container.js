@@ -5,7 +5,7 @@ import {
 } from "../fragmentation/constraint-space.js";
 import { Fragment } from "../fragmentation/fragment.js";
 import { FlowThreadNode } from "../layout/flow-thread-node.js";
-import { LayoutRequest } from "../layout/layout-request.js";
+import { layoutItem, LayoutRequest } from "../layout/layout-request.js";
 
 /** @import { EarlyBreak } from "../fragmentation/break-scoring.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
@@ -132,6 +132,7 @@ export class FlexAlgorithm {
 	*layoutFlexLine(lineItems, blockOffset, lineBreakToken = null) {
 		const itemFragments = [];
 		const itemBreakTokens = [];
+		const removedItems = [];
 		let maxItemBlockSize = 0;
 		let anyBroke = false;
 		let anyBrokeInFlow = false;
@@ -156,12 +157,13 @@ export class FlexAlgorithm {
 				fragmentationType: this.#constraintSpace.fragmentationType,
 			});
 
-			const result = yield new LayoutRequest(
-				item,
-				itemConstraint,
-				effectiveItemBreakToken,
-				this.#earlyBreakTarget,
-			);
+			const result = yield* layoutItem(item, itemConstraint, itemBreakToken, this.#earlyBreakTarget);
+			if (!result.fragment) {
+				removedItems.push(item);
+				itemBreakTokens.push(result.breakToken && BlockBreakToken.createDeferred(result.breakToken));
+				if (result.breakToken) anyBroke = anyBrokeInFlow = true;
+				continue;
+			}
 
 			itemFragments.push(result.fragment);
 			const marginEnd = result.breakToken ? 0 : item.marginBlockEnd || 0;
@@ -173,7 +175,7 @@ export class FlexAlgorithm {
 			if (result.breakToken) {
 				itemBreakTokens.push(result.breakToken);
 				anyBroke = true;
-				if (result.breakToken.continuesInFlow) anyBrokeInFlow = true;
+				if (result.breakToken.continuesOwnBox) anyBrokeInFlow = true;
 			} else {
 				itemBreakTokens.push(null);
 			}
@@ -193,6 +195,7 @@ export class FlexAlgorithm {
 
 		const lineFragment = new Fragment(this.#node, maxItemBlockSize, itemFragments);
 		lineFragment.inlineSize = this.#constraintSpace.availableInlineSize;
+		lineFragment.removedChildren = removedItems;
 
 		let lineToken = null;
 		if (anyBroke) {

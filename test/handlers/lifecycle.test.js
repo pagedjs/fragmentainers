@@ -1,25 +1,25 @@
 import { test, expect } from "../browser-fixture.js";
 
-test.describe("Handler claims", () => {
-	test("reports available space and the block offset without consuming a claimed child's margins", async ({ page }) => {
+test.describe("layoutNode()", () => {
+	test("reports available space and the block offset without consuming a removed box's margins", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
-			const { LayoutHandler } = await import("/src/handlers/handler.js");
+			const { LayoutHandler, REMOVED } = await import("/src/handlers/handler.js");
 
 			const available = {};
 			const offsets = {};
-			class ConditionalClaim extends LayoutHandler {
-				beforeFragmentLayout() {
+			class ConditionalRemoval extends LayoutHandler {
+				beforeLayout() {
 					return { reserved: { blockEnd: 20 } };
 				}
 
-				claimChild({ child, constraintSpace }) {
-					const id = child.element?.id;
-					if (!id) return false;
+				layoutNode({ node, constraintSpace }) {
+					const id = node.element?.id;
+					if (!id) return;
 					const { availableInlineSize, availableBlockSize, blockOffsetInFragmentainer } = constraintSpace;
 					available[id] = [availableInlineSize, availableBlockSize];
 					offsets[id] = blockOffsetInFragmentainer;
-					return child.element.matches("figure") && child.blockSize > availableBlockSize;
+					if (node.element.matches("figure") && node.blockSize > availableBlockSize) return REMOVED;
 				}
 			}
 			const sheet = new CSSStyleSheet();
@@ -36,7 +36,7 @@ test.describe("Handler claims", () => {
 				width: 240,
 				height: 200,
 				styles: [sheet],
-				handlers: [ConditionalClaim],
+				handlers: [ConditionalRemoval],
 			});
 			const elements = [...flow];
 			const ids = [...elements[0].querySelectorAll("[id]")].map((element) => element.id);
@@ -61,30 +61,30 @@ test.describe("Handler claims", () => {
 		});
 	});
 
-	test("resets attempt claims on convergence retry and earlyBreak", async ({ page }) => {
+	test("passes the root first on convergence retry and earlyBreak", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
-			const { LayoutHandler } = await import("/src/handlers/handler.js");
+			const { LayoutHandler, REMOVED } = await import("/src/handlers/handler.js");
 
-			const settledClaims = [];
 			let attempts = 0;
 			class RetryProbe extends LayoutHandler {
-				claimChild({ child }) {
-					if (!child.element?.hasAttribute("data-claim")) return false;
-					return true;
+				#removed = [];
+				layoutNode({ node, isRoot }) {
+					if (isRoot) this.#removed = [];
+					if (!node.element?.hasAttribute("data-remove")) return;
+					this.#removed.push(node.element.id);
+					return REMOVED;
 				}
-				afterFragmentLayout({ claims }) {
+				afterLayout() {
 					attempts++;
-					settledClaims.push(claims.map(({ child }) => child.element?.id));
-					if (attempts === 1) return { reserved: { blockEnd: 10 } };
-					return { reserved: { blockEnd: 10 }, data: claims.map(({ child }) => child.element?.id) };
+					return { reserved: { blockEnd: 10 }, data: this.#removed };
 				}
 			}
 			const sheet = new CSSStyleSheet();
 			sheet.replaceSync("body { margin: 0; }");
 			const template = document.createElement("template");
 			template.innerHTML = `
-				<div id="a" data-claim style="height:20px;margin:0"></div>
+				<div id="a" data-remove style="height:20px;margin:0"></div>
 				<div id="b" style="height:20px;margin:0"></div>
 				<div id="c" style="height:30px;margin:0;break-before:avoid"></div>
 				<div id="d" style="height:30px;margin:0"></div>`;
@@ -97,21 +97,31 @@ test.describe("Handler claims", () => {
 			const fragments = flow.flow().fragments;
 			const finalData = fragments[0].handlerPlacements.get(flow.handlers.get(RetryProbe)).data;
 			flow.destroy();
-			return { attempts, settledClaims, finalData };
+			return { attempts, finalData };
 		});
 		expect(result.attempts).toBeGreaterThanOrEqual(2);
 		expect(result.finalData).toEqual(["a"]);
 	});
 
-	test("composes a claimed child once when its container moves to the next page", async ({ page }) => {
+	test("composes a removed box once when its container moves to the next page", async ({ page }) => {
 		const pages = await page.evaluate(async () => {
-			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
-			class Claim extends LayoutHandler {
-				claimChild({ child }) {
-					return child.element?.localName === "figure";
+			const { Fragmenter, LayoutHandler, REMOVED } = await import("/src/index.js");
+			class Remove extends LayoutHandler {
+				#removed = [];
+				layoutNode({ node, isRoot }) {
+					if (isRoot) this.#removed = [];
+					if (node.element?.localName !== "figure") return;
+					this.#removed.push(node.element);
+					return REMOVED;
 				}
-				composeFragment({ element, claims }) {
-					element.dataset.claimed = claims.length;
+				discardLayout({ node }) {
+					this.#removed = this.#removed.filter((element) => !node.element.contains(element));
+				}
+				afterLayout() {
+					return { data: this.#removed.length };
+				}
+				renderFragment({ element, data }) {
+					element.dataset.removed = data;
 				}
 			}
 			const sheet = new CSSStyleSheet();
@@ -121,18 +131,18 @@ test.describe("Handler claims", () => {
 			template.innerHTML = `<div style="height:60px"></div>
 				<ul><li><figure>F</figure><p>A<br>B<br>C</p></li></ul>`;
 			const flow = new Fragmenter(template.content, {
-				width: 200, height: 80, styles: [sheet], handlers: [Claim],
+				width: 200, height: 80, styles: [sheet], handlers: [Remove],
 			});
-			const claimed = [...flow].map((element) => element.dataset.claimed);
+			const counts = [...flow].map((element) => element.dataset.removed);
 			flow.destroy();
-			return claimed;
+			return counts;
 		});
 		expect(pages).toEqual(["0", "1"]);
 	});
 
-	test("does not offer the content of a parallel flow", async ({ page }) => {
+	test("does not see the content of a parallel flow", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
+			const { Fragmenter, LayoutHandler, REMOVED } = await import("/src/index.js");
 			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
 			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
 
@@ -152,9 +162,10 @@ test.describe("Handler claims", () => {
 				getFlow() {
 					return this.#flow;
 				}
-				claimChild({ child }) {
-					if (child.element) offered.push(child.element.localName);
-					return child.element?.localName === "b";
+				layoutNode({ node, isRoot }) {
+					if (isRoot || !node.element) return;
+					offered.push(node.element.localName);
+					if (node.element.localName === "b") return REMOVED;
 				}
 			}
 			const template = document.createElement("template");
@@ -170,22 +181,24 @@ test.describe("Handler claims", () => {
 	});
 
 
-	test("layoutChild() does not offer the calling handler the boxes inside", async ({ page }) => {
+	test("layoutChild() measures a box without its handlers or its fixed content", async ({ page }) => {
 		const size = await page.evaluate(async () => {
-			const { Fragmenter, LayoutHandler, ConstraintSpace } = await import("/src/index.js");
+			const { Fragmenter, LayoutHandler, REMOVED, ConstraintSpace } = await import("/src/index.js");
 			let blockSize;
-			class ClaimAll extends LayoutHandler {
-				claimChild() {
-					return true;
+			class RemoveAll extends LayoutHandler {
+				layoutNode({ isRoot }) {
+					if (!isRoot) return REMOVED;
 				}
-				afterFragmentLayout({ claims, layoutChild }) {
+			}
+			class Measure extends LayoutHandler {
+				beforeLayout({ node, layoutChild }) {
 					const space = new ConstraintSpace({ availableInlineSize: 200, fragmentationType: "none" });
-					blockSize = layoutChild(claims[0].child, space).fragment.blockSize;
+					blockSize = layoutChild(node.children[0], space).fragment.blockSize;
 				}
 			}
 			const template = document.createElement("template");
-			template.innerHTML = "<section><div style=\"height:50px\"></div></section>";
-			const flow = new Fragmenter(template.content, { width: 200, height: 300, handlers: [ClaimAll] });
+			template.innerHTML = "<section><div style=\"height:50px\"></div><div style=\"position:fixed;height:30px\"></div></section>";
+			const flow = new Fragmenter(template.content, { width: 200, height: 300, handlers: [RemoveAll, Measure] });
 			flow.flow();
 			flow.destroy();
 			return blockSize;
@@ -193,19 +206,19 @@ test.describe("Handler claims", () => {
 		expect(size).toBe(50);
 	});
 
-	test("leaves a container empty when all its content is claimed", async ({ page }) => {
+	test("leaves a container empty when all its content is removed", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
-			class Claim extends LayoutHandler {
-				claimChild({ child }) {
-					return child.element?.localName === "figure";
+			const { Fragmenter, LayoutHandler, REMOVED } = await import("/src/index.js");
+			class Remove extends LayoutHandler {
+				layoutNode({ node }) {
+					if (node.element?.localName === "figure") return REMOVED;
 				}
 			}
 			const figure = "<figure style=\"height:20px;margin:0\"></figure>";
 			const template = document.createElement("template");
 			template.innerHTML = `<section><div>${figure}</div></section>
 				<table style="border-spacing:0"><tbody><tr><td style="padding:0">${figure}</td></tr></tbody></table>`;
-			const flow = new Fragmenter(template.content, { width: 200, height: 300, handlers: [Claim] });
+			const flow = new Fragmenter(template.content, { width: 200, height: 300, handlers: [Remove] });
 			const [element] = flow;
 			const { blockSize } = flow.fragments[0];
 			flow.destroy();
@@ -215,22 +228,22 @@ test.describe("Handler claims", () => {
 	});
 });
 
-test.describe("Handler reservations and composeFragment", () => {
+test.describe("Handler reservations and renderFragment", () => {
 	test("treats omitted and null reservations as zero", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
 
 			class Omitted extends LayoutHandler {
-				beforeFragmentLayout() {
+				beforeLayout() {
 					return null;
 				}
-				afterFragmentLayout() {
+				afterLayout() {
 					return { reserved: { blockEnd: null } };
 				}
 			}
 			class Partial extends LayoutHandler {
-				beforeFragmentLayout() {
+				beforeLayout() {
 					return { reserved: { blockStart: 20 } };
 				}
 			}
@@ -248,13 +261,13 @@ test.describe("Handler reservations and composeFragment", () => {
 		expect(result).toEqual([80, 20]);
 	});
 
-	test("supports symmetric block-start and block-end reservations in afterFragmentLayout", async ({ page }) => {
+	test("supports symmetric block-start and block-end reservations in afterLayout", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
 
 			class Symmetric extends LayoutHandler {
-				afterFragmentLayout() {
+				afterLayout() {
 					return { reserved: { blockStart: 15, blockEnd: 25 } };
 				}
 			}
@@ -278,12 +291,12 @@ test.describe("Handler reservations and composeFragment", () => {
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
 
 			class Negative extends LayoutHandler {
-				beforeFragmentLayout() {
+				beforeLayout() {
 					return { reserved: { blockEnd: -1 } };
 				}
 			}
 			class Infinite extends LayoutHandler {
-				afterFragmentLayout() {
+				afterLayout() {
 					return { reserved: { blockEnd: Infinity } };
 				}
 			}
@@ -296,13 +309,13 @@ test.describe("Handler reservations and composeFragment", () => {
 				}
 			};
 			return [
-				errorOf(() => new HandlerRegistry([Negative]).beforeFragmentLayout({})),
-				errorOf(() => new HandlerRegistry([Infinite]).afterFragmentLayout({})),
+				errorOf(() => new HandlerRegistry([Negative]).beforeLayout({})),
+				errorOf(() => new HandlerRegistry([Infinite]).afterLayout({})),
 			];
 		});
-		expect(messages[0]).toBe("RangeError: Negative.beforeFragmentLayout() returned an invalid reserved.blockEnd: -1");
+		expect(messages[0]).toBe("RangeError: Negative.beforeLayout() returned an invalid reserved.blockEnd: -1");
 		expect(messages[1]).toBe(
-			"RangeError: Infinite.afterFragmentLayout() returned an invalid reserved.blockEnd: Infinity",
+			"RangeError: Infinite.afterLayout() returned an invalid reserved.blockEnd: Infinity",
 		);
 	});
 
@@ -311,10 +324,10 @@ test.describe("Handler reservations and composeFragment", () => {
 			const { Fragmenter, LayoutHandler, PageResolver } = await import("/src/index.js");
 			const seen = [];
 			class Probe extends LayoutHandler {
-				beforeFragmentLayout({ constraints }) {
+				beforeLayout({ constraints }) {
 					seen.push(["before", constraints.pageIndex, constraints.isLeft]);
 				}
-				afterFragmentLayout({ constraints }) {
+				afterLayout({ constraints }) {
 					seen.push(["after", constraints.pageIndex, constraints.isLeft]);
 				}
 			}
@@ -333,13 +346,13 @@ test.describe("Handler reservations and composeFragment", () => {
 		const pages = await page.evaluate(async () => {
 			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
 			class Header extends LayoutHandler {
-				beforeFragmentLayout() {
+				beforeLayout() {
 					return { reserved: { blockStart: 20 } };
 				}
-				afterFragmentLayout() {
+				afterLayout() {
 					return { reserved: { blockStart: 10, blockEnd: 10 } };
 				}
-				composeFragment({ element }) {
+				renderFragment({ element }) {
 					const header = document.createElement("header");
 					header.style.cssText = "position:absolute;inset-block-start:0;height:30px";
 					element.style.position = "relative";
@@ -365,7 +378,7 @@ test.describe("Handler reservations and composeFragment", () => {
 		expect(pages).toEqual([[30, 70, 0], [30, 0]]);
 	});
 
-	test("runs composeFragment, FragmentFlow.compose, then afterCompose and skips composeFragment on blank pages", async ({ page }) => {
+	test("runs renderFragment, FragmentFlow.compose, then afterRender and skips renderFragment on blank pages", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
 			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
@@ -383,25 +396,25 @@ test.describe("Handler reservations and composeFragment", () => {
 				getFlow() {
 					return this.#flow;
 				}
-				beforeFragmentLayout() {
+				beforeLayout() {
 					return { data: { seed: 42 } };
 				}
-				afterFragmentLayout({ data }) {
+				afterLayout({ data }) {
 					const current = attempt++;
 					return { reserved: { blockEnd: 10 }, data: { seed: data.seed, attempt: current } };
 				}
-				composeFragment({ fragment, data }) {
+				renderFragment({ fragment, data }) {
 					calls.push(`first-compose:${fragment.isBlank}:${data?.attempt}`);
 				}
-				afterCompose({ fragment }) {
+				afterRender({ fragment }) {
 					calls.push(`first-after:${fragment.isBlank}`);
 				}
 			}
 			class Second extends LayoutHandler {
-				composeFragment({ fragment }) {
+				renderFragment({ fragment }) {
 					calls.push(`second-compose:${fragment.isBlank}`);
 				}
-				afterCompose({ fragment }) {
+				afterRender({ fragment }) {
 					calls.push(`second-after:${fragment.isBlank}`);
 				}
 			}
@@ -435,22 +448,26 @@ test.describe("Stateless cross-page deferral (breakData + hasPending)", () => {
 	test("carries breakData across normal and blank pages, drains trailing pages, and supports reflow", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
-			const { LayoutHandler } = await import("/src/handlers/handler.js");
+			const { LayoutHandler, REMOVED } = await import("/src/handlers/handler.js");
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
 
 			class QueueDefer extends LayoutHandler {
-				beforeFragmentLayout({ breakData: queue = [] }) {
+				beforeLayout({ breakData: queue = [] }) {
 					return { data: queue };
 				}
-				claimChild({ child }) {
-					return child.element?.hasAttribute("data-defer") ?? false;
+				#removed = [];
+				layoutNode({ node, isRoot }) {
+					if (isRoot) this.#removed = [];
+					if (!node.element?.hasAttribute("data-defer")) return;
+					this.#removed.push(node.element.id);
+					return REMOVED;
 				}
-				afterFragmentLayout({ claims, data }) {
-					const queue = [...data, ...claims.map(({ child }) => child.element.id)];
+				afterLayout({ data }) {
+					const queue = [...data, ...this.#removed];
 					const placed = queue.length > 0 ? [queue.shift()] : [];
 					return { data: placed, breakData: queue, hasPending: queue.length > 0 };
 				}
-				composeFragment({ element, data: placed }) {
+				renderFragment({ element, data: placed }) {
 					if (placed.length) element.dataset.placed = placed.join(",");
 				}
 			}
@@ -472,7 +489,7 @@ test.describe("Stateless cross-page deferral (breakData + hasPending)", () => {
 		expect(result.reflowed).toEqual(["f2", "f3"]);
 	});
 
-	test("carries breakData across an inserted blank page without calling composeFragment", async ({ page }) => {
+	test("carries breakData across an inserted blank page without calling renderFragment", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
@@ -480,11 +497,11 @@ test.describe("Stateless cross-page deferral (breakData + hasPending)", () => {
 
 			const composed = [];
 			class BlankCarry extends LayoutHandler {
-				beforeFragmentLayout({ breakData, breakToken }) {
+				beforeLayout({ breakData, breakToken }) {
 					if (!breakToken) return { breakData: "deferred", hasPending: true };
 					return { data: breakData };
 				}
-				composeFragment({ element, data }) {
+				renderFragment({ element, data }) {
 					composed.push({ index: element.fragmentIndex, data });
 				}
 			}
@@ -511,7 +528,7 @@ test.describe("Stateless cross-page deferral (breakData + hasPending)", () => {
 			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
 
 			class Queue extends LayoutHandler {
-				beforeFragmentLayout({ breakData: queue = [1, 2, 3, 4, 5, 6, 7, 8, 1000] }) {
+				beforeLayout({ breakData: queue = [1, 2, 3, 4, 5, 6, 7, 8, 1000] }) {
 					const data = queue.filter((size, i) => i === 0 && size < 100);
 					const breakData = queue.slice(data.length);
 					return { data, breakData, hasPending: breakData.length > 0 };
@@ -534,7 +551,7 @@ test.describe("Stateless cross-page deferral (breakData + hasPending)", () => {
 			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
 
 			class ReserveAll extends LayoutHandler {
-				beforeFragmentLayout({ breakToken }) {
+				beforeLayout({ breakToken }) {
 					return breakToken && { reserved: { blockStart: 100 }, data: {}, hasPending: true };
 				}
 			}
@@ -574,7 +591,7 @@ test.describe("Pages after the end of the main flow", () => {
 				getFlow() {
 					return this.#flow;
 				}
-				beforeFragmentLayout({ breakToken }) {
+				beforeLayout({ breakToken }) {
 					const boundary = this.context.sourceOrder.boundary(breakToken);
 					tokens.push(breakToken && [breakToken.isComplete, boundary.isAtOrAfter(main)]);
 					return breakToken ? { reserved: { blockStart: 120 } } : null;
@@ -679,7 +696,7 @@ test.describe("FlowContext primitives (setLiveProperty + addStyleSheet)", () => 
 			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
 
 			class LiveProp extends LayoutHandler {
-				afterPass() {
+				afterLayoutPass() {
 					return null;
 				}
 			}
@@ -998,7 +1015,7 @@ test.describe("Measurement release", () => {
 	});
 });
 
-test.describe("afterLayout", () => {
+test.describe("afterFlow", () => {
 	test("fires before the last streamed page and once per completion cycle", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
@@ -1009,10 +1026,10 @@ test.describe("afterLayout", () => {
 				prepareContent({ content }) {
 					this.target = content.querySelector("#target");
 				}
-				afterLayout({ fragments, locate }) {
+				afterFlow({ fragments, locate }) {
 					events.push(`layout:${fragments.length}:${locate(this.target).map(({ index }) => index)}`);
 				}
-				afterCompose({ element }) {
+				afterRender({ element }) {
 					events.push(`compose:${element.fragmentIndex}`);
 				}
 			}
@@ -1057,7 +1074,7 @@ test.describe("afterLayout", () => {
 
 			let completions = 0;
 			class Probe extends LayoutHandler {
-				afterLayout() {
+				afterFlow() {
 					completions++;
 				}
 			}
@@ -1066,7 +1083,7 @@ test.describe("afterLayout", () => {
 					this.target = content.firstElementChild;
 					this.context.registerLayoutPass(1);
 				}
-				afterPass() {
+				afterLayoutPass() {
 					return { invalidate: [this.target] };
 				}
 			}
@@ -1101,44 +1118,6 @@ test.describe("afterLayout", () => {
 	});
 });
 
-test.describe("beforeComposition locate", () => {
-	test("finds retained-prefix fragments with absolute indexes on reflow", async ({ page }) => {
-		const result = await page.evaluate(async () => {
-			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
-			const { LayoutHandler } = await import("/src/handlers/handler.js");
-
-			const lookups = [];
-			class Probe extends LayoutHandler {
-				prepareContent({ content }) {
-					this.target = content.querySelector("#target");
-				}
-				beforeComposition({ fromIndex, locate }) {
-					lookups.push({ fromIndex, at: locate(this.target).map(({ index }) => index) });
-				}
-			}
-			const original = Fragmenter.handlers;
-			Fragmenter.handlers = [...original, Probe];
-			try {
-				const template = document.createElement("template");
-				template.innerHTML = `<div id="target" style="height:100px;margin:0"></div>
-					<div style="height:100px;margin:0"></div>
-					<div style="height:100px;margin:0"></div>`;
-				const flow = new Fragmenter(template.content, { width: 300, height: 100 });
-				[...flow];
-				[...flow.reflow(2)];
-				flow.destroy();
-				return lookups;
-			} finally {
-				Fragmenter.handlers = original;
-			}
-		});
-		expect(result).toEqual([
-			{ fromIndex: 0, at: [0] },
-			{ fromIndex: 2, at: [0] },
-		]);
-	});
-});
-
 test.describe("Layout pass limits", () => {
 	test("asks only invalidating handlers and throws for the ones that do not accept", async ({ page }) => {
 		const result = await page.evaluate(async () => {
@@ -1151,7 +1130,7 @@ test.describe("Layout pass limits", () => {
 					this.target = content.firstElementChild;
 					this.context.registerLayoutPass(1);
 				}
-				afterPass() {
+				afterLayoutPass() {
 					return { invalidate: [this.target] };
 				}
 				onPassLimit() {
@@ -1210,7 +1189,7 @@ test.describe("Layout pass limits", () => {
 					instances++;
 					this.context.registerLayoutPass(3);
 				}
-				afterPass() {
+				afterLayoutPass() {
 					return { rebuild: true };
 				}
 			}

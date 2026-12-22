@@ -5,6 +5,7 @@ import { InlineContentAlgorithm } from "../algorithms/inline-content.js";
 import { MulticolAlgorithm } from "../algorithms/multicol-container.js";
 import { TableRowAlgorithm } from "../algorithms/table-row.js";
 import { ensureFlowContext } from "../fragmentation/flow-context.js";
+import { LayoutOffer } from "./layout-request.js";
 
 /** @import { EarlyBreak } from "../fragmentation/break-scoring.js" */
 /** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
@@ -38,21 +39,28 @@ function runGenerator(algorithm) {
 		const request = genResult.value;
 
 		if (!request.node.hasContext) request.node.context = algorithm.node.context;
-		const ChildAlgoClass = getLayoutAlgorithm(request.node);
-		const childAlgo = new ChildAlgoClass(
-			request.node,
-			request.constraintSpace,
-			request.breakToken,
-			request.earlyBreakTarget,
-		);
-		const childResult = runGenerator(childAlgo);
+		const childResult = request instanceof LayoutOffer
+			? algorithm.node.context.handlers.layoutNode(request, runOffer)
+			: runRequest(request, request.constraintSpace, request.breakToken);
 
-		if (childResult.earlyBreak) return childResult;
+		if (childResult?.earlyBreak) return childResult;
 
 		genResult = gen.next(childResult);
 	}
 
 	return genResult.value;
+}
+
+function runRequest({ node, earlyBreakTarget }, constraintSpace, breakToken) {
+	const Algorithm = getLayoutAlgorithm(node);
+	return runGenerator(new Algorithm(node, constraintSpace, breakToken, earlyBreakTarget));
+}
+
+/** The engine's own layout of an offered child, once a handler asks for it. */
+function runOffer(offer, constraintSpace) {
+	if (offer.isPushed(constraintSpace)) return { isPushed: true };
+	const { breakToken } = offer;
+	return runRequest(offer, constraintSpace, breakToken?.isBreakBefore ? null : breakToken);
 }
 
 /**

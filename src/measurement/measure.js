@@ -164,12 +164,13 @@ function findSegmentBoundaries(props, elements) {
 /**
  * The top-level elements a segment swap must keep measurable: those whose
  * box still has content to lay out — its own, or a parallel flow past its
- * block-end (CSS Fragmentation §2.1). A box that finished is released.
+ * block-end (CSS Fragmentation §2.1) — and those a handler moved, which
+ * content after them can outrun. A box that finished is released.
  */
 function unfinishedElements(breakToken) {
 	const elements = new Set();
 	for (const token of breakToken.childBreakTokens) {
-		if (token.isBreakBefore || token.isComplete) continue;
+		if ((token.isBreakBefore && !token.isDeferred) || token.isComplete) continue;
 		if (token.node?.element) elements.add(token.node.element);
 	}
 	return elements;

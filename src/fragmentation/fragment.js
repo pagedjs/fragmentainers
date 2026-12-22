@@ -80,7 +80,7 @@ export class Fragment {
 		this.flowSnapshots = [];
 		this.pushedBreakMark = 0;
 		/**
-		 * Fragmentainer root only: what each handler claimed and returned for
+		 * Fragmentainer root only: what each handler removed and returned for
 		 * this fragmentainer.
 		 * @type {Map<import("../handlers/handler.js").LayoutHandler, import("../handlers/registry.js").HandlerPlacement>|null}
 		 */
@@ -97,8 +97,15 @@ export class Fragment {
 		this.needsBlockClip = false;
 		/** CSS Fragmentation §5.3: each fragment occupies a slice of the specified block size. */
 		this.hasFixedBlockSize = false;
-		/** @type {LayoutNode[]} Children handlers claimed, which have no child fragment. */
-		this.claimedChildren = [];
+		/** @type {LayoutNode[]} Children handlers moved or removed, which have no child fragment. */
+		this.removedChildren = [];
+		/** Whether a handler set `blockSize`, which the clone then takes. */
+		this.isBlockSizeSet = false;
+		/**
+		 * CSS `inline-size` for the width a handler set, or null.
+		 * @type {number|null}
+		 */
+		this.cssInlineSize = null;
 		/**
 		 * First fragmentainer's root only: the block-start margin its container
 		 * renders so the body margin reads as collapsed with the first child's.
@@ -193,12 +200,13 @@ export class Fragment {
 			this.#buildInline(inputBreakToken, parentEl);
 		} else if (
 			this.hasBlockChildren ||
-			this.claimedChildren.length > 0 ||
+			this.removedChildren.length > 0 ||
 			this.spanningCells.length > 0
 		) {
 			const el = node.element.cloneNode(false);
 			if (this.isRepeated) el.setAttribute("data-repeated", "");
 			this.#applySplitAttributes(el, inputBreakToken);
+			this.#applyHandlerSize(el, inputBreakToken);
 			if (this.truncateMarginBlockStart) el.setAttribute("data-truncate-margin", "");
 			if (this.truncateMarginBlockEnd) el.setAttribute("data-truncate-margin-end", "");
 			if (inputBreakToken && el.tagName === "OL") {
@@ -213,7 +221,7 @@ export class Fragment {
 				parentEl.appendChild(el);
 			} else if (
 				this.hasFixedBlockSize &&
-				(consumedBlockSize(inputBreakToken) > 0 || !!this.breakToken?.continuesInFlow)
+				(consumedBlockSize(inputBreakToken) > 0 || !!this.breakToken?.continuesOwnBox)
 			) {
 				// A continuation of a fixed-size box with content shows the rest
 				// of that block-size (§5.3), with its content — and any overflow
@@ -245,6 +253,7 @@ export class Fragment {
 			if (this.isRepeated) el.setAttribute("data-repeated", "");
 			if (node.hasOrthogonalFlow) el.setAttribute("data-orthogonal", "");
 			this.#applySplitAttributes(el, inputBreakToken);
+			this.#applyHandlerSize(el, inputBreakToken);
 			if (this.truncateMarginBlockStart) el.setAttribute("data-truncate-margin", "");
 			if (this.truncateMarginBlockEnd) el.setAttribute("data-truncate-margin-end", "");
 			cloneMap.trackDeep(el, node.element);
@@ -374,10 +383,23 @@ export class Fragment {
 	 * that this fragment actually paints.
 	 */
 	#appendSizedFragment(el, parentEl, inputBreakToken) {
+		el.setAttribute("data-block-size", this.#cssBlockSize(inputBreakToken));
+		parentEl.appendChild(el);
+	}
+
+	#applyHandlerSize(el, inputBreakToken) {
+		if (this.cssInlineSize !== null) el.setAttribute("data-inline-size", this.cssInlineSize);
+		// A slice is sized by its wrapper.
+		if (this.isBlockSizeSet && !this.needsBlockClip) {
+			el.setAttribute("data-block-size", this.#cssBlockSize(inputBreakToken));
+		}
+	}
+
+	#cssBlockSize(inputBreakToken) {
 		const node = this.node;
 		const isClone = node.boxDecorationBreak === "clone";
 		const isContinuation = consumedBlockSize(inputBreakToken) > 0;
-		const continuesOwnBox = !!this.breakToken?.continuesInFlow;
+		const continuesOwnBox = !!this.breakToken?.continuesOwnBox;
 		let insets = 0;
 		if (isClone || !isContinuation) {
 			insets += node.paddingBlockStart + node.borderBlockStart;
@@ -386,8 +408,7 @@ export class Fragment {
 			insets += node.paddingBlockEnd + node.borderBlockEnd;
 		}
 		const height = node.boxSizing === "border-box" ? this.blockSize : this.blockSize - insets;
-		el.setAttribute("data-block-size", Math.max(0, height));
-		parentEl.appendChild(el);
+		return Math.max(0, height);
 	}
 
 	/**
@@ -467,7 +488,7 @@ export class Fragment {
 		if (this.breakToken) {
 			// A box at its block-end is complete, decorations included; only
 			// its overflow continues (§2.1).
-			if (this.breakToken.continuesInFlow) el.setAttribute("data-split-to", "");
+			if (this.breakToken.continuesOwnBox) el.setAttribute("data-split-to", "");
 			this.#applyTextAlignLast(el);
 		}
 		if (this.node.boxDecorationBreak === "clone" && (isContinuation || this.breakToken)) {
@@ -479,7 +500,7 @@ export class Fragment {
 		// The anonymous inline node's break belongs to this element: it is the
 		// box the lines are in.
 		const childBreakTokens = this.breakToken?.childBreakTokens ?? [];
-		if (this.breakToken?.isAtBlockEnd) {
+		if (this.breakToken?.isAtBlockEnd || this.breakToken?.isDeferred) {
 			return childBreakTokens.some((token) => token.node?.isInlineNode);
 		}
 		return !childBreakTokens.some((token) => token.continuesInFlow && !token.node?.isInlineNode);
@@ -732,14 +753,17 @@ function appendTableColumns(table, { inlineSize, columnWidths }) {
 }
 
 /**
- * Whether the browser measured a source box with content that a handler
- * claimed, at any depth, which makes it taller than its fragment.
+ * Whether handlers changed the content of a box, at any depth, so that the
+ * browser's measurement of the source box no longer describes its fragment.
  *
- * @param {Pick<Fragment, "claimedChildren"|"childFragments">} box
+ * @param {Pick<Fragment, "removedChildren"|"childFragments">} box
  * @returns {boolean}
  */
-export function isMeasuredWithClaims({ claimedChildren, childFragments }) {
-	return claimedChildren.length > 0 || childFragments.some(isMeasuredWithClaims);
+export function hasHandlerLayout({ removedChildren, childFragments }) {
+	return removedChildren.length > 0 ||
+		childFragments.some((child) =>
+			child.isBlockSizeSet || child.cssInlineSize !== null || hasHandlerLayout(child),
+		);
 }
 
 function consumedBlockSize(inputBreakToken) {

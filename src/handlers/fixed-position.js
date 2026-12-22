@@ -1,4 +1,4 @@
-import { LayoutHandler } from "./handler.js";
+import { LayoutHandler, REMOVED } from "./handler.js";
 import { clearPersistent, PERSISTENT_ATTR } from "../markers.js";
 import { FRAGMENTATION_PAGE } from "../fragmentation/constraint-space.js";
 import { flowAxes } from "../layout/flow-axes.js";
@@ -15,7 +15,7 @@ const MAY_BE_FIXED = /\bposition\s*:[^;}]*(fixed|var\(|inherit|unset|revert)/i;
 // Content that can make an element fixed without a processed rule.
 const INLINE_CANDIDATES = "[style*=fixed i], [style*=\"var(\" i], style, link";
 
-/** @import { ChildClaim } from "./handler.js" */
+/** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 
 /**
@@ -76,18 +76,29 @@ class FixedPosition extends LayoutHandler {
 	#walk = { rootNode: null, children: null, boxes: null };
 	/** @type {(readonly StaticPosition[])[]} Lists returned so far, for `#intern()`. */
 	#lists = [];
+	/** @type {{ child: LayoutNode, constraintSpace: ConstraintSpace }[]} The fixed boxes this attempt reached. */
+	#reached = [];
 	#fixedRule = false;
 	#possible = true;
 
 	destroy() {
 		this.#positions = [];
 		this.#nested = [];
+		this.#reached = [];
 		this.#walk = { rootNode: null, children: null, boxes: null };
 		this.#lists = [];
 	}
 
-	claimChild({ child }) {
-		return this.#possible && child.position === "fixed";
+	layoutNode({ node, constraintSpace, breakToken, isRoot }) {
+		if (isRoot) this.#reached = [];
+		if (!this.#possible || node.position !== "fixed") return;
+		if (!breakToken?.isComplete) this.#reached.push({ child: node, constraintSpace });
+		return REMOVED;
+	}
+
+	discardLayout({ node }) {
+		if (this.#reached.length === 0) return;
+		this.#reached = this.#reached.filter(({ child }) => !node.element?.contains(child.element));
 	}
 
 	matchRule({ rule, wrappers = [] }) {
@@ -189,13 +200,13 @@ class FixedPosition extends LayoutHandler {
 		return this.#walk.boxes;
 	}
 
-	beforeFragmentLayout({ node, constraintSpace, breakData: recorded = [] }) {
+	beforeLayout({ node, constraintSpace, breakData: recorded = [] }) {
 		if (constraintSpace.fragmentationType !== FRAGMENTATION_PAGE) return null;
 		const boxes = this.#fixedBoxes(node);
 		return boxes && { data: { node, boxes, recorded } };
 	}
 
-	afterFragmentLayout({ fragment, claims, data, constraintSpace }) {
+	afterLayout({ fragment, data, constraintSpace }) {
 		if (!data) return null;
 		const { node, boxes, recorded } = data;
 		let boundary;
@@ -206,22 +217,22 @@ class FixedPosition extends LayoutHandler {
 
 		const known = new Map(recorded.map((position) => [position.source, position]));
 		const next = [...recorded];
-		for (const claim of claims) {
-			const source = claim.child.element;
-			// A top-level box is measured with every segment, so it can be claimed
-			// before its source position and again after it.
+		for (const box of this.#reached) {
+			const source = box.child.element;
+			// A top-level box is measured with every segment, so it can be
+			// reached before its source position and again after it.
 			if (known.has(source) || !boxes.get(source) || !isReached(source)) continue;
 			// Offsets inside a column or an unfragmented box are not page offsets.
-			if (claim.constraintSpace.fragmentationType !== FRAGMENTATION_PAGE) continue;
+			if (box.constraintSpace.fragmentationType !== FRAGMENTATION_PAGE) continue;
 			const { container } = boxes.get(source);
 			const position = {
 				source,
 				isNested: container !== node,
-				blockStart: this.#staticBlockStart(claim, container, node, constraintSpace),
-				...this.#staticInlineEdges(claim, node),
+				blockStart: this.#staticBlockStart(box, container, node, constraintSpace),
+				...this.#staticInlineEdges(box.child, container, node),
 			};
 			// A box after content that fills the page belongs to the next one.
-			const isPastEnd = position.blockStart >= claim.constraintSpace.fragmentainerBlockSize;
+			const isPastEnd = position.blockStart >= box.constraintSpace.fragmentainerBlockSize;
 			known.set(source, isPastEnd ? { ...position, blockStart: Infinity } : position);
 			next.push(isPastEnd ? { ...position, blockStart: 0 } : position);
 		}
@@ -255,13 +266,13 @@ class FixedPosition extends LayoutHandler {
 	}
 
 	/**
-	 * The claim's offset is below the box's own margin, which the composed copy
+	 * The recorded offset is below the box's own margin, which the composed copy
 	 * applies again.
 	 *
-	 * @param {ChildClaim} claim
+	 * @param {{ child: LayoutNode, constraintSpace: ConstraintSpace }} box
 	 * @param {LayoutNode} container
 	 * @param {LayoutNode} rootNode
-	 * @param {import("../fragmentation/constraint-space.js").ConstraintSpace} pageSpace
+	 * @param {ConstraintSpace} pageSpace
 	 * @returns {number}
 	 */
 	#staticBlockStart({ child, constraintSpace }, container, rootNode, pageSpace) {
@@ -274,25 +285,26 @@ class FixedPosition extends LayoutHandler {
 	}
 
 	/**
-	 * @param {ChildClaim} claim
+	 * @param {LayoutNode} child
+	 * @param {LayoutNode} container
 	 * @param {LayoutNode} rootNode
 	 * @returns {{ inlineStart: number, inlineEnd: number, direction: string }}
 	 */
-	#staticInlineEdges({ child, containerEdges }, rootNode) {
+	#staticInlineEdges(child, container, rootNode) {
 		const parent = child.element.parentElement;
 		const { writingMode, direction: flowDirection } = this.context?.axes ?? flowAxes();
 		const { direction } = getComputedStyle(parent);
 		const page = rootNode.element.getBoundingClientRect();
 		const box = parent.getBoundingClientRect();
 		const { inlineStartSide, inlineEndSide } = flowAxes(writingMode, direction);
-		const start = Math.abs(box[inlineStartSide] - page[inlineStartSide]) + containerEdges.inlineStart;
-		const end = Math.abs(box[inlineEndSide] - page[inlineEndSide]) + containerEdges.inlineEnd;
+		const start = Math.abs(box[inlineStartSide] - page[inlineStartSide]) + container.edges.inlineStart;
+		const end = Math.abs(box[inlineEndSide] - page[inlineEndSide]) + container.edges.inlineEnd;
 		return direction === flowDirection
 			? { inlineStart: start, inlineEnd: end, direction }
 			: { inlineStart: end, inlineEnd: start, direction };
 	}
 
-	composeFragment({ element: page, fragment, data: positions }) {
+	renderFragment({ element: page, fragment, data: positions }) {
 		if (!positions) return;
 		page.style.setProperty("position", "relative");
 		const cloneMap = this.context?.cloneMap ?? null;

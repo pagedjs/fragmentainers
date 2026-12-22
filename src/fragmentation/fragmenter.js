@@ -32,6 +32,7 @@ const INLINE_COUNTERS = "[style*=counter i], style, link";
 
 /** @import { HandlerRegistry } from "../handlers/registry.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
+/** @import { BreakToken } from "./tokens.js" */
 /** @import { FlowAxes } from "../layout/flow-axes.js" */
 
 const MAX_ZERO_PROGRESS = 5;
@@ -102,7 +103,6 @@ function carryoverPlacements(placements) {
 		if (entry.breakData !== undefined || entry.hasPending) {
 			result ??= new Map();
 			result.set(handler, {
-				claims: [],
 				data: undefined,
 				breakData: entry.breakData,
 				hasPending: entry.hasPending,
@@ -194,6 +194,8 @@ function fragmentTreesEqual(left, right) {
 		left.truncateMarginBlockEnd !== right.truncateMarginBlockEnd ||
 		left.needsBlockClip !== right.needsBlockClip ||
 		left.hasFixedBlockSize !== right.hasFixedBlockSize ||
+		left.isBlockSizeSet !== right.isBlockSizeSet ||
+		left.cssInlineSize !== right.cssInlineSize ||
 		left.bodyMarginOffset !== right.bodyMarginOffset ||
 		left.reservedBlockStart !== right.reservedBlockStart ||
 		left.gridRowStart !== right.gridRowStart ||
@@ -220,25 +222,6 @@ function fragmentTreesEqual(left, right) {
 	return left.childFragments.every((child, i) => fragmentTreesEqual(child, right.childFragments[i]));
 }
 
-// Claims are recorded afresh by every layout, so they are compared by the
-// values composition can read from them.
-function claimsEqual(left, right) {
-	if (left.child !== right.child || !breakTokensEqual(left.breakToken, right.breakToken)) return false;
-	const a = left.constraintSpace;
-	const b = right.constraintSpace;
-	return (
-		a.blockOffsetInFragmentainer === b.blockOffsetInFragmentainer &&
-		a.availableInlineSize === b.availableInlineSize &&
-		a.availableBlockSize === b.availableBlockSize &&
-		a.fragmentainerBlockSize === b.fragmentainerBlockSize &&
-		a.fragmentationType === b.fragmentationType &&
-		left.containerEdges.inlineStart === right.containerEdges.inlineStart &&
-		left.containerEdges.inlineEnd === right.containerEdges.inlineEnd &&
-		left.containerEdges.blockStart === right.containerEdges.blockStart &&
-		left.containerEdges.blockEnd === right.containerEdges.blockEnd
-	);
-}
-
 function handlerPlacementsEqual(left, right) {
 	if (left === right) return true;
 	const leftSize = left?.size ?? 0;
@@ -249,8 +232,6 @@ function handlerPlacementsEqual(left, right) {
 		const r = right.get(handler);
 		if (!r) return false;
 		if (!Object.is(l.data, r.data)) return false;
-		if (l.claims.length !== r.claims.length) return false;
-		if (!l.claims.every((claim, i) => claimsEqual(claim, r.claims[i]))) return false;
 	}
 	return true;
 }
@@ -272,10 +253,10 @@ function fragmentsComposeEqual(left, right) {
 	return fragmentTreesEqual(left, right);
 }
 
-// Whether the handler composes content of its own, which can come from state
+// Whether the handler renders content of its own, which can come from state
 // that no layout records.
-function composesContent(handler) {
-	return handler.composeFragment !== LayoutHandler.prototype.composeFragment;
+function rendersContent(handler) {
+	return handler.renderFragment !== LayoutHandler.prototype.renderFragment;
 }
 
 function elementLabel(element) {
@@ -331,8 +312,25 @@ function fixedConstraintSpace({ width, height, inlineSize, blockSize, type }, ax
 	});
 }
 
-function hasPlacedContent(fragment) {
-	return fragment.blockSize > 0 || fragment.childFragments.some(hasPlacedContent);
+function hasPlacedContent({ isRepeated, blockSize, childFragments }) {
+	if (isRepeated) return false;
+	return childFragments.some(hasPlacedContent) ||
+		(blockSize > 0 && !childFragments.some((child) => child.blockSize > 0));
+}
+
+/**
+ * The first node a handler moved to the next fragmentainer, after the boxes
+ * around it that wait for it.
+ *
+ * @param {BreakToken} token
+ * @returns {LayoutNode[]}
+ */
+function findMovedNodes({ node, isDeferred, childBreakTokens = [] }) {
+	for (const child of childBreakTokens) {
+		const moved = findMovedNodes(child);
+		if (moved.length > 0) return isDeferred ? [node, ...moved] : moved;
+	}
+	return isDeferred ? [node] : [];
 }
 
 const DEFAULT_PRELOAD_TIMEOUT = 10000;
@@ -520,7 +518,7 @@ export class Fragmenter extends Iterator {
 	#composedContainers = [];
 	// Whether handlers have prepared the source and owe it a restoreContent().
 	#prepared = false;
-	// Whether afterLayout() has fired for the current layout.
+	// Whether afterFlow() has fired for the current layout.
 	#completed = false;
 	#fontDisplayEdits = [];
 
@@ -738,9 +736,8 @@ export class Fragmenter extends Iterator {
 	 * `flow({ start, stop })`, whose range counts from this flow's first
 	 * fragmentainer. A layout replaced with every break left in place counts
 	 * when its fragments or parallel-flow fragments differ in what composition
-	 * reads, when a handler's claims differ, or when a handler returned another
-	 * `data` value. It also counts when the handler that invalidated it
-	 * overrides `composeFragment()`. Null while iteration is still laying out,
+	 * reads, or when a handler returned another `data` value. It also counts when the handler that invalidated it
+	 * overrides `renderFragment()`. Null while iteration is still laying out,
 	 * when settling changed no layout, and when only fragmentainers composed
 	 * after settling were affected.
 	 *
@@ -830,8 +827,6 @@ export class Fragmenter extends Iterator {
 
 		return new FragmentationContext(fragments, this.#contentStyles, {
 			signal: this.#composition.signal,
-			layoutFragments: [...this.#fragments],
-			layoutIndexOffset: this.#startIndex,
 			previous: prev,
 			handlers: this.#flowContext.handlers,
 			indexOffset: this.#startIndex + position,
@@ -859,7 +854,7 @@ export class Fragmenter extends Iterator {
 	}
 
 	/**
-	 * Fire afterLayout() once for the settled layout. Callers run it only at
+	 * Fire afterFlow() once for the settled layout. Callers run it only at
 	 * the public entry points, after settlement, so speculative stepping and
 	 * revalidation never announce a layout that may still change.
 	 */
@@ -868,7 +863,7 @@ export class Fragmenter extends Iterator {
 		this.#completed = true;
 		const fragments = [...this.#fragments];
 		const indexOffset = this.#startIndex;
-		this.#flowContext.handlers.afterLayout({
+		this.#flowContext.handlers.afterFlow({
 			fragments,
 			indexOffset,
 			locate: (element) => locate(fragments, element, { indexOffset }),
@@ -896,7 +891,7 @@ export class Fragmenter extends Iterator {
 			// A rebuild re-runs processRules, which can raise the budget.
 			const budget = this.#flowContext.layoutPassBudget;
 			const context = this.#passContext(pass, fromIndex);
-			const changes = this.#flowContext.handlers.afterPass(context);
+			const changes = this.#flowContext.handlers.afterLayoutPass(context);
 			const rebuilders = [];
 			const invalidations = [];
 			const invalidatedBy = new Map();
@@ -938,7 +933,7 @@ export class Fragmenter extends Iterator {
 
 			const indices = new Set();
 			for (const [handler, elements] of invalidatedBy) {
-				const composes = composesContent(handler);
+				const composes = rendersContent(handler);
 				for (const element of elements) {
 					for (const { index } of context.locate(element)) {
 						indices.add(index);
@@ -1276,7 +1271,7 @@ export class Fragmenter extends Iterator {
 	 * Lay out one fragmentainer with two-pass earlyBreak support
 	 * and iterative post-layout adjustment.
 	 *
-	 * After content layout, handlers inspect it in afterFragmentLayout().
+	 * After content layout, handlers inspect it in afterLayout().
 	 * If the reservations they ask for differ from what was used, layout is
 	 * re-run with the updated constraint space. This repeats until the
 	 * reservations stabilise or the iteration limit is reached.
@@ -1285,10 +1280,11 @@ export class Fragmenter extends Iterator {
 		const RootAlgoClass = getLayoutAlgorithm(rootNode);
 
 		const { handlers } = this.#flowContext;
+		handlers.placedNodes.clear();
 		const mainDone = this.#mainDone;
 		const hookToken = mainDone ? BlockBreakToken.createComplete(rootNode) : breakToken;
 		const previousPlacements = this.#prevFragment?.handlerPlacements ?? null;
-		const beforeResult = handlers.beforeFragmentLayout(
+		const beforeResult = handlers.beforeLayout(
 			{ node: rootNode, constraintSpace, constraints, breakToken: hookToken },
 			previousPlacements,
 		);
@@ -1355,26 +1351,29 @@ export class Fragmenter extends Iterator {
 					totalReservedStart + reservedBlockEnd + postReservedEnd >= constraintSpace.availableBlockSize;
 			}
 
-			handlers.beginAttempt();
+			const layoutRoot = (earlyBreak = null) => {
+				const run = (box, space) => runLayoutGenerator(
+					new RootAlgoClass(rootNode, space, breakToken, earlyBreak),
+				);
+				const root = { node: rootNode, constraintSpace: adjustedSpace, breakToken, isRoot: true };
+				return handlers.layoutNode(root, run) ?? run(root, adjustedSpace);
+			};
 			if (mainDone) {
 				const emptyFragment = new Fragment(rootNode, 0);
 				emptyFragment.inlineSize = adjustedSpace.availableInlineSize;
-				result = { fragment: emptyFragment, breakToken: null };
+				const empty = { fragment: emptyFragment, breakToken: null };
+				const root = { node: rootNode, constraintSpace: adjustedSpace, breakToken: hookToken, isRoot: true };
+				result = handlers.layoutNode(root, () => empty) ?? empty;
 			} else {
-				result = runLayoutGenerator(new RootAlgoClass(rootNode, adjustedSpace, breakToken));
-				if (result.earlyBreak) {
-					handlers.beginAttempt();
-					result = runLayoutGenerator(
-						new RootAlgoClass(rootNode, adjustedSpace, breakToken, result.earlyBreak),
-					);
-				}
+				result = layoutRoot();
+				if (result.earlyBreak) result = layoutRoot(result.earlyBreak);
 				if (this.#measurer.extendPastLookahead(result.fragment, breakToken, rootNode)) {
 					this.#compositeDirty = true;
 					return this.#layoutFragmentainer(rootNode, constraintSpace, constraints, breakToken);
 				}
 			}
 
-			afterResult = handlers.afterFragmentLayout(
+			afterResult = handlers.afterLayout(
 				{ fragment: result.fragment, constraintSpace, constraints, breakToken: hookToken },
 				beforeResult.results,
 			);
@@ -1523,6 +1522,21 @@ export class Fragmenter extends Iterator {
 				flowLimits.fill(Infinity);
 				for (const history of reservationHistory) history.clear();
 				continue;
+			}
+			if (
+				(settled || iter === iterationLimit) &&
+				result.breakToken &&
+				!adjustedSpace.isFullyReserved &&
+				!hasPlacedContent(result.fragment) &&
+				!flowFragments.some((fragment) => fragment && hasPlacedContent(fragment)) &&
+				!placedPendingContent(previousPlacements, afterResult.placements)
+			) {
+				const moved = findMovedNodes(result.breakToken).filter((node) => !handlers.placedNodes.has(node));
+				if (moved.length > 0) {
+					for (const node of moved) handlers.placedNodes.add(node);
+					iterationLimit = iter + 3;
+					continue;
+				}
 			}
 			if (settled) break;
 		}

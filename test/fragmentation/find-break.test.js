@@ -3,7 +3,7 @@ import { test, expect } from "../browser-fixture.js";
 /**
  * Lay out ten 20px lines broken by <br>, with a span on each line, and run
  * findBreakBefore for every requested anchor during each fragmentainer's
- * afterFragmentLayout, while the measurement DOM is live.
+ * afterLayout, while the measurement DOM is live.
  */
 async function findBreaks(page, { height, style = "", prefix = "", queries }) {
 	return page.evaluate(
@@ -15,7 +15,7 @@ async function findBreaks(page, { height, style = "", prefix = "", queries }) {
 			// Pages laid out so far; retries of a page are not expected here.
 			const results = [];
 			class Probe extends LayoutHandler {
-				afterFragmentLayout({ fragment, breakToken }) {
+				afterLayout({ fragment, breakToken }) {
 					const index = results.length;
 					for (const query of queries.filter((entry) => entry.page === index)) {
 						const anchor = query.anchor === "missing"
@@ -109,7 +109,7 @@ test.describe("findBreakBefore", () => {
 
 			let extent = null;
 			class Probe extends LayoutHandler {
-				afterFragmentLayout({ fragment, breakToken }) {
+				afterLayout({ fragment, breakToken }) {
 					const anchor = fragment.childFragments[0].node.element.querySelector("#anchor");
 					extent ??= findBreakBefore({ fragment, anchor, breakToken, boundary: "line" });
 					return null;

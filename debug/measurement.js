@@ -38,12 +38,12 @@ class MeasurementCloneHandler extends LayoutHandler {
 	#pendingRoot = null;
 
 	afterMeasure({ root }) {
-		// Host width isn't set yet — defer the clone until beforeFragmentLayout()
+		// Host width isn't set yet — defer the clone until beforeLayout()
 		// fires for this segment, when the constraint space is available.
 		this.#pendingRoot = root;
 	}
 
-	beforeFragmentLayout({ constraintSpace }) {
+	beforeLayout({ constraintSpace }) {
 		if (this.#pendingRoot && debugContainer) {
 			this.#cloneSegment(this.#pendingRoot, constraintSpace);
 			this.#pendingRoot = null;

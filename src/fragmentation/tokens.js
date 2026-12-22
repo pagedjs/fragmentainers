@@ -28,6 +28,11 @@ export class BreakToken {
 		this.isBreakBefore = false;
 		this.isForcedBreak = false;
 		/**
+		 * A handler moved this node, or one inside it, to the next
+		 * fragmentainer. The content after it carried on without it.
+		 */
+		this.isDeferred = false;
+		/**
 		 * CSS break value retained for page-side selection.
 		 * @type {string|null}
 		 */
@@ -50,8 +55,15 @@ export class BreakToken {
 	 * The box's own block-size is what continues: it resumes with its extent,
 	 * its block-end decorations and the rest of its in-flow content.
 	 */
-	get continuesInFlow() {
+	get continuesOwnBox() {
 		return !this.isAtBlockEnd;
+	}
+
+	/**
+	 * The box continues, and the content after it waits for the rest of it.
+	 */
+	get continuesInFlow() {
+		return this.continuesOwnBox && !this.isDeferred;
 	}
 
 	/**
@@ -69,6 +81,7 @@ export class BreakToken {
 			this.isBreakBefore === other.isBreakBefore &&
 			this.isForcedBreak === other.isForcedBreak &&
 			this.forcedBreakValue === other.forcedBreakValue &&
+			this.isDeferred === other.isDeferred &&
 			this.isRepeated === other.isRepeated &&
 			this.isAtBlockEnd === other.isAtBlockEnd &&
 			this.hasSeenAllChildren === other.hasSeenAllChildren
@@ -179,6 +192,22 @@ export class BlockBreakToken extends BreakToken {
 		token.isForcedBreak = isForcedBreak;
 		if (forcedBreakValue) token.forcedBreakValue = forcedBreakValue;
 		return token;
+	}
+
+	/**
+	 * Copy a token for a child the content after it does not wait for. The
+	 * original can belong to an earlier fragmentainer. A forced break it
+	 * records has already been taken.
+	 *
+	 * @param {BreakToken} token
+	 * @returns {BreakToken}
+	 */
+	static createDeferred(token) {
+		return Object.assign(Object.create(Object.getPrototypeOf(token)), token, {
+			isDeferred: true,
+			isForcedBreak: false,
+			forcedBreakValue: null,
+		});
 	}
 
 	/**

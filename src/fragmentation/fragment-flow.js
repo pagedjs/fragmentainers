@@ -201,9 +201,9 @@ export class FragmentFlow {
 	}
 
 	/**
-	 * Lay out as much of the queue as fits. Its boxes are not offered to
-	 * `claimChild()`: claims belong to the main flow, whose fragment they are
-	 * composed with, so a claimed box here would be composed by nothing.
+	 * Lay out as much of the queue as fits. Its boxes are not passed to
+	 * `layoutNode()`: handlers place what they remove from the main flow, so one
+	 * removed here would be composed by nothing.
 	 *
 	 * @param {Object} opts
 	 * @param {number} opts.availableInlineSize
@@ -226,7 +226,7 @@ export class FragmentFlow {
 		});
 
 		const { handlers } = ensureFlowContext(this.#root);
-		const result = handlers.withoutClaims(() => layoutNode(this.#root, cs, inputBreakToken));
+		const result = handlers.withoutNodeHandlers(() => layoutNode(this.#root, cs, inputBreakToken));
 
 		// Drop fully-consumed items; the first childBreakToken pins the one still in progress.
 		const continuing = result.breakToken?.childBreakTokens?.[0]?.node ?? null;

@@ -1,7 +1,7 @@
 import { BlockBreakToken } from "../fragmentation/tokens.js";
 import { ConstraintSpace } from "../fragmentation/constraint-space.js";
-import { Fragment, isMeasuredWithClaims } from "../fragmentation/fragment.js";
-import { LayoutRequest } from "../layout/layout-request.js";
+import { Fragment, hasHandlerLayout } from "../fragmentation/fragment.js";
+import { layoutItem } from "../layout/layout-request.js";
 import { findChildBreakToken } from "../fragmentation/tokens.js";
 import { BreakScore, applyBreakInsideAvoid } from "../fragmentation/break-scoring.js";
 
@@ -31,6 +31,7 @@ export class TableRowAlgorithm {
 
 	#cellFragments = [];
 	#cellBreakTokens = [];
+	#removedCells = [];
 	#maxCellBlockSize = 0;
 	#anyChildBroke = false;
 	#anyChildBrokeInFlow = false;
@@ -84,12 +85,13 @@ export class TableRowAlgorithm {
 				fragmentationType: this.#constraintSpace.fragmentationType,
 			});
 
-			const result = yield new LayoutRequest(
-				cell,
-				cellConstraint,
-				effectiveCellBreakToken,
-				this.#earlyBreakTarget,
-			);
+			const result = yield* layoutItem(cell, cellConstraint, cellBreakToken, this.#earlyBreakTarget);
+			if (!result.fragment) {
+				this.#removedCells.push(cell);
+				this.#cellBreakTokens.push(result.breakToken && BlockBreakToken.createDeferred(result.breakToken));
+				if (result.breakToken) this.#anyChildBroke = this.#anyChildBrokeInFlow = true;
+				continue;
+			}
 
 			this.#cellFragments.push(result.fragment);
 
@@ -102,9 +104,10 @@ export class TableRowAlgorithm {
 			if (
 				!effectiveCellBreakToken &&
 				!result.breakToken &&
+				!result.fragment.isBlockSizeSet &&
 				cell.intrinsicBlockSize > cellBlockSize
 			) {
-				cellBlockSize = isMeasuredWithClaims(result.fragment)
+				cellBlockSize = hasHandlerLayout(result.fragment)
 					? Math.max(cellBlockSize, specifiedMinimum(cell))
 					: cell.intrinsicBlockSize;
 				result.fragment.blockSize = cellBlockSize;
@@ -114,7 +117,7 @@ export class TableRowAlgorithm {
 			if (result.breakToken) {
 				this.#cellBreakTokens.push(result.breakToken);
 				this.#anyChildBroke = true;
-				if (result.breakToken.continuesInFlow) {
+				if (result.breakToken.continuesOwnBox) {
 					this.#anyChildBrokeInFlow = true;
 					this.#breakScore = Math.max(
 						this.#breakScore,
@@ -144,6 +147,7 @@ export class TableRowAlgorithm {
 	#buildOutput() {
 		const fragment = new Fragment(this.#node, this.#maxCellBlockSize, this.#cellFragments);
 		fragment.inlineSize = this.#constraintSpace.availableInlineSize;
+		fragment.removedChildren = this.#removedCells;
 
 		if (this.#anyChildBroke) {
 			const rowToken = new BlockBreakToken(this.#node);

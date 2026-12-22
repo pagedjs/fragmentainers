@@ -23,6 +23,11 @@ export class ConstraintSpace {
 	 * @param {string|null} [options.cssInlineSize]
 	 * @param {string|null} [options.cssBlockSize]
 	 * @param {number} [options.fragmentainerContentStart] - Block offset at which content can start after leading margins and insets.
+	 * @param {boolean} [options.isAtFragmentainerStart] - Whether nothing precedes this space in its
+	 *   fragmentainer, so the next one has no more room to offer. Defaults to what the offsets say,
+	 *   and to `true` when unfragmented, where there is no next one.
+	 * @param {number} [options.bodyMarginBlockStart]
+	 * @param {boolean} [options.isFullyReserved]
 	 */
 	constructor({
 		availableInlineSize = 0,
@@ -37,6 +42,10 @@ export class ConstraintSpace {
 		cssInlineSize = null,
 		cssBlockSize = null,
 		fragmentainerContentStart = 0,
+		isAtFragmentainerStart = fragmentationType === FRAGMENTATION_NONE ||
+			blockOffsetInFragmentainer <= fragmentainerContentStart,
+		bodyMarginBlockStart = 0,
+		isFullyReserved = false,
 	} = {}) {
 		this.availableInlineSize = availableInlineSize;
 		this.availableBlockSize = availableBlockSize;
@@ -47,15 +56,16 @@ export class ConstraintSpace {
 		this.reservedBlockStart = reservedBlockStart;
 		this.reservedBlockEnd = reservedBlockEnd;
 		/** Body margin-block-start for first-page collapsing (0 on non-first pages). */
-		this.bodyMarginBlockStart = 0;
+		this.bodyMarginBlockStart = bodyMarginBlockStart;
 		// Leading margins and ancestor insets leave no content to break after.
 		this.fragmentainerContentStart = fragmentainerContentStart;
+		this.isAtFragmentainerStart = isAtFragmentainerStart;
 		/**
 		 * Whether handlers reserved the whole fragmentainer. The root then only
-		 * offers its children to them and leaves the first unclaimed one, with
-		 * what follows it, for the next fragmentainer.
+		 * passes its children to them and leaves the first one that stays in flow,
+		 * with what follows it, for the next fragmentainer.
 		 */
-		this.isFullyReserved = false;
+		this.isFullyReserved = isFullyReserved;
 		/** Original CSS inline size string (e.g. "65mm") for browser-native unit conversion. */
 		this.cssInlineSize = cssInlineSize;
 		/** Original CSS block size string (e.g. "181mm") for browser-native unit conversion. */

@@ -196,6 +196,12 @@ ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
   block-size: attr(data-block-size px) !important;
 }
 
+[data-inline-size] {
+  min-inline-size: 0 !important;
+  max-inline-size: none !important;
+  inline-size: attr(data-inline-size px) !important;
+}
+
 /* A clipped slice: the wrapper shows this fragment's extent, and the clone
    is pulled up past what earlier fragments consumed. */
 [data-block-slice] {

@@ -23,11 +23,8 @@ export class FragmentationContext extends Iterator {
 
 	#position;
 	#stop;
-	#started = false;
 	#exhausted = false;
 	#signal;
-	#layoutFragments;
-	#layoutIndexOffset;
 	#liveProperties;
 	#onContainerCreated;
 
@@ -42,8 +39,6 @@ export class FragmentationContext extends Iterator {
 	 * @param {HandlerRegistry|null} [range.handlers]
 	 * @param {number} [range.indexOffset=0] - Absolute index of `fragments[0]`.
 	 * @param {AbortSignal} [range.signal] - Invalidates unfinished iteration.
-	 * @param {Fragment[]} [range.layoutFragments] - Full layout including the retained prefix.
-	 * @param {number} [range.layoutIndexOffset] - Absolute index of the first fragment in the full layout.
 	 * @param {ReadonlyMap<string, string>|null} [range.liveProperties] - Active live custom properties.
 	 * @param {((el: Element) => void)|null} [range.onContainerCreated] - Notified with each created `<fragment-container>`.
 	 */
@@ -51,7 +46,6 @@ export class FragmentationContext extends Iterator {
 		fragments,
 		contentStyles,
 		{ start = 0, stop, previous = null, handlers = null, indexOffset = 0, signal,
-			layoutFragments = fragments, layoutIndexOffset = indexOffset,
 			liveProperties = null, onContainerCreated = null } = {},
 	) {
 		super();
@@ -63,8 +57,6 @@ export class FragmentationContext extends Iterator {
 		this.#position = start;
 		this.#stop = stop;
 		this.#signal = signal;
-		this.#layoutFragments = layoutFragments;
-		this.#layoutIndexOffset = layoutIndexOffset;
 		this.#liveProperties = liveProperties;
 		this.#onContainerCreated = onContainerCreated;
 	}
@@ -82,19 +74,6 @@ export class FragmentationContext extends Iterator {
 		if (!this.#contentStyles || this.#position >= Math.min(this.#stop ?? this.#fragments.length, this.#fragments.length)) {
 			this.#exhausted = true;
 			return { value: undefined, done: true };
-		}
-		if (!this.#started) {
-			this.#started = true;
-			// Streaming passes the flow's live array, so lookups see fragments
-			// laid out after composition began.
-			const fragments = this.#layoutFragments;
-			const indexOffset = this.#layoutIndexOffset;
-			this.#handlers?.beforeComposition({
-				fromIndex: this.#indexOffset + this.#position,
-				fragments,
-				indexOffset,
-				locate: (element) => locate(fragments, element, { indexOffset }),
-			});
 		}
 		return { value: this.#createFragmentainer(this.#position++), done: false };
 	}
@@ -168,7 +147,7 @@ export class FragmentationContext extends Iterator {
 			el.appendChild(content);
 			el.reservedBlockStart = fragment.reservedBlockStart;
 
-			this.#handlers?.composeFragment({
+			this.#handlers?.renderFragment({
 				element: el,
 				fragment,
 				placements: fragment.handlerPlacements,
@@ -183,7 +162,10 @@ export class FragmentationContext extends Iterator {
 			el.overflowThreshold = findLastIFCLineHeight(fragment) || DEFAULT_OVERFLOW_THRESHOLD;
 		}
 
-		this.#handlers?.afterCompose({ element: el, fragment });
+		this.#handlers?.afterRender({ element: el, fragment });
+		if (this.#handlers?.hasFragmentConnected) {
+			el.onConnected = () => this.#handlers.fragmentConnected({ element: el, fragment });
+		}
 		return el;
 	}
 }

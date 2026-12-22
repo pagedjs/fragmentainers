@@ -5,7 +5,7 @@ test("contexts compose on demand and become invalid after reflow or destruction"
 		const { Fragmenter } = await import("/src/index.js");
 		const { LayoutHandler } = await import("/src/handlers.js");
 		let composed = 0;
-		class Probe extends LayoutHandler { afterCompose() { composed++; } }
+		class Probe extends LayoutHandler { afterRender() { composed++; } }
 		const handlers = Fragmenter.handlers;
 		Fragmenter.handlers = [...handlers, Probe];
 		const template = document.createElement("template");

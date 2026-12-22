@@ -1,6 +1,6 @@
 import { test, expect } from "../browser-fixture.js";
 
-test.describe("LayoutHandler.afterCompose", () => {
+test.describe("LayoutHandler.afterRender", () => {
 	test("runs in handler order after normal fragment composition is complete", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { FragmentationContext, Fragment } = await import("/src/fragmentation.js");
@@ -9,7 +9,7 @@ test.describe("LayoutHandler.afterCompose", () => {
 			const calls = [];
 			let expectedFragment;
 			class FirstHandler extends LayoutHandler {
-				afterCompose({ element, fragment }) {
+				afterRender({ element, fragment }) {
 					calls.push({
 						name: "first",
 						fragmentMatches: fragment === expectedFragment,
@@ -27,7 +27,7 @@ test.describe("LayoutHandler.afterCompose", () => {
 				}
 			}
 			class SecondHandler extends LayoutHandler {
-				afterCompose({ element, fragment }) {
+				afterRender({ element, fragment }) {
 					calls.push({
 						name: "second",
 						fragmentMatches: fragment === expectedFragment,
@@ -37,7 +37,7 @@ test.describe("LayoutHandler.afterCompose", () => {
 			}
 
 			class ComposeHandler extends LayoutHandler {
-				composeFragment({ element }) {
+				renderFragment({ element }) {
 					const child = document.createElement("span");
 					child.textContent = "composed";
 					element.appendChild(child);
@@ -94,7 +94,7 @@ test.describe("LayoutHandler.afterCompose", () => {
 
 			const calls = [];
 			class BlankHandler extends LayoutHandler {
-				afterCompose({ element, fragment }) {
+				afterRender({ element, fragment }) {
 					calls.push({
 							isBlankFragment: fragment.isBlank,
 							hasBlankAttribute: element.hasAttribute("data-blank-page"),
@@ -142,7 +142,7 @@ test.describe("LayoutHandler.afterCompose", () => {
 
 			const calls = [];
 			class ComposeProbe extends LayoutHandler {
-				afterCompose({ element, fragment }) {
+				afterRender({ element, fragment }) {
 					calls.push({
 						blank: fragment.isBlank,
 						blankAttribute: element.hasAttribute("data-blank-page"),
@@ -177,4 +177,28 @@ test.describe("LayoutHandler.afterCompose", () => {
 			{ blank: false, blankAttribute: false, fragmentIndex: 2 },
 		]);
 	});
+});
+
+test("fragmentConnected() runs once, when the element enters the document", async ({ page }) => {
+	const sizes = await page.evaluate(async () => {
+		const { Fragmenter, LayoutHandler } = await import("/src/index.js");
+		const calls = [];
+		class Mounted extends LayoutHandler {
+			fragmentConnected({ element, fragment }) {
+				calls.push([fragment.blockSize, element.getBoundingClientRect().height]);
+			}
+		}
+		const template = document.createElement("template");
+		template.innerHTML = "<div style=\"height: 50px\"></div>";
+		const flow = new Fragmenter(template.content, { width: 200, height: 100, handlers: [Mounted] });
+		const [element] = flow;
+		const before = calls.length;
+		document.body.append(element);
+		document.body.append(element);
+		element.remove();
+		flow.destroy();
+		return { before, calls };
+	});
+
+	expect(sizes).toEqual({ before: 0, calls: [[50, 100]] });
 });

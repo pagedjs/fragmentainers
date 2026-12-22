@@ -1,6 +1,6 @@
 import { test, expect } from "../browser-fixture.js";
 
-test.describe("FixedPosition.matches", () => {
+test.describe("FixedPosition.layoutNode", () => {
 	test("returns true for a position: fixed node", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
@@ -14,7 +14,7 @@ test.describe("FixedPosition.matches", () => {
 			document.body.appendChild(container);
 			const root = new DOMLayoutNode(container.firstElementChild);
 			const mod = new FixedPosition();
-			const match = mod.claimChild({ child: root.children[0] });
+			const match = Boolean(mod.layoutNode({ node: root.children[0] }));
 			container.remove();
 			return match;
 		});
@@ -34,7 +34,7 @@ test.describe("FixedPosition.matches", () => {
 			document.body.appendChild(container);
 			const root = new DOMLayoutNode(container.firstElementChild);
 			const mod = new FixedPosition();
-			const match = mod.claimChild({ child: root.children[0] });
+			const match = Boolean(mod.layoutNode({ node: root.children[0] }));
 			container.remove();
 			return match;
 		});
@@ -124,7 +124,7 @@ test.describe("FixedPosition.layout", () => {
 			});
 
 			const mod = new FixedPosition();
-			const res = mod.beforeFragmentLayout({ node: root, constraintSpace: cs });
+			const res = mod.beforeLayout({ node: root, constraintSpace: cs });
 			container.remove();
 			return {
 				reservedBlockStart: res?.reserved?.blockStart ?? 0,
@@ -161,7 +161,7 @@ test.describe("FixedPosition.layout", () => {
 			});
 
 			const mod = new FixedPosition();
-			const res = mod.beforeFragmentLayout({ node: root, constraintSpace: cs });
+			const res = mod.beforeLayout({ node: root, constraintSpace: cs });
 			container.remove();
 			return {
 				reservedBlockStart: res?.reserved?.blockStart ?? 0,
@@ -198,7 +198,7 @@ test.describe("FixedPosition.layout", () => {
 			});
 
 			const mod = new FixedPosition();
-			const res = mod.beforeFragmentLayout({ node: root, constraintSpace: cs });
+			const res = mod.beforeLayout({ node: root, constraintSpace: cs });
 			container.remove();
 			return {
 				reservedBlockStart: res?.reserved?.blockStart ?? 0,
@@ -237,7 +237,7 @@ test.describe("FixedPosition.layout", () => {
 			});
 
 			const mod = new FixedPosition();
-			const res = mod.beforeFragmentLayout({ node: root, constraintSpace: cs });
+			const res = mod.beforeLayout({ node: root, constraintSpace: cs });
 			container.remove();
 			return { hasData: res?.data != null };
 		});
@@ -589,10 +589,10 @@ test.describe("position: fixed in paged media (browser)", () => {
 				prepareContent() {
 					this.context.registerLayoutPass(2);
 				}
-				beforeFragmentLayout() {
+				beforeLayout() {
 					passes[passes.length - 1]++;
 				}
-				afterPass({ pass, fragments }) {
+				afterLayoutPass({ pass, fragments }) {
 					if (pass > 0) return null;
 					passes.push(0);
 					return { invalidate: [fragments[3].childFragments[0].node.element] };

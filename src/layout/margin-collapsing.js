@@ -290,7 +290,7 @@ export class MarginState {
 	}
 
 	/**
-	 * Undo computeMarginBefore() when a handler claims the child.
+	 * Undo computeMarginBefore() when the child is left out.
 	 *
 	 * @param {number} consumedPrevMarginEnd
 	 * @param {number|null} bodyMarginOffset

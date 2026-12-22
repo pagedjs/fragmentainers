@@ -10,9 +10,10 @@ import { test, expect } from "../browser-fixture.js";
 async function layOut(page, html) {
 	return page.evaluate(async (html) => {
 		const { Fragmenter, LayoutHandler } = await import("/src/index.js");
+		const { REMOVED } = await import("/src/handlers.js");
 		class RemoveAsides extends LayoutHandler {
-			claimChild({ child }) {
-				return child.element?.localName === "aside";
+			layoutNode({ node }) {
+				return node.element?.localName === "aside" ? REMOVED : null;
 			}
 		}
 		const sheet = new CSSStyleSheet();
@@ -44,7 +45,7 @@ test.describe("segments without in-flow content", () => {
 		expect(pages).toEqual(["", "A", "", "", "", "", "", "B C"]);
 	});
 
-	test("share a page with the next segment when a handler claims all they hold", async ({ page }) => {
+	test("share a page with the next segment when a handler removes all they hold", async ({ page }) => {
 		const pages = await layOut(page, `
 			<aside>Note</aside>
 			<p class="break">A</p>

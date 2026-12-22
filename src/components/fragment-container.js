@@ -61,6 +61,8 @@ export class FragmentContainerElement extends HTMLElement {
 	#overflowThreshold = 0;
 	#namedPage = null;
 	#constraints = null;
+	/** @type {(() => void)|null} Called once, the first time the element is connected. */
+	onConnected = null;
 
 	constructor() {
 		super();
@@ -76,6 +78,9 @@ export class FragmentContainerElement extends HTMLElement {
 
 	connectedCallback() {
 		this.setAttribute("role", "none");
+		const { onConnected } = this;
+		this.onConnected = null;
+		onConnected?.();
 	}
 
 	/** @returns {number} Zero-based fragmentainer index, reflected in `data-fragment`. */

@@ -4,7 +4,7 @@ import {
 	FRAGMENTATION_NONE,
 } from "../fragmentation/constraint-space.js";
 import { Fragment } from "../fragmentation/fragment.js";
-import { LayoutRequest } from "../layout/layout-request.js";
+import { layoutItem } from "../layout/layout-request.js";
 
 /** @import { EarlyBreak } from "../fragmentation/break-scoring.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
@@ -127,6 +127,7 @@ export class GridAlgorithm {
 	*layoutGridRow(rowItems, blockOffset, rowBreakToken = null, rowShift = 0) {
 		const itemFragments = [];
 		const itemBreakTokens = [];
+		const removedItems = [];
 		let maxItemBlockSize = 0;
 		let anyBroke = false;
 		let anyBrokeInFlow = false;
@@ -151,12 +152,13 @@ export class GridAlgorithm {
 				fragmentationType: this.#constraintSpace.fragmentationType,
 			});
 
-			const result = yield new LayoutRequest(
-				item,
-				itemConstraint,
-				effectiveItemBreakToken,
-				this.#earlyBreakTarget,
-			);
+			const result = yield* layoutItem(item, itemConstraint, itemBreakToken, this.#earlyBreakTarget);
+			if (!result.fragment) {
+				removedItems.push(item);
+				itemBreakTokens.push(result.breakToken && BlockBreakToken.createDeferred(result.breakToken));
+				if (result.breakToken) anyBroke = anyBrokeInFlow = true;
+				continue;
+			}
 
 			// Only positive line numbers move: auto, span and negative
 			// (end-relative) lines mean the same in the renumbered grid.
@@ -176,7 +178,7 @@ export class GridAlgorithm {
 			if (result.breakToken) {
 				itemBreakTokens.push(result.breakToken);
 				anyBroke = true;
-				if (result.breakToken.continuesInFlow) anyBrokeInFlow = true;
+				if (result.breakToken.continuesOwnBox) anyBrokeInFlow = true;
 			} else {
 				itemBreakTokens.push(null);
 			}
@@ -196,6 +198,7 @@ export class GridAlgorithm {
 
 		const rowFragment = new Fragment(this.#node, maxItemBlockSize, itemFragments);
 		rowFragment.inlineSize = this.#constraintSpace.availableInlineSize;
+		rowFragment.removedChildren = removedItems;
 
 		let rowToken = null;
 		if (anyBroke) {

@@ -158,7 +158,7 @@ A layout handler changes how content is measured, laid out or rendered.
 import { Fragmenter, LayoutHandler } from "@pagedjs/fragmentainers";
 
 class PageNumber extends LayoutHandler {
-	afterCompose({ element }) {
+	afterRender({ element }) {
 		element.dataset.pageNumber = element.fragmentIndex + 1;
 	}
 }
