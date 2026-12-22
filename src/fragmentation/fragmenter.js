@@ -1980,7 +1980,7 @@ export class Fragmenter extends Iterator {
 	/**
 	 * Release the measurement container, moving content back to a
 	 * detached DocumentFragment. The measurer is removed from the DOM
-	 * but the source elements remain accessible (for MutationSync).
+	 * but the source elements remain accessible.
 	 *
 	 * If `reflow()` is called later, `layout()` recreates the measurer
 	 * from the saved fragment.

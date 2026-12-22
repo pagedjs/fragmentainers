@@ -557,6 +557,40 @@ test.describe("Fragmenter.reflow() (browser)", () => {
 		expect(result.newFlowTagName).toBe("fragment-container");
 		expect(result.frag0BlockSizePreserved).toBe(true);
 	});
+
+	test("reflow(0, { rebuild: true }) picks up structural changes", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+			await import("/src/components/content-measure.js");
+			await import("/src/components/fragment-container.js");
+
+			const template = document.createElement("template");
+			template.innerHTML = `<div style="margin:0; padding:0;">
+        <div style="height: 100px; margin: 0;"></div>
+      </div>`;
+			const layout = new Fragmenter(template.content, {
+				width: 400,
+				height: 200,
+			});
+			const flow = layout.flow();
+			const initialCount = flow.fragmentainerCount;
+
+			const wrapper = layout.contentRoot.firstElementChild;
+			const newDiv = document.createElement("div");
+			newDiv.style.height = "200px";
+			newDiv.style.margin = "0";
+			wrapper.appendChild(newDiv);
+
+			const newFlow = layout.reflow(0, { rebuild: true });
+			const newCount = newFlow.fragmentainerCount;
+
+			layout?.destroy();
+			return { initialCount, newCount };
+		});
+
+		expect(result.initialCount).toBe(1);
+		expect(result.newCount).toBeGreaterThan(1);
+	});
 });
 
 test.describe("layout.reflow() returns FragmentationContext (browser)", () => {
@@ -752,5 +786,50 @@ test.describe("FragmentContainerElement observers (browser)", () => {
 		});
 
 		expect(result.receivedLength).toBe(0);
+	});
+
+	test("takeMutationRecords() returns buffered mutations and clears the buffer", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+			await import("/src/components/content-measure.js");
+			await import("/src/components/fragment-container.js");
+
+			const template = document.createElement("template");
+			template.innerHTML = `<div style="margin:0; padding:0;">
+        <div style="height: 200px; margin: 0;"></div>
+      </div>`;
+			const layout = new Fragmenter(template.content, { width: 400, height: 100 });
+			const flowResult = layout.flow();
+			const flow = Array.from(flowResult);
+			const fragEl = flow[0];
+			document.body.appendChild(fragEl);
+
+			fragEl.startObserving();
+
+			const res = await new Promise((resolve) => {
+				requestAnimationFrame(() => {
+					fragEl.firstElementChild?.setAttribute("data-test", "value");
+
+					queueMicrotask(() => {
+						queueMicrotask(() => {
+							const records = fragEl.takeMutationRecords();
+							const recordsLength = records.length;
+
+							const records2 = fragEl.takeMutationRecords();
+							const records2Length = records2.length;
+
+							fragEl.remove();
+							layout?.destroy();
+							resolve({ recordsLength, records2Length });
+						});
+					});
+				});
+			});
+
+			return res;
+		});
+
+		expect(result.recordsLength).toBeGreaterThan(0);
+		expect(result.records2Length).toBe(0);
 	});
 });
