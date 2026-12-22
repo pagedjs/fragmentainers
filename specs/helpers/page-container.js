@@ -22,12 +22,22 @@ const STYLES = `
 		display: block;
     box-sizing: border-box;
     overflow: hidden;
+    /* Pages and their content start on whole pixels, so text rasterizes alike
+       in the test and the reference. The right and bottom padding take up the
+       rounding, which leaves the content area at the exact size the engine
+       measured. */
     width: round(var(--page-width), 1px);
     height: round(var(--page-height), 1px);
     padding-top: round(var(--page-margin-top, 0px), 1px);
-    padding-right: round(var(--page-margin-right, 0px), 1px);
-    padding-bottom: round(var(--page-margin-bottom, 0px), 1px);
     padding-left: round(var(--page-margin-left, 0px), 1px);
+    padding-right: calc(
+      round(var(--page-width), 1px) - round(var(--page-margin-left, 0px), 1px)
+      - (var(--page-width) - var(--page-margin-left, 0px) - var(--page-margin-right, 0px))
+    );
+    padding-bottom: calc(
+      round(var(--page-height), 1px) - round(var(--page-margin-top, 0px), 1px)
+      - (var(--page-height) - var(--page-margin-top, 0px) - var(--page-margin-bottom, 0px))
+    );
   }
 	div.body {
     display: block;
