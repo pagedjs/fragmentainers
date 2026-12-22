@@ -208,6 +208,50 @@ test.describe("Handler claims", () => {
 		expect(result).toEqual({ sizes: [50, 15], claims: [["b", 5]] });
 	});
 
+	test("layoutChild() does not offer the calling handler the boxes inside", async ({ page }) => {
+		const size = await page.evaluate(async () => {
+			const { Fragmenter, LayoutHandler, ConstraintSpace } = await import("/src/index.js");
+			let blockSize;
+			class ClaimAll extends LayoutHandler {
+				claimChild() {
+					return true;
+				}
+				afterFragmentLayout({ claims, layoutChild }) {
+					const space = new ConstraintSpace({ availableInlineSize: 200, fragmentationType: "none" });
+					blockSize = layoutChild(claims[0].child, space).fragment.blockSize;
+				}
+			}
+			const template = document.createElement("template");
+			template.innerHTML = "<section><div style=\"height:50px\"></div></section>";
+			const flow = new Fragmenter(template.content, { width: 200, height: 300, handlers: [ClaimAll] });
+			flow.flow();
+			flow.destroy();
+			return blockSize;
+		});
+		expect(size).toBe(50);
+	});
+
+	test("leaves a container empty when all its content is claimed", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
+			class Claim extends LayoutHandler {
+				claimChild({ child }) {
+					return child.element?.localName === "figure";
+				}
+			}
+			const figure = "<figure style=\"height:20px;margin:0\"></figure>";
+			const template = document.createElement("template");
+			template.innerHTML = `<section><div>${figure}</div></section>
+				<table style="border-spacing:0"><tbody><tr><td style="padding:0">${figure}</td></tr></tbody></table>`;
+			const flow = new Fragmenter(template.content, { width: 200, height: 300, handlers: [Claim] });
+			const [element] = flow;
+			const { blockSize } = flow.fragments[0];
+			flow.destroy();
+			return { containers: element.querySelectorAll("div, td").length, figures: element.querySelectorAll("figure").length, blockSize };
+		});
+		expect(result).toEqual({ containers: 2, figures: 0, blockSize: 0 });
+	});
+
 	test("reads computed values through styleMap", async ({ page }) => {
 		const values = await page.evaluate(async () => {
 			const { Fragmenter, LayoutHandler } = await import("/src/index.js");

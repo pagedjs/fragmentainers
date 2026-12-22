@@ -107,8 +107,8 @@ export class HandlerRegistry {
 	/** @type {{ handler: LayoutHandler, claim: ChildClaim }[]} */
 	#attemptClaims = [];
 	#claimsSuspended = false;
-	/** @type {Set<LayoutHandler>} Handlers whose `claimChild()` is running. */
-	#deciding = new Set();
+	/** @type {Set<LayoutHandler>} Handlers running a hook that can call `layoutChild()`. */
+	#running = new Set();
 	/** @type {LayoutChildFunction|null} */
 	#runLayout = null;
 
@@ -198,6 +198,25 @@ export class HandlerRegistry {
 			this.#attemptClaims = claims;
 		}
 	};
+
+	/**
+	 * Run a hook that receives `layoutChild()`. The handler is not offered the
+	 * boxes inside the one it lays out: claims made there are discarded, so a box
+	 * it claimed would be missing from the result.
+	 *
+	 * @template T
+	 * @param {LayoutHandler} handler
+	 * @param {() => T} hook
+	 * @returns {T}
+	 */
+	#runHook(handler, hook) {
+		this.#running.add(handler);
+		try {
+			return hook();
+		} finally {
+			this.#running.delete(handler);
+		}
+	}
 
 	/**
 	 * Return this flow's instance of exactly `HandlerClass`. Instances of its
@@ -375,7 +394,7 @@ export class HandlerRegistry {
 		let hasPending = false;
 		const results = new Map();
 		for (const handler of this.#handlers) {
-			const result = handler.beforeFragmentLayout({
+			const input = {
 				node,
 				get edges() {
 					return node.edges;
@@ -384,7 +403,8 @@ export class HandlerRegistry {
 				breakToken,
 				breakData: previousPlacements?.get(handler)?.breakData,
 				layoutChild: this.#layoutChild,
-			});
+			};
+			const result = this.#runHook(handler, () => handler.beforeFragmentLayout(input));
 			if (result == null) continue;
 			addReserved(reserved, handler, "beforeFragmentLayout", result.reserved);
 			const pending = Boolean(result.hasPending);
@@ -398,12 +418,9 @@ export class HandlerRegistry {
 
 	/**
 	 * Offer a block child to handlers in registration order. The first truthy
-	 * result wins and records the child under that handler's attempt claims.
-	 *
-	 * A handler can lay out boxes from inside `claimChild()`, which offers their
-	 * descendants in turn. It is left out of those nested offers, which would
-	 * otherwise repeat the layout at every level and never end when it lays out
-	 * a container of the child it is deciding on.
+	 * result wins and records the child under that handler's attempt claims. A
+	 * handler that is laying out a box with `layoutChild()` is not offered the
+	 * boxes inside it.
 	 *
 	 * @param {{ node: LayoutNode, child: LayoutNode, constraintSpace: ConstraintSpace, breakToken: BreakToken|null }} offer
 	 *   `node` is the child's container.
@@ -423,15 +440,8 @@ export class HandlerRegistry {
 			layoutChild: this.#layoutChild,
 		};
 		for (const handler of this.#handlers) {
-			if (this.#deciding.has(handler)) continue;
-			this.#deciding.add(handler);
-			let claimed;
-			try {
-				claimed = handler.claimChild(input);
-			} finally {
-				this.#deciding.delete(handler);
-			}
-			if (claimed) {
+			if (this.#running.has(handler)) continue;
+			if (this.#runHook(handler, () => handler.claimChild(input))) {
 				// Composition reads the claim after the container has left the
 				// document, so its edges are resolved here.
 				const claim = { child, edges: node.edges, constraintSpace, breakToken };
@@ -484,14 +494,15 @@ export class HandlerRegistry {
 		for (const handler of this.#handlers) {
 			const claims = attemptClaims.filter((entry) => entry.handler === handler).map(({ claim }) => claim);
 			const before = beforeResults?.get(handler);
-			const result = handler.afterFragmentLayout({
+			const input = {
 				fragment,
 				claims,
 				data: before?.data,
 				constraintSpace,
 				breakToken,
 				layoutChild: this.#layoutChild,
-			});
+			};
+			const result = this.#runHook(handler, () => handler.afterFragmentLayout(input));
 			addReserved(reserved, handler, "afterFragmentLayout", result?.reserved);
 			const data = result?.data !== undefined ? result.data : before?.data;
 			const breakData = result?.breakData !== undefined ? result.breakData : before?.breakData;

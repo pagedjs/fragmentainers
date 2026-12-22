@@ -1,6 +1,6 @@
 import { BlockBreakToken } from "../fragmentation/tokens.js";
 import { ConstraintSpace } from "../fragmentation/constraint-space.js";
-import { Fragment } from "../fragmentation/fragment.js";
+import { Fragment, isMeasuredWithClaims } from "../fragmentation/fragment.js";
 import { LayoutRequest } from "../layout/layout-request.js";
 import { findChildBreakToken } from "../fragmentation/tokens.js";
 import { BreakScore, applyBreakInsideAvoid } from "../fragmentation/break-scoring.js";
@@ -104,7 +104,9 @@ export class TableRowAlgorithm {
 				!result.breakToken &&
 				cell.intrinsicBlockSize > cellBlockSize
 			) {
-				cellBlockSize = cell.intrinsicBlockSize;
+				cellBlockSize = isMeasuredWithClaims(result.fragment)
+					? Math.max(cellBlockSize, specifiedMinimum(cell))
+					: cell.intrinsicBlockSize;
 				result.fragment.blockSize = cellBlockSize;
 			}
 			this.#maxCellBlockSize = Math.max(this.#maxCellBlockSize, cellBlockSize);
@@ -174,4 +176,15 @@ export class TableRowAlgorithm {
 		return children.length > 0 &&
 			children.every((child) => this.#hasOnlyForcedInFlowBreaks(child));
 	}
+}
+
+/**
+ * The minimum a cell's `height` and `min-height` set, without its content.
+ *
+ * @param {LayoutNode} cell
+ * @returns {number} CSS pixels, border-box
+ */
+function specifiedMinimum(cell) {
+	const { specified, min } = cell.blockSizeLimits();
+	return Math.max(specified ?? 0, min);
 }

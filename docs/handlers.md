@@ -160,8 +160,9 @@ When the total fills the fragmentainer, main content waits for the next one.
 
 `layoutChild(child, constraintSpace, breakToken = null)` lays out a box without
 placing it and returns `{ fragment, breakToken }`. Pass the returned token back
-to lay out the next part. It records no claims. When it is called from
-`claimChild()`, the calling handler is not offered the boxes inside `child`.
+to lay out the next part. It records no claims. The calling handler is not
+offered the boxes inside `child`, whichever hook it calls from; other handlers
+are.
 
 `data` belongs to one fragmentainer: `composeFragment()` receives it. `breakData`
 is passed on to `beforeFragmentLayout()` of the next fragmentainer, across blank

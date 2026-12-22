@@ -43,7 +43,9 @@ import { SourceStamps } from "../fragmentation/source-stamps.js";
  */
 
 /**
- * Lay out one box without placing it. Claims made inside are discarded.
+ * Lay out one box without placing it. The boxes inside it are offered to the
+ * `claimChild()` of every handler but the calling one, and the claims made
+ * there are discarded.
  *
  * @callback LayoutChildFunction
  * @param {LayoutNode} child
@@ -225,8 +227,8 @@ export class LayoutHandler {
 	 * Claims are dropped when the attempt, or the layout they were made in, is
 	 * discarded. Content of a parallel flow is not offered.
 	 *
-	 * A handler that calls `layoutChild()` here is not offered the descendants
-	 * of that layout; other handlers are.
+	 * While a handler lays out a box with `layoutChild()`, from this or any other
+	 * hook, it is not offered the boxes inside; other handlers are.
 	 *
 	 * @param {object} input
 	 * @param {LayoutNode} input.child

@@ -85,6 +85,8 @@ export class Fragment {
 		this.needsBlockClip = false;
 		/** CSS Fragmentation §5.3: each fragment occupies a slice of the specified block size. */
 		this.hasFixedBlockSize = false;
+		/** @type {LayoutNode[]} Children handlers claimed, which have no child fragment. */
+		this.claimedChildren = [];
 		/**
 		 * First fragmentainer's root only: the block-start margin its container
 		 * renders so the body margin reads as collapsed with the first child's.
@@ -177,7 +179,7 @@ export class Fragment {
 			this.#buildMulticol(inputBreakToken, parentEl, cloneMap);
 		} else if (node.isInlineNode) {
 			this.#buildInline(inputBreakToken, parentEl);
-		} else if (this.hasBlockChildren) {
+		} else if (this.hasBlockChildren || this.claimedChildren.length > 0) {
 			const el = node.element.cloneNode(false);
 			if (this.isRepeated) el.setAttribute("data-repeated", "");
 			this.#applySplitAttributes(el, inputBreakToken);
@@ -672,6 +674,17 @@ export class Fragment {
 function applyGridRows(el, item) {
 	el.setAttribute("data-grid-row-start", String(item.gridRowStart));
 	if (item.gridRowEnd !== null) el.setAttribute("data-grid-row-end", String(item.gridRowEnd));
+}
+
+/**
+ * Whether the browser measured a source box with content that a handler
+ * claimed, at any depth, which makes it taller than its fragment.
+ *
+ * @param {Pick<Fragment, "claimedChildren"|"childFragments">} box
+ * @returns {boolean}
+ */
+export function isMeasuredWithClaims({ claimedChildren, childFragments }) {
+	return claimedChildren.length > 0 || childFragments.some(isMeasuredWithClaims);
 }
 
 function consumedBlockSize(inputBreakToken) {

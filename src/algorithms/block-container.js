@@ -8,7 +8,7 @@ import {
 	FRAGMENTATION_NONE,
 	FRAGMENTATION_PAGE,
 } from "../fragmentation/constraint-space.js";
-import { Fragment } from "../fragmentation/fragment.js";
+import { Fragment, isMeasuredWithClaims } from "../fragmentation/fragment.js";
 import { LayoutRequest } from "../layout/layout-request.js";
 import {
 	childBlockAdvance,
@@ -61,6 +61,8 @@ export class BlockContainerAlgorithm {
 	// Cross-phase state (persist across #setup → layoutChildren → #finalize)
 	#childFragments = [];
 	#childBreakTokens = [];
+	/** @type {LayoutNode[]} */
+	#claimedChildren = [];
 	#blockOffset = 0;
 	#margins;
 	#bestEarlyBreak = null;
@@ -406,6 +408,7 @@ export class BlockContainerAlgorithm {
 		const fragment = new Fragment(node, this.#blockOffset, this.#childFragments);
 		fragment.inlineSize = constraintSpace.availableInlineSize;
 		fragment.hasFixedBlockSize = this.#hasFixedBlockSize;
+		fragment.claimedChildren = this.#claimedChildren;
 		fragment.bodyMarginOffset = this.#margins.bodyMarginOffset;
 
 		if (selfBreak) {
@@ -450,7 +453,8 @@ export class BlockContainerAlgorithm {
 	 *
 	 * Content-sized: the fragment is as tall as its content, floored to the
 	 * browser measurement when nothing in the fragment tree contributed
-	 * (generated content, list markers).
+	 * (generated content, list markers), unless that measurement includes a
+	 * box a handler claimed.
 	 *
 	 * Specified block-size, or a minimum block-size on an auto box: the
 	 * extent of every fragment counts against it (CSS Fragmentation §5.3).
@@ -509,7 +513,11 @@ export class BlockContainerAlgorithm {
 				contentHeight === 0 &&
 				this.#childFragments.length > 0 &&
 				node.element &&
-				!this.#breakToken
+				!this.#breakToken &&
+				!isMeasuredWithClaims({
+					claimedChildren: this.#claimedChildren,
+					childFragments: this.#childFragments,
+				})
 			) {
 				const measured = node.isTableCell ? node.intrinsicBlockSize : node.blockSize;
 				if (measured > this.#blockOffset) this.#blockOffset = measured;
@@ -935,9 +943,11 @@ export class BlockContainerAlgorithm {
 					constraintSpace,
 					breakToken: effectiveChildBreakToken,
 				});
-				if (!claimed && this.#constraintSpace.isFullyReserved) {
+				if (claimed) {
+					this.#claimedChildren.push(child);
+				} else if (this.#constraintSpace.isFullyReserved) {
 					this.#childBreakTokens.push(effectiveChildBreakToken);
-				} else if (!claimed) {
+				} else {
 					yield* this.#layoutOverflow(child, constraintSpace, effectiveChildBreakToken);
 				}
 				continue;
@@ -977,6 +987,7 @@ export class BlockContainerAlgorithm {
 			) {
 				this.#blockOffset = blockOffsetBeforeMargin;
 				this.#margins.restoreMarginBefore(consumedPrevMarginEnd, bodyMarginOffset);
+				this.#claimedChildren.push(child);
 				continue;
 			}
 			if (lastFitting) {
