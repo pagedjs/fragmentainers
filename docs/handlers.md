@@ -54,8 +54,7 @@ twice throws a `TypeError`. `flow.handlers.get(Cls)` returns the instance of
 exactly that class, or `null`.
 [Default handlers](../src/handlers/catalog.js) (`RepeatedTableHeader`,
 `FixedPosition`) are registered automatically. Engine plumbing passes
-(`BodyRewriter`, `WritingModes`, `StyleResolver`, `PseudoElements`,
-`EmulatePrintPixelRatio`) run internally around user handlers and are not
+(`BodyRewriter`, `StyleResolver`, `PseudoElements`, `EmulatePrintPixelRatio`) run internally around user handlers and are not
 part of `Fragmenter.handlers`.
 
 ## Initialization and `FlowContext`
@@ -108,7 +107,7 @@ unwinds recorded mutations LIFO while respecting author edits made since.
   by handlers are automatically processed.
 - **Source DOM.** `prepareContent({ content })` runs before segmentation.
   `StyleResolver` runs before user `prepareContent()` so sibling selectors
-  survive node relocation; `WritingModes` runs after. Use
+  survive node relocation. Use
   [`markPersistent()`](../src/markers.js) or
   `this.stamps.setAttribute(el, "data-frag-persistent", owner)` for top-level
   elements that must stay present in every measurement segment.

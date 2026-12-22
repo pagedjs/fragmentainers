@@ -1,5 +1,6 @@
 import { StyleCache } from "../styles/style-cache.js";
 import { DOMLayoutNode } from "../layout/layout-node.js";
+import { flowAxes } from "../layout/flow-axes.js";
 import { isForcedBreakValue } from "../fragmentation/tokens.js";
 import { isPersistent } from "../markers.js";
 import { hiddenDisplay, uaDisplay } from "../styles/ua-defaults.js";
@@ -14,7 +15,6 @@ import { InternalPasses } from "./internal-passes.js";
 export {
 	measureElementBlockSize,
 	measureElementInlineSize,
-	measureCellIntrinsicBlockSize,
 } from "./block-size.js";
 
 // Layer identity of presentational hints, which sit below every author layer.
@@ -219,8 +219,6 @@ export class Measurer {
 	#context;
 	#inheritWritingMode;
 	#internalPasses;
-	/** @type {{ writingMode: string }} */
-	#slotBox;
 
 	/**
 	 * @param {DocumentFragment} content
@@ -250,13 +248,6 @@ export class Measurer {
 		this.#inheritWritingMode = inheritWritingMode;
 		this.#internalPasses = new InternalPasses(context);
 		this.#internalPasses.init({ isPageBased, emulatePrintPixelRatio });
-		// Parent box of the top-level nodes: the slot, whose computed writing
-		// mode is the principal one.
-		this.#slotBox = {
-			get writingMode() {
-				return context.principalWritingMode.writingMode;
-			},
-		};
 	}
 
 	get #handlers() {
@@ -264,7 +255,7 @@ export class Measurer {
 	}
 
 	#createNode(el) {
-		const node = new DOMLayoutNode(el, this.#slotBox);
+		const node = new DOMLayoutNode(el);
 		node.context = this.#context;
 		return node;
 	}
@@ -290,7 +281,6 @@ export class Measurer {
 		this.#handlers.setInjectedSheet(internalRules.injectedSheet);
 		this.#internalPasses.prepareBeforeHandlers({ content: this.#content });
 		this.#handlers.prepareContent({ content: this.#content });
-		this.#internalPasses.prepareAfterHandlers({ content: this.#content });
 		this.refreshStyleCache();
 		this.indexSource();
 
@@ -694,7 +684,7 @@ export class Measurer {
 		if (this.#segments) measurer.setupEmpty(this.#styles);
 		else measurer.injectFragment(this.#content, this.#styles);
 		document.body.appendChild(measurer);
-		measurer.applyPrincipalWritingMode(this.#context.principalWritingMode);
+		measurer.applyPrincipalWritingMode(this.#context.axes);
 		if (constraintSpace) this.#applyConstraintSpace(measurer, constraintSpace);
 		this.#measureElement = measurer;
 
@@ -747,18 +737,9 @@ export class Measurer {
 	 */
 	#readPrincipalWritingMode(measurer) {
 		if (this.#inheritWritingMode) measurer.inheritPrincipalWritingMode();
-		// Page flow with no rule or `dir` to set it: the slot computes the
-		// initial values under the host's `all: initial`.
-		const initial =
-			!this.#inheritWritingMode &&
-			!this.#context.writingModeRules &&
-			!measurer.contentRoot.hasAttribute("dir");
-		const style = initial ? null : getComputedStyle(measurer.contentRoot);
-		const principal = style
-			? { writingMode: style.writingMode, direction: style.direction }
-			: { writingMode: "horizontal-tb", direction: "ltr" };
-		this.#context.setPrincipalWritingMode(principal);
-		measurer.applyPrincipalWritingMode(principal);
+		const { writingMode, direction } = getComputedStyle(measurer.contentRoot);
+		this.#context.axes = flowAxes(writingMode, direction);
+		measurer.applyPrincipalWritingMode(this.#context.axes);
 	}
 
 	#applyConstraintSpace(measurer, constraintSpace, { skipFlows = false } = {}) {

@@ -1,7 +1,6 @@
-import { measureLines, getLineHeight, measurementRange } from "./line-box.js";
-import { computedStyleMap } from "../styles/computed-style-map.js";
-import { hasNonCollapsibleText, typedLengthToPx } from "../styles/css-values.js";
-import { flowAxes, HORIZONTAL_AXES } from "../layout/flow-axes.js";
+import { measureLines, measurementRange } from "./line-box.js";
+import { hasNonCollapsibleText } from "../styles/css-values.js";
+import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
 
 /** @import { FlowAxes } from "../layout/flow-axes.js" */
 
@@ -43,48 +42,6 @@ const BLOCK_DISPLAYS_FOR_INTRINSIC = new Set([
 function parsePx(value) {
 	const n = parseFloat(value);
 	return Number.isFinite(n) ? n : 0;
-}
-
-/**
- * Measure a table cell's intrinsic content block size, independent of any
- * row-stretching the browser applies. The border-box rect of a
- * `<td>`/`<th>` has the stretched row size — this helper measures the
- * cell's actual content instead.
- *
- * Every read uses the flow's physical block sides, so a cell whose own
- * writing mode is perpendicular to the flow (a rotated header) is measured
- * along the flow's block axis rather than its own.
- *
- * @param {Element} element
- * @param {FlowAxes} [axes] - Axes of the flow the cell is laid out in
- * @returns {number} Border-box block size in CSS pixels
- */
-export function measureCellIntrinsicBlockSize(element, axes = HORIZONTAL_AXES) {
-	const cs = getComputedStyle(element);
-	const { blockStartSide: start, blockEndSide: end } = axes;
-	const px = (property) => parsePx(cs.getPropertyValue(property));
-	const insets =
-		px(`padding-${start}`) +
-		px(`border-${start}-width`) +
-		px(`padding-${end}`) +
-		px(`border-${end}-width`);
-	const blockSizeProperty = axes.isVertical ? "width" : "height";
-	const contentBlockSize = measureCellContentBlockSize(
-		element,
-		() => getLineHeight(element, axes),
-		{
-			axes,
-			perpendicular: flowAxes(cs.writingMode).isVertical !== axes.isVertical,
-		},
-	);
-
-	// getComputedStyle returns the USED size for table cells (row-stretched).
-	// computedStyleMap returns the computed value — distinguishes explicit
-	// lengths from `auto`, so it's safe to use for detecting an authored size.
-	const styleMap = computedStyleMap(element);
-	const explicit = typedLengthToPx(styleMap.get(blockSizeProperty)) ?? 0;
-	const minBlockSize = px(`min-${blockSizeProperty}`);
-	return Math.max(contentBlockSize + insets, explicit, minBlockSize);
 }
 
 /**

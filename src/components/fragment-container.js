@@ -12,7 +12,7 @@ const HOST_STYLES = `
     inline-size: stretch;
     block-size: 100%;
   }
-  :host([data-flow-writing-mode^="vertical"]) {
+  :host(:is([data-block-flow="rl"], [data-block-flow="lr"])) {
     /* CSS2 §10.3.3: in a horizontal page box this block axis is the page's
        inline axis, where a 100% size over-constrains the margins and the
        right one, block-start in vertical-rl, is ignored. Stretching keeps the

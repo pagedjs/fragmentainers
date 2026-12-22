@@ -136,7 +136,7 @@ export class FragmentationContext extends Iterator {
 		el.namedPage = fragment.constraints?.namedPage ?? null;
 		// Orthogonal boxes: their own margin-block-* runs along the other axis, so
 		// the override rules use this to pick the physical margin to truncate.
-		el.dataset.flowWritingMode = flowAxesOf(fragment).writingMode;
+		el.dataset.blockFlow = flowAxesOf(fragment).blockFlow;
 		if (!fragment.constraints.pageBoxSize) {
 			el.style.inlineSize = `${contentArea.inlineSize}px`;
 			el.style.blockSize = `${contentArea.blockSize}px`;

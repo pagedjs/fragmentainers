@@ -86,9 +86,7 @@ The writing mode set on `body` or `html` applies to the whole flow. Column and
 region flows use the writing mode of the page they're attached to.
 
 A vertical box inside horizontal text can't be split, so it moves to the next
-page whole. [WritingModes](../src/measurement/passes/writing-modes.js) finds the
-elements that a rule gives `writing-mode`; every other node takes its
-parent's.
+page whole.
 
 The first page of an RTL or `vertical-rl` book is a left page.
 

@@ -22,15 +22,16 @@ const FLOW_WRITING_MODES = ["horizontal-tb", "vertical-rl", "vertical-lr"];
  * box (`data-orthogonal`) in a flow of `writingMode`: its own logical sides
  * lie across the flow, so these name the flow's physical block sides. Inside
  * `@scope (fragment-container)` a selector without `:scope` only matches
- * below the container, which carries `data-flow-writing-mode` itself.
+ * below the container, which carries `data-block-flow` itself.
  *
  * @param {string} writingMode
  * @returns {string}
  */
 function orthogonalRules(writingMode) {
-	const { blockStartSide: start, blockEndSide: end, isVertical } = flowAxes(writingMode);
+	const axes = flowAxes(writingMode);
+	const { blockStartSide: start, blockEndSide: end, isVertical } = axes;
 	const size = isVertical ? "width" : "height";
-	const box = `:scope[data-flow-writing-mode="${writingMode}"] [data-orthogonal]`;
+	const box = `:scope[data-block-flow="${axes.blockFlow}"] [data-orthogonal]`;
 	return `${box}[data-truncate-margin] { margin-${start}: unset !important; }
 ${box}[data-truncate-margin-end] { margin-${end}: unset !important; }
 ${box}[data-slice-offset] { margin-${start}: calc(attr(data-slice-offset px) * -1) !important; }

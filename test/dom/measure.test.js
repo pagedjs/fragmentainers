@@ -34,10 +34,10 @@ test.describe("measureElementBlockSize", () => {
 	});
 });
 
-test.describe("measureCellIntrinsicBlockSize", () => {
+test.describe("measureCellContentBlockSize", () => {
 	test("includes text nodes and excludes out-of-flow children", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { measureCellIntrinsicBlockSize } = await import("/src/measurement/measure.js");
+			const { measureCellContentBlockSize } = await import("/src/measurement/block-size.js");
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:300px";
 			// A cell with leading text (a bare text node), a 40px block child, and a
@@ -49,7 +49,7 @@ test.describe("measureCellIntrinsicBlockSize", () => {
 				'<div style="position:absolute;top:0;height:500px;width:10px"></div>' +
 				"</div>";
 			document.body.appendChild(container);
-			const measured = measureCellIntrinsicBlockSize(container.firstElementChild);
+			const measured = measureCellContentBlockSize(container.firstElementChild, () => 20);
 			container.remove();
 			return measured;
 		});

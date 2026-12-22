@@ -51,7 +51,7 @@ test("matching siblings share computed styles and keep individual geometry", asy
 		"p { margin: 4px; line-height: 20px; width: 200px; }",
 	);
 	expect(boxes).toEqual([[4, 0, null, 20], [4, 0, null, 40]]);
-	expect(reads["margin-block-start"]).toBe(1);
+	expect(reads["margin-top"]).toBe(1);
 	expect(reads["block-size"]).toBe(1);
 	expect(reads["column-count"]).toBeUndefined();
 	expect(reads["min-block-size"]).toBeUndefined();
@@ -125,7 +125,7 @@ test("a shadow host and a slotted child read the styles their shadow trees give 
 	);
 	expect(slotted.boxes.map((box) => box[1])).toEqual([30, 0]);
 	expect(slotted.styles.map((style) => style[0])).toEqual([true, false]);
-	expect(slotted.reads["margin-block-start"]).toBe(2);
+	expect(slotted.reads["margin-top"]).toBe(2);
 });
 
 test("siblings matched by a rewritten sibling selector share one record", async ({ page }) => {
@@ -134,7 +134,7 @@ test("siblings matched by a rewritten sibling selector share one record", async 
 		"p { margin: 3px } p + p { margin-top: 7px }",
 	);
 	expect(boxes.map((box) => box[0])).toEqual([3, 7, 7]);
-	expect(reads["margin-block-start"]).toBe(2);
+	expect(reads["margin-top"]).toBe(2);
 });
 
 test("an unreferenced id keeps defaults and sharing", async ({ page }) => {
@@ -143,7 +143,7 @@ test("an unreferenced id keeps defaults and sharing", async ({ page }) => {
 		"p { margin: 2px }",
 	);
 	expect(boxes).toEqual([[2, 0, null, 0], [2, 0, null, 0]]);
-	expect(reads["margin-block-start"]).toBe(1);
+	expect(reads["margin-top"]).toBe(1);
 	expect(reads["column-count"]).toBeUndefined();
 });
 
@@ -157,11 +157,11 @@ test("a referenced id keeps defaults but not sharing", async ({ page }) => {
 	]) {
 		const { boxes, reads } = await measure(page, html, css);
 		expect(boxes.map((box) => box[0]), css).toEqual([2, 5]);
-		expect(reads["margin-block-start"], css).toBe(2);
+		expect(reads["margin-top"], css).toBe(2);
 		expect(reads["column-count"], css).toBeUndefined();
 	}
 	const { reads } = await measure(page, html, "p { margin: 2px; --label: attr(id) }");
-	expect(reads["margin-block-start"]).toBe(2);
+	expect(reads["margin-top"]).toBe(2);
 });
 
 test("inline styles and presentational attributes read live values", async ({ page }) => {
@@ -170,7 +170,7 @@ test("inline styles and presentational attributes read live values", async ({ pa
 		"p { margin: 0 }",
 	);
 	expect(inline.styles.map((style) => style[0])).toEqual([true, false, false]);
-	expect(inline.reads["margin-block-start"]).toBe(3);
+	expect(inline.reads["margin-top"]).toBe(3);
 
 	const popover = await measure(page,
 		"<div popover></div><div></div>",
@@ -188,7 +188,7 @@ test("records are kept per parent", async ({ page }) => {
 	);
 	expect(boxes.map((box) => box[0])).toEqual([0, 10, 0, 20, 0, 10]);
 	// The first and last li share; each p has its own parent.
-	expect(reads["margin-block-start"]).toBe(5);
+	expect(reads["margin-top"]).toBe(5);
 });
 
 test("equal siblings share when they are not adjacent", async ({ page }) => {
@@ -198,5 +198,5 @@ test("equal siblings share when they are not adjacent", async ({ page }) => {
 		{ select: "div, p" },
 	);
 	expect(boxes.map((box) => box[0])).toEqual([3, 5, 3, 5]);
-	expect(reads["margin-block-start"]).toBe(2);
+	expect(reads["margin-top"]).toBe(2);
 });

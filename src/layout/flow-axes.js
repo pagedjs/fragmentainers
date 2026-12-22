@@ -8,7 +8,9 @@
 
 /**
  * @typedef {object} FlowAxes
- * @property {"horizontal-tb"|"vertical-rl"|"vertical-lr"} writingMode
+ * @property {"horizontal-tb"|"vertical-rl"|"vertical-lr"|"sideways-rl"|"sideways-lr"} writingMode
+ * @property {"tb"|"rl"|"lr"} blockFlow - Block flow direction (CSS Writing
+ *   Modes 4 §3.2)
  * @property {"ltr"|"rtl"} direction
  * @property {boolean} isVertical
  * @property {(rect: DOMRectReadOnly) => number} blockStart
@@ -27,7 +29,7 @@
  */
 
 const HORIZONTAL_GEOMETRY = {
-	writingMode: "horizontal-tb",
+	blockFlow: "tb",
 	isVertical: false,
 	blockStart: (rect) => rect.top,
 	blockEnd: (rect) => rect.bottom,
@@ -44,7 +46,7 @@ const HORIZONTAL_GEOMETRY = {
 // Block offsets are negated so they increase in flow order, as they do in
 // the other modes.
 const VERTICAL_RL_GEOMETRY = {
-	writingMode: "vertical-rl",
+	blockFlow: "rl",
 	isVertical: true,
 	blockStart: (rect) => -rect.right,
 	blockEnd: (rect) => -rect.left,
@@ -59,7 +61,7 @@ const VERTICAL_RL_GEOMETRY = {
 };
 
 const VERTICAL_LR_GEOMETRY = {
-	writingMode: "vertical-lr",
+	blockFlow: "lr",
 	isVertical: true,
 	blockStart: (rect) => rect.left,
 	blockEnd: (rect) => rect.right,
@@ -114,7 +116,8 @@ export function flowAxes(writingMode = "horizontal-tb", direction = "ltr") {
 		// line-right under rtl.
 		const rtl = dir === "rtl";
 		axes = Object.freeze({
-			writingMode: geometry.writingMode,
+			writingMode: mode,
+			blockFlow: geometry.blockFlow,
 			direction: dir,
 			isVertical: geometry.isVertical,
 			blockStart: geometry.blockStart,

@@ -597,9 +597,9 @@ export class PageResolver {
 	 * @returns {"ltr"|"rtl"}
 	 */
 	get pageProgression() {
-		const { writingMode, direction } = this.axes;
-		if (writingMode === "vertical-rl") return "rtl";
-		if (writingMode === "horizontal-tb" && direction === "rtl") return "rtl";
+		const { blockFlow, direction } = this.axes;
+		if (blockFlow === "rl") return "rtl";
+		if (blockFlow === "tb" && direction === "rtl") return "rtl";
 		return "ltr";
 	}
 

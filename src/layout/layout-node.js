@@ -1,7 +1,4 @@
-import {
-	measureCellContentBlockSize,
-	measureCellIntrinsicBlockSize,
-} from "../measurement/block-size.js";
+import { measureCellContentBlockSize } from "../measurement/block-size.js";
 import { resolveLineHeight } from "../measurement/line-box.js";
 import { computedStyleMap, HAS_TYPED_OM } from "../styles/computed-style-map.js";
 import { hasNonCollapsibleText, typedLengthToPx } from "../styles/css-values.js";
@@ -29,15 +26,6 @@ const INLINE_DISPLAYS = new Set([
 	"math",
 	"inline math",
 ]);
-
-// CSS Writing Modes 4 §3.2: the block flow direction each writing mode maps to.
-const BLOCK_FLOW_DIRECTIONS = {
-	"horizontal-tb": "tb",
-	"vertical-rl": "rl",
-	"sideways-rl": "rl",
-	"vertical-lr": "lr",
-	"sideways-lr": "lr",
-};
 
 // CSS Writing Modes 4 §3.2: writing-mode does not apply to these boxes; they
 // lay out in their table's mode.
@@ -73,10 +61,6 @@ function cssKeyword(value, fallback) {
 	return typeof value.value === "string" ? value.value : value.toString();
 }
 
-function blockFlowDirection(writingMode) {
-	return BLOCK_FLOW_DIRECTIONS[writingMode] ?? "tb";
-}
-
 // Chrome's CSS TypedOM resolves `border-*-width` even when `border-style` is `none`.
 function cssBorderWidth(map, edge) {
 	const style = cssKeyword(map.get(`border-${edge}-style`), "none");
@@ -92,7 +76,7 @@ function cssBorderWidth(map, edge) {
  */
 export class DOMLayoutNode extends LayoutNode {
 	#element;
-	/** @type {{ writingMode: string }|null} */
+	/** @type {LayoutNode|null} */
 	#parent;
 	#styleMap = null;
 	#disconnectedStyleMap = null;
@@ -117,10 +101,9 @@ export class DOMLayoutNode extends LayoutNode {
 
 	/**
 	 * @param {Element} element - Element represented by the layout node
-	 * @param {{ writingMode: string }|null} [parent] - The parent box (its layout
-	 *   node, or a stand-in reporting its writing mode), which orthogonality is
-	 *   judged against. Null for a flow root: the fragmentainer takes the root's
-	 *   writing mode, so a root is never orthogonal.
+	 * @param {LayoutNode|null} [parent] - The parent box, which orthogonality is
+	 *   judged against. Without one, the box is judged against the flow's
+	 *   principal writing mode.
 	 */
 	constructor(element, parent = null) {
 		super();
@@ -174,34 +157,25 @@ export class DOMLayoutNode extends LayoutNode {
 		snapshot.whiteSpace = cssKeyword(map.get("white-space"), "normal");
 		snapshot.boxDecorationBreak = cssKeyword(map.get("box-decoration-break"), BOX_DECORATION_SLICE);
 		snapshot.boxSizing = cssKeyword(map.get("box-sizing"), "content-box");
-		const inherited = this.#parent?.writingMode ?? null;
-		const ruleTargets = this.hasContext ? this.context.writingModeElements : null;
-		snapshot.writingMode =
-			inherited !== null &&
-			ruleTargets !== null &&
-			!ruleTargets.has(this.element) &&
-			!this.element.hasAttribute("style")
-				? inherited
-				: cssKeyword(map.get("writing-mode"), "horizontal-tb");
-		const parentWritingMode = inherited ?? snapshot.writingMode;
-		if (TABLE_TRACK_DISPLAYS.has(snapshot.display)) snapshot.writingMode = parentWritingMode;
-		snapshot.writingModeDiffers = snapshot.writingMode !== parentWritingMode;
-		snapshot.hasOrthogonalFlow =
-			blockFlowDirection(snapshot.writingMode) !== blockFlowDirection(parentWritingMode);
-		// Orthogonal box: its margins in the flow lie on the flow's block axis,
-		// so a logical read would return its own block axis.
+		snapshot.writingMode = cssKeyword(map.get("writing-mode"), "horizontal-tb");
 		const axes = this.#axes;
-		const [marginStart, marginEnd] = snapshot.hasOrthogonalFlow
-			? [`margin-${axes.blockStartSide}`, `margin-${axes.blockEndSide}`]
-			: ["margin-block-start", "margin-block-end"];
-		snapshot.marginBlockStart = cssPx(map.get(marginStart));
-		snapshot.marginBlockEnd = cssPx(map.get(marginEnd));
+		const parentMode =
+			this.#parent?.writingMode ?? (this.hasContext ? axes.writingMode : snapshot.writingMode);
+		if (TABLE_TRACK_DISPLAYS.has(snapshot.display)) snapshot.writingMode = parentMode;
+		snapshot.writingModeDiffers = snapshot.writingMode !== parentMode;
+		snapshot.hasOrthogonalFlow =
+			flowAxes(snapshot.writingMode).blockFlow !== flowAxes(parentMode).blockFlow;
+		// An orthogonal box's logical sides lie across the flow, so these are
+		// read from the flow's physical sides.
+		const { blockStartSide: start, blockEndSide: end } = axes;
+		snapshot.marginBlockStart = cssPx(map.get(`margin-${start}`));
+		snapshot.marginBlockEnd = cssPx(map.get(`margin-${end}`));
 		snapshot.paddingBlock = [
-			typedLengthToPx(map.get("padding-block-start")),
-			typedLengthToPx(map.get("padding-block-end")),
+			typedLengthToPx(map.get(`padding-${start}`)),
+			typedLengthToPx(map.get(`padding-${end}`)),
 		];
-		snapshot.borderBlockStart = cssBorderWidth(map, "block-start");
-		snapshot.borderBlockEnd = cssBorderWidth(map, "block-end");
+		snapshot.borderBlockStart = cssBorderWidth(map, start);
+		snapshot.borderBlockEnd = cssBorderWidth(map, end);
 		return snapshot;
 	}
 
@@ -535,8 +509,8 @@ export class DOMLayoutNode extends LayoutNode {
 	#readResolvedPadding() {
 		const style = getComputedStyle(this.element);
 		return [
-			resolvedPaddingPx(style, "padding-block-start"),
-			resolvedPaddingPx(style, "padding-block-end"),
+			resolvedPaddingPx(style, `padding-${this.#axes.blockStartSide}`),
+			resolvedPaddingPx(style, `padding-${this.#axes.blockEndSide}`),
 			resolvedPaddingPx(style, "padding-inline-start"),
 			resolvedPaddingPx(style, "padding-inline-end"),
 		];
@@ -829,14 +803,10 @@ export class DOMLayoutNode extends LayoutNode {
 
 	#readCellIntrinsicBlockSize() {
 		const axes = this.#axes;
-		// Rotated cell: its own padding, border and block size run across the
-		// flow, so it is measured on the flow's physical sides.
-		if (flowAxes(this.writingMode).isVertical !== axes.isVertical) {
-			return measureCellIntrinsicBlockSize(this.element, axes);
-		}
 		const contentBlockSize = measureCellContentBlockSize(this.element, () => this.lineHeight, {
 			inlineOnly: this.isInlineFormattingContext,
 			axes,
+			perpendicular: flowAxes(this.writingMode).isVertical !== axes.isVertical,
 		});
 		const insets =
 			this.paddingBlockStart + this.paddingBlockEnd + this.borderBlockStart + this.borderBlockEnd;
