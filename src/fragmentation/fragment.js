@@ -423,15 +423,13 @@ export class Fragment {
 
 		const el = node.element.cloneNode(false);
 		cloneMap.track(el, node.element);
+		this.#applySplitAttributes(el, inputBreakToken);
+		if (this.truncateMarginBlockStart) el.setAttribute("data-truncate-margin", "");
+		if (this.truncateMarginBlockEnd) el.setAttribute("data-truncate-margin-end", "");
 		// Columns are fragmentainers: they clip at the column height, not at
 		// the multicol's used block-size, which a parallel flow (§2.1) adds
 		// nothing to. The multicol keeps that used size.
-		const insets =
-			node.paddingBlockStart + node.borderBlockStart + node.paddingBlockEnd + node.borderBlockEnd;
-		el.setAttribute(
-			"data-multicol-block-size",
-			node.boxSizing === "border-box" ? this.blockSize + insets : this.blockSize,
-		);
+		el.setAttribute("data-multicol-block-size", this.#cssBlockSize(inputBreakToken));
 
 		for (let i = 0; i < this.childFragments.length; i++) {
 			const colFragment = this.childFragments[i];
@@ -815,8 +813,6 @@ export function rendersNothing(fragment, inputBreakToken) {
 	if (inputBreakToken?.type === BREAK_TOKEN_BLOCK && inputBreakToken.isAtBlockEnd) {
 		return !node.element;
 	}
-
-	if (fragment.multicolData) return false;
 
 	if (node.isInlineNode) {
 		const data = node.inlineItemsData;

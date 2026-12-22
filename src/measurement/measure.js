@@ -661,6 +661,8 @@ export class Measurer {
 			frag.appendChild(slot.firstChild);
 		}
 
+		for (const el of frag.querySelectorAll("[data-one-column]")) el.removeAttribute("data-one-column");
+
 		this.#measureElement.remove();
 		this.#measureElement = null;
 		this.#unsettled = null;

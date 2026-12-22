@@ -229,6 +229,8 @@ ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
 
 /* Multicol: native columns off, each column a fixed-size flex item. */
 [data-multicol-block-size] {
+  min-block-size: 0 !important;
+  max-block-size: none !important;
   block-size: attr(data-multicol-block-size px) !important;
   columns: auto !important;
   column-gap: 0 !important;

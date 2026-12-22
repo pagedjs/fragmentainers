@@ -293,7 +293,8 @@ export class DOMLayoutNode extends LayoutNode {
 		) {
 			return true;
 		}
-		if (this.isFloating) return true;
+		// CSS Multicol §2: a multi-column container establishes one too.
+		if (this.isFloating || this.isMulticolContainer) return true;
 		const pos = this.position;
 		if (pos === "absolute" || pos === "fixed") return true;
 		// CSS Overflow 3 §3.1: `clip` on either axis establishes no formatting
@@ -506,6 +507,18 @@ export class DOMLayoutNode extends LayoutNode {
 			return startingRow(rows, axes.blockStart(rect) - origin, axes.blockEnd(rect) - origin);
 		});
 		return { rows, childRows };
+	}
+
+	/**
+	 * Have the measurement container put this multicol container's content in
+	 * one column of the used width, so that no box or line crosses to another.
+	 *
+	 * @returns {void}
+	 */
+	measureAsOneColumn() {
+		if (this.element.hasAttribute("data-one-column")) return;
+		this.element.setAttribute("data-one-column", "");
+		this.context.layoutEpoch++;
 	}
 
 	get columnFill() {

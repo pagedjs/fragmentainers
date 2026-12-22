@@ -3,6 +3,8 @@ import { ConstraintSpace } from "../fragmentation/constraint-space.js";
 import { Fragment } from "../fragmentation/fragment.js";
 import { FlowThreadNode } from "../layout/flow-thread-node.js";
 import { LayoutRequest } from "../layout/layout-request.js";
+import { BOX_DECORATION_CLONE } from "../layout/layout-node.js";
+import { toPx } from "../styles/css-values.js";
 import { FRAGMENTATION_COLUMN, FRAGMENTATION_NONE } from "../fragmentation/constraint-space.js";
 
 /** @import { EarlyBreak } from "../fragmentation/break-scoring.js" */
@@ -63,6 +65,9 @@ export class MulticolAlgorithm {
 	#count;
 	#width;
 	#gap;
+	#boxStart;
+	#boxEnd;
+	#isClone;
 	#columnHeight;
 	#columnCS;
 	#flowThread;
@@ -99,8 +104,14 @@ export class MulticolAlgorithm {
 	}
 
 	#setup() {
-		const containerInlineSize = this.#constraintSpace.availableInlineSize;
-		this.#gap = this.#node.columnGap ?? 0;
+		this.#node.measureAsOneColumn();
+		const { inlineStart, inlineEnd, blockStart, blockEnd } = this.#node.edges;
+		const containerInlineSize = this.#node.inlineSize - inlineStart - inlineEnd;
+		const { styleMap } = this.#node;
+		// CSS Align 3 §8.1: `normal` is 1em in a multicol container.
+		this.#gap =
+			toPx(styleMap.get("column-gap"), { percentBase: containerInlineSize }) ??
+			toPx(styleMap.get("font-size"));
 
 		// Resolve column count and width (CSS Multicol §3)
 		const { count, width } = resolveColumnDimensions(
@@ -113,14 +124,20 @@ export class MulticolAlgorithm {
 		this.#width = width;
 
 		// Determine column height from available block space
-		this.#columnHeight = this.#constraintSpace.availableBlockSize;
+		this.#isClone = this.#node.boxDecorationBreak === BOX_DECORATION_CLONE;
+		this.#boxStart = this.#isClone || !this.#breakToken?.consumedBlockSize ? blockStart : 0;
+		this.#boxEnd = blockEnd;
+		const { availableBlockSize, blockOffsetInFragmentainer, isAtFragmentainerStart } =
+			this.#constraintSpace;
+		this.#columnHeight = Math.max(0, availableBlockSize - this.#boxStart - this.#boxEnd);
 
 		// Build column constraint space
+		const columnOffset = isAtFragmentainerStart ? 0 : blockOffsetInFragmentainer;
 		this.#columnCS = new ConstraintSpace({
 			availableInlineSize: this.#width,
 			availableBlockSize: this.#columnHeight,
-			fragmentainerBlockSize: this.#columnHeight,
-			blockOffsetInFragmentainer: 0,
+			fragmentainerBlockSize: columnOffset + this.#columnHeight,
+			blockOffsetInFragmentainer: columnOffset,
 			fragmentationType: FRAGMENTATION_COLUMN,
 			isNewFormattingContext: true,
 		});
@@ -174,7 +191,12 @@ export class MulticolAlgorithm {
 		// the columns overflow (content remains), the filled columns already
 		// equal the column height, so the multicol fills the fragmentainer; when
 		// the content is short, the multicol only occupies what it uses.
-		const multicolBlockSize = Math.max(...this.#columnFragments.map((f) => f.blockSize), 0);
+		let multicolBlockSize = Math.max(...this.#columnFragments.map((f) => f.blockSize), 0);
+		// With nothing placed, the whole box moves on to the next fragmentainer.
+		if (multicolBlockSize > 0 || this.#contentToken === null) {
+			multicolBlockSize += this.#boxStart;
+			if (this.#isClone || this.#contentToken === null) multicolBlockSize += this.#boxEnd;
+		}
 
 		const fragment = new Fragment(this.#node, multicolBlockSize, this.#columnFragments);
 		fragment.inlineSize = this.#constraintSpace.availableInlineSize;

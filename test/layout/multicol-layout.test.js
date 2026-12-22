@@ -533,3 +533,60 @@ test.describe("layoutMulticolContainer", () => {
 		expect(result.inlineSize).toBe(800);
 	});
 });
+
+async function paginateColumns(page, css, html) {
+	return page.evaluate(
+		async ({ css, html }) => {
+			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync(`p, h2 { margin: 0; font: 14px/20px monospace; } ${css}`);
+			const source = document.createElement("template");
+			source.innerHTML = html;
+			const flow = new Fragmenter(source.content, { width: 300, height: 110, styles: [sheet] });
+			const pages = [];
+			for (const el of flow) {
+				document.body.append(el);
+				pages.push(el);
+				if (pages.length > 20) break;
+			}
+			const text = pages.map((el) => el.textContent).join("");
+			const range = document.createRange();
+			const boxes = pages.flatMap((el) => [el, ...el.querySelectorAll("[data-column-block-size]")]);
+			const clipped = boxes.flatMap((box) => {
+				const edge = box.getBoundingClientRect();
+				return [...box.querySelectorAll("p")].filter((p) => {
+					range.selectNodeContents(p);
+					const { right, bottom } = range.getBoundingClientRect();
+					return right > edge.right || bottom > edge.bottom;
+				});
+			});
+			flow.destroy();
+			return { words: text.match(/\d{3}/g).map(Number), clipped: clipped.length };
+		},
+		{ css, html },
+	);
+}
+
+const numbers = (from, to) => Array.from({ length: to - from }, (_, i) => from + i);
+const paragraph = (from, to) => `<p>${numbers(from, to).join(" ")}</p>`;
+
+test("places every line of text once, inside its column", async ({ page }) => {
+	const result = await paginateColumns(
+		page,
+		".cols { columns: 2; margin: 10px 0; padding: 5px 20px; } h2 { column-span: all; }",
+		`<div class="cols">${paragraph(100, 180)}<h2>180</h2>${paragraph(181, 300)}</div>`,
+	);
+	expect(result.words).toEqual(numbers(100, 300));
+	expect(result.clipped).toBe(0);
+});
+
+test("breaks multicol containers nested in columns", async ({ page }) => {
+	const cols = (content) => `<div class="cols">${content}</div>`;
+	const result = await paginateColumns(
+		page,
+		".cols { columns: 2; column-gap: 10px; }",
+		cols(paragraph(100, 130) + cols(paragraph(130, 160) + cols(paragraph(160, 200)))),
+	);
+	expect(result.words).toEqual(numbers(100, 200));
+	expect(result.clipped).toBe(0);
+});

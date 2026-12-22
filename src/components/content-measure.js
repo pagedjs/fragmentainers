@@ -20,6 +20,22 @@ const MEASURE_HOST_STYLES = `
       display: contents !important;
     }
   }
+  /* With no block-size to fill, column-fill: auto puts everything in the first
+     column. A spanner would balance the content before it. */
+  [data-one-column] {
+    column-fill: auto !important;
+    block-size: auto !important;
+    max-block-size: none !important;
+  }
+  [data-one-column] * {
+    column-span: none !important;
+  }
+  /* Chromium balances a multicol container nested in one it has yet to size.
+     Only the outermost gets the size: a box as tall inside it would not fit
+     under other content and would continue in the next native column. */
+  [data-one-column]:has([data-one-column]):not([data-one-column] *) {
+    block-size: 1000000px !important;
+  }
 `;
 
 let hostSheet = null;
