@@ -10,16 +10,15 @@ import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
 /** @import { FlowAxes } from "../layout/flow-axes.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 
-// CSS Paged Media Level 3 §7.1: named page sizes in CSS pixels at 96 DPI,
-// rounded to match resolveSize.
+// CSS Paged Media Level 3 §7.1: named page sizes in CSS pixels at 96 DPI.
 export const NAMED_SIZES = {
-	A5: { width: 559, height: 794 },
-	A4: { width: 794, height: 1123 },
-	A3: { width: 1123, height: 1587 },
-	B5: { width: 665, height: 945 },
-	B4: { width: 945, height: 1334 },
-	"JIS-B5": { width: 688, height: 972 },
-	"JIS-B4": { width: 972, height: 1376 },
+	A5: { width: toPx("148mm"), height: toPx("210mm") },
+	A4: { width: toPx("210mm"), height: toPx("297mm") },
+	A3: { width: toPx("297mm"), height: toPx("420mm") },
+	B5: { width: toPx("176mm"), height: toPx("250mm") },
+	B4: { width: toPx("250mm"), height: toPx("353mm") },
+	"JIS-B5": { width: toPx("182mm"), height: toPx("257mm") },
+	"JIS-B4": { width: toPx("257mm"), height: toPx("364mm") },
 	LETTER: { width: 816, height: 1056 },
 	LEGAL: { width: 816, height: 1344 },
 	LEDGER: { width: 1056, height: 1632 },
@@ -480,7 +479,7 @@ export class PageResolver {
 			height = px[1] ?? px[0] ?? this.size.height;
 		}
 
-		return { width: Math.round(width), height: Math.round(height) };
+		return { width, height };
 	}
 
 	/**
@@ -513,7 +512,7 @@ export class PageResolver {
 				const percentBase = side === "left" || side === "right"
 					? pageSize?.width ?? null
 					: pageSize?.height ?? null;
-				margins[side] = Math.round(toPx(String(raw).trim(), { percentBase }) ?? 0);
+				margins[side] = toPx(String(raw).trim(), { percentBase }) ?? 0;
 			} else {
 				margins[side] = 0;
 			}
@@ -538,7 +537,7 @@ export class PageResolver {
 				? pageSize?.width ?? null
 				: pageSize?.height ?? null;
 			padding[side] = raw
-				? Math.max(0, Math.round(toPx(String(raw).trim(), { percentBase }) ?? 0))
+				? Math.max(0, toPx(String(raw).trim(), { percentBase }) ?? 0)
 				: 0;
 		}
 		return padding;

@@ -51,8 +51,8 @@ test.describe("PageResolver", () => {
 			const c = resolver.resolve(0, null, null);
 			return { inlineSize: c.pageBoxSize.inlineSize, blockSize: c.pageBoxSize.blockSize };
 		});
-		expect(result.inlineSize).toBe(794);
-		expect(result.blockSize).toBe(1123);
+		expect(result.inlineSize).toBeCloseTo(210 * 96 / 25.4);
+		expect(result.blockSize).toBeCloseTo(297 * 96 / 25.4);
 	});
 
 	test("named size with landscape orientation", async ({ page }) => {
@@ -727,8 +727,8 @@ test.describe("PageResolver constructor with plain objects", () => {
 			const c = resolver.resolve(0, null, null);
 			return { inlineSize: c.pageBoxSize.inlineSize, blockSize: c.pageBoxSize.blockSize };
 		});
-		expect(result.inlineSize).toBe(794);
-		expect(result.blockSize).toBe(1123);
+		expect(result.inlineSize).toBeCloseTo(210 * 96 / 25.4);
+		expect(result.blockSize).toBeCloseTo(297 * 96 / 25.4);
 	});
 
 	test("named page + node.page lookup", async ({ page }) => {
@@ -746,7 +746,7 @@ test.describe("PageResolver constructor with plain objects", () => {
 			return { namedPage: c.namedPage, inlineSize: c.pageBoxSize.inlineSize };
 		});
 		expect(result.namedPage).toBe("chapter");
-		expect(result.inlineSize).toBe(559);
+		expect(result.inlineSize).toBeCloseTo(148 * 96 / 25.4);
 	});
 
 	test(":first pseudo matches only page 0", async ({ page }) => {
@@ -833,9 +833,11 @@ test.describe("PageResolver constructor with plain objects", () => {
 				margins: c.margins,
 			};
 		});
-		expect(result.pageBoxSize).toEqual({ width: 794, height: 1123, inlineSize: 794, blockSize: 1123 });
-		// 10mm at 96 DPI ≈ 37.795 → rounds to 38
-		expect(result.margins).toEqual({ top: 38, right: 38, bottom: 38, left: 38 });
+		const width = expect.closeTo(210 * 96 / 25.4);
+		const height = expect.closeTo(297 * 96 / 25.4);
+		expect(result.pageBoxSize).toEqual({ width, height, inlineSize: width, blockSize: height });
+		const margin = expect.closeTo(10 * 96 / 25.4);
+		expect(result.margins).toEqual({ top: margin, right: margin, bottom: margin, left: margin });
 	});
 
 	test("mixed input: PageRule + plain object in the same array", async ({ page }) => {
