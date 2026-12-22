@@ -155,15 +155,6 @@ export class BlockContainerAlgorithm {
 		return this.#isClone ? this.#containerBoxEnd + this.#clonedStartInset() : 0;
 	}
 
-	#availableBlockSpace() {
-		// Use availableBlockSize (set by parent), which accounts for ancestor
-		// padding/border reservations. Fall back to fragmentainer math if not set.
-		return this.#constraintSpace.availableBlockSize > 0
-			? this.#constraintSpace.availableBlockSize
-			: this.#constraintSpace.fragmentainerBlockSize -
-					this.#constraintSpace.blockOffsetInFragmentainer;
-	}
-
 	#buildEmptyFragment() {
 		const fragment = new Fragment(this.#node, 0);
 		fragment.inlineSize = this.#constraintSpace.availableInlineSize;
@@ -294,7 +285,7 @@ export class BlockContainerAlgorithm {
 	 */
 	#layoutExtent(remaining, consumed, slice, cloned = 0) {
 		const constraintSpace = this.#constraintSpace;
-		const available = this.#availableBlockSpace();
+		const available = this.#constraintSpace.availableBlockSize;
 		const fits = !slice || remaining <= available || available <= cloned;
 
 		const fragment = new Fragment(this.#node, fits ? remaining : available);
@@ -529,7 +520,7 @@ export class BlockContainerAlgorithm {
 		// A clone continuation wraps the rest of the box in its own
 		// block-start inset (§5.4).
 		const remaining = Math.max(0, used - consumed + this.#clonedStartInset());
-		const available = this.#availableBlockSpace();
+		const available = this.#constraintSpace.availableBlockSize;
 		const fits =
 			this.#constraintSpace.fragmentationType === FRAGMENTATION_NONE ||
 			remaining <= available ||
@@ -667,7 +658,7 @@ export class BlockContainerAlgorithm {
 	#marginOverflowedFragmentainer() {
 		return (
 			this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE &&
-			this.#blockOffset >= this.#availableBlockSpace() &&
+			this.#blockOffset >= this.#constraintSpace.availableBlockSize &&
 			this.#childFragments.length > 0
 		);
 	}
@@ -681,7 +672,7 @@ export class BlockContainerAlgorithm {
 		const tableEdgeEnd =
 			this.#tableSpacing > 0 && this.#node.isTable ? this.#tableSpacing : 0;
 		return (
-			this.#availableBlockSpace() - this.#blockOffset - this.#reservedBoxEnd() - tableEdgeEnd
+			this.#constraintSpace.availableBlockSize - this.#blockOffset - this.#reservedBoxEnd() - tableEdgeEnd
 		);
 	}
 
@@ -762,7 +753,7 @@ export class BlockContainerAlgorithm {
 	#fragmentainerExhausted() {
 		return (
 			this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE &&
-			this.#blockOffset >= this.#availableBlockSpace()
+			this.#blockOffset >= this.#constraintSpace.availableBlockSize
 		);
 	}
 

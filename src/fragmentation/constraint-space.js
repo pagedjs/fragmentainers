@@ -26,9 +26,10 @@ export class ConstraintSpace {
 	 */
 	constructor({
 		availableInlineSize = 0,
-		availableBlockSize = 0,
 		fragmentainerBlockSize = 0,
 		blockOffsetInFragmentainer = 0,
+		// Zero can mean ancestor insets consumed the remaining space.
+		availableBlockSize = Math.max(0, fragmentainerBlockSize - blockOffsetInFragmentainer),
 		fragmentationType = FRAGMENTATION_NONE,
 		isNewFormattingContext = false,
 		reservedBlockStart = 0,

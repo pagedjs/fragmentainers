@@ -362,3 +362,16 @@ test.describe("Table row early-break retries", () => {
 		expect(result.pages.map((page) => page.text)).toEqual(["INTROA", "B"]);
 	});
 });
+
+test("cell padding cannot reclaim space reserved by an ancestor", async ({ page }) => {
+	const result = await paginate(page, `
+		<div style="height: 160px">Intro</div>
+		<div style="padding-bottom: 22px">
+			<table style="${TABLE_STYLE}"><tr>
+				<td style="${CELL_STYLE}">A</td>
+				<td style="${CELL_STYLE};padding: 10px">B</td>
+			</tr></table>
+		</div>`);
+	expectCompleted(result);
+	expect(result.pages.map((sheet) => sheet.text)).toEqual(["Intro", "AB"]);
+});

@@ -236,7 +236,7 @@ export class InlineContentAlgorithm {
 
 	#insufficientSpace() {
 		const lineHeight = this.#node.lineHeight || DEFAULT_OVERFLOW_THRESHOLD;
-		const availableBlockSpace = this.#availableBlockSpace();
+		const availableBlockSpace = this.#constraintSpace.availableBlockSize;
 		return availableBlockSpace < lineHeight && this.#constraintSpace.blockOffsetInFragmentainer > 0;
 	}
 
@@ -248,15 +248,6 @@ export class InlineContentAlgorithm {
 		inlineToken.textOffset = this.#textOffset;
 		fragment.breakToken = inlineToken;
 		return { fragment, breakToken: inlineToken };
-	}
-
-	#availableBlockSpace() {
-		// Use availableBlockSize (set by parent), which accounts for ancestor
-		// padding/border reservations. Fall back to fragmentainer math if not set.
-		return this.#constraintSpace.availableBlockSize > 0
-			? this.#constraintSpace.availableBlockSize
-			: this.#constraintSpace.fragmentainerBlockSize -
-					this.#constraintSpace.blockOffsetInFragmentainer;
 	}
 
 	/**
@@ -319,7 +310,7 @@ export class InlineContentAlgorithm {
 				}
 			}
 		}
-		const availableBlockSpace = this.#availableBlockSpace();
+		const availableBlockSpace = this.#constraintSpace.availableBlockSize;
 		this.#consumedLines = Math.min(Math.max(0, resumeLine), totalLines);
 		this.#remainingLines = totalLines - this.#consumedLines;
 		const remainingHeight = this.#extentOf(this.#consumedLines, this.#remainingLines);
