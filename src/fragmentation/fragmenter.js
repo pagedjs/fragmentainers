@@ -1326,8 +1326,9 @@ export class Fragmenter extends Iterator {
 
 		// Check if a side-specific break requires a blank page before layout.
 		// Only resolvers that number page sides can answer this; a region
-		// resolver has no left or right page.
-		if (this.#resolver?.isLeftPage) {
+		// resolver has no left or right page. Once the main flow is done its break
+		// token is null, which the lookup would read as the start of the flow.
+		if (!this.#mainDone && this.#resolver?.isLeftPage) {
 			let sideValue = resolveForcedBreakValue(this.#breakToken);
 			if (!isSideSpecificBreak(sideValue)) {
 				const nextBreakBefore = resolveNextPageBreakBefore(this.#tree, this.#breakToken);
