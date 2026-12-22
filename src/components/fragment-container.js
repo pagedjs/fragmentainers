@@ -11,6 +11,7 @@ const HOST_STYLES = `
        auto inline size would shrink to the size-contained zero content. */
     inline-size: stretch;
     block-size: 100%;
+    columns: auto !important;
   }
   :host(:is([data-block-flow="rl"], [data-block-flow="lr"])) {
     /* CSS2 §10.3.3: in a horizontal page box this block axis is the page's
