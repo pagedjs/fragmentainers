@@ -430,6 +430,8 @@ export class BlockContainerAlgorithm {
 			fragment.breakToken = containerToken;
 		}
 
+		if (breakToken || fragment.breakToken) this.#recordTableGrid(fragment);
+
 		// Report the quality of the break this container produced so an ancestor
 		// can push the whole container to the next fragmentainer when it scored
 		// worse than an earlier breakpoint of its own (orphans/widows two-pass).
@@ -438,6 +440,21 @@ export class BlockContainerAlgorithm {
 			breakToken: fragment.breakToken || null,
 			breakScore: fragment.breakToken ? this.#breakScore : BreakScore.PERFECT,
 		};
+	}
+
+	/**
+	 * Record what the rows in this fragment cannot supply: column widths come
+	 * from every row of the table (CSS2 §17.5.2), and a cell spanning in from
+	 * an earlier fragmentainer still takes up its columns.
+	 */
+	#recordTableGrid(fragment) {
+		const node = this.#node;
+		if (!node.isTable && !node.isTableSection) return;
+		if (node.isTable) fragment.tableData = node.tableData;
+		const firstRow = this.#childFragments.find((child) => child.node.isTableRow);
+		if (this.#breakToken && firstRow) {
+			firstRow.spanningCells = node.spanningCells(firstRow.node);
+		}
 	}
 
 	/**

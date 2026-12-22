@@ -22,6 +22,7 @@ import { CloneMap } from "./clone-map.js";
 /** @import { RegionConstraints } from "../resolvers/region-resolver.js" */
 /** @import { CounterSnapshot } from "./counter-state.js" */
 /** @import { BreakToken } from "./tokens.js" */
+/** @import { SpanningCell } from "../layout/table-grid.js" */
 
 /**
  * The output of a layout algorithm — a positioned fragment.
@@ -46,6 +47,17 @@ export class Fragment {
 		this.constraints = null;
 		/** @type {{columnWidth: number, columnGap: number, columnCount: number, columnHeight: number}|null} */
 		this.multicolData = null;
+		/**
+		 * Table broken across fragmentainers only: its used inline size and
+		 * column widths, in CSS pixels. A null column has no width of its own.
+		 * @type {{inlineSize: number, columnWidths: Array<number|null>}|null}
+		 */
+		this.tableData = null;
+		/**
+		 * Table row only: cells spanning in from rows on earlier fragmentainers.
+		 * @type {SpanningCell[]}
+		 */
+		this.spanningCells = [];
 		this.isRepeated = false;
 		this.truncateMarginBlockStart = false;
 		this.truncateMarginBlockEnd = false;
@@ -179,7 +191,11 @@ export class Fragment {
 			this.#buildMulticol(inputBreakToken, parentEl, cloneMap);
 		} else if (node.isInlineNode) {
 			this.#buildInline(inputBreakToken, parentEl);
-		} else if (this.hasBlockChildren || this.claimedChildren.length > 0) {
+		} else if (
+			this.hasBlockChildren ||
+			this.claimedChildren.length > 0 ||
+			this.spanningCells.length > 0
+		) {
 			const el = node.element.cloneNode(false);
 			if (this.isRepeated) el.setAttribute("data-repeated", "");
 			this.#applySplitAttributes(el, inputBreakToken);
@@ -244,11 +260,13 @@ export class Fragment {
 	 * Build the block-level child fragments into the clone of this box.
 	 */
 	#buildChildren(el, inputBreakToken, cloneMap) {
+		if (this.tableData) appendTableColumns(el, this.tableData);
 		// Grid rows and flex lines are anonymous: several child fragments can
 		// share this node, and each must take its own token.
 		const taken = inputBreakToken ? new Set() : null;
 		for (const child of this.childFragments) {
 			if (!child.node) continue;
+			this.#buildSpanningCells(child.node, el, cloneMap);
 			if (
 				child.node.element &&
 				!shouldBuildPseudo(child.node.element, inputBreakToken, this.breakToken)
@@ -269,6 +287,25 @@ export class Fragment {
 				const built = previous ? previous.nextElementSibling : el.firstElementChild;
 				if (built) applyGridRows(built, child);
 			}
+		}
+		this.#buildSpanningCells(null, el, cloneMap);
+	}
+
+	/**
+	 * Hold the columns of the spanning cells that come just before one of the
+	 * row's own cells, or after its last when `before` is null.
+	 */
+	#buildSpanningCells(before, rowEl, cloneMap) {
+		for (const spanning of this.spanningCells) {
+			if (spanning.before !== before) continue;
+			const { node, rowSpan } = spanning;
+			const el = node.element.cloneNode(false);
+			el.setAttribute("rowspan", rowSpan);
+			el.setAttribute("data-split-from", "");
+			el.setAttribute("data-past-block-end", "");
+			if (node.hasOrthogonalFlow) el.setAttribute("data-orthogonal", "");
+			cloneMap.track(el, node.element);
+			rowEl.appendChild(el);
 		}
 	}
 
@@ -674,6 +711,24 @@ export class Fragment {
 function applyGridRows(el, item) {
 	el.setAttribute("data-grid-row-start", String(item.gridRowStart));
 	if (item.gridRowEnd !== null) el.setAttribute("data-grid-row-end", String(item.gridRowEnd));
+}
+
+/**
+ * Add columns with the widths of the whole table, which the override sheet
+ * lays this fragment of it out with.
+ *
+ * @param {Element} table
+ * @param {{ inlineSize: number, columnWidths: Array<number|null> }} tableData
+ */
+function appendTableColumns(table, { inlineSize, columnWidths }) {
+	table.setAttribute("data-table-inline-size", inlineSize);
+	const group = document.createElement("colgroup");
+	for (const width of columnWidths) {
+		const column = document.createElement("col");
+		if (width !== null) column.setAttribute("data-table-column", width);
+		group.appendChild(column);
+	}
+	table.appendChild(group);
 }
 
 /**

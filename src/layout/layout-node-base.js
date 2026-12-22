@@ -325,6 +325,14 @@ export class LayoutNode {
 	get cells() {
 		return [];
 	}
+	/** @returns {{ inlineSize: number, columnWidths: Array<number|null> }|null} */
+	get tableData() {
+		return null;
+	}
+	/** @returns {import("./table-grid.js").SpanningCell[]} */
+	spanningCells(_row) {
+		return [];
+	}
 	get position() {
 		return "static";
 	}

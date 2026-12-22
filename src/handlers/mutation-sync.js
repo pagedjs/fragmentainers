@@ -8,6 +8,8 @@ const COMPOSITOR_ATTRS = new Set([
 	"data-align-last",
 	"data-past-block-end",
 	"data-table-continuation",
+	"data-table-inline-size",
+	"data-table-column",
 	"data-block-size",
 	"data-block-slice",
 	"data-slice-offset",

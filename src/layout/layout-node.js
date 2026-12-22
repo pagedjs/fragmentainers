@@ -12,6 +12,7 @@ import { flowAxes, HORIZONTAL_AXES } from "./flow-axes.js";
 import { LayoutNode } from "./layout-node-base.js";
 import { boxValue } from "../measurement/box-tree.js";
 import { collectThroughMarginEnd } from "./margin-collapsing.js";
+import { placeCells } from "./table-grid.js";
 
 // Box decoration break (node.boxDecorationBreak)
 export const BOX_DECORATION_SLICE = "slice";
@@ -90,8 +91,10 @@ export class DOMLayoutNode extends LayoutNode {
 	/** @type {{ nodes: Node[], displays: Array<string|null> }|null} */
 	#flowChildNodes = null;
 	#flowChildNodesEpoch = -1;
+	/** @type {ReturnType<typeof placeCells>|null} */
+	#placedCells = null;
 	#isInlineFormattingContext = null;
-	/** @type {{ epoch: number, rect: DOMRect|null, intrinsicBlockSize: number|null, cumulativeHeights: Float64Array|null, padding: number[]|null, lineHeight: number|null }|null} */
+	/** @type {{ epoch: number, rect: DOMRect|null, intrinsicBlockSize: number|null, cumulativeHeights: Float64Array|null, padding: number[]|null, lineHeight: number|null, tableData: { inlineSize: number, columnWidths: Array<number|null> }|null }|null} */
 	#box = null;
 	/** @type {number|undefined} */
 	#borderSpacingBlock = undefined;
@@ -729,6 +732,7 @@ export class DOMLayoutNode extends LayoutNode {
 
 	setChildren(children) {
 		this.#children = children;
+		this.#placedCells = null;
 		if (this.#box) this.#box.cumulativeHeights = null;
 	}
 
@@ -739,11 +743,13 @@ export class DOMLayoutNode extends LayoutNode {
 	 */
 	invalidateStructure() {
 		this.#children = null;
+		this.#placedCells = null;
 		this.#flowChildNodes = null;
 		this.#isInlineFormattingContext = null;
 		if (this.#box) {
 			this.#box.intrinsicBlockSize = null;
 			this.#box.cumulativeHeights = null;
+			this.#box.tableData = null;
 		}
 	}
 
@@ -759,6 +765,7 @@ export class DOMLayoutNode extends LayoutNode {
 				cumulativeHeights: null,
 				padding: null,
 				lineHeight: null,
+				tableData: null,
 			};
 		}
 		return this.#box;
@@ -939,6 +946,49 @@ export class DOMLayoutNode extends LayoutNode {
 	get cells() {
 		if (!this.isTableRow) return [];
 		return this.children;
+	}
+
+	get #cellPlacement() {
+		this.#placedCells ??= placeCells(this.children.filter((child) => child.isTableRow));
+		return this.#placedCells;
+	}
+
+	/**
+	 * The table's used inline size and those of its columns, border-box px. A
+	 * column that only cells spanning several columns cover is null.
+	 *
+	 * @returns {{ inlineSize: number, columnWidths: Array<number|null> }}
+	 */
+	get tableData() {
+		return boxValue(
+			this,
+			this.#currentBox(),
+			"tableData",
+			() => this.#readTableData(),
+			({ inlineSize, columnWidths }) => [inlineSize, ...columnWidths],
+		);
+	}
+
+	#readTableData() {
+		const columnWidths = [];
+		for (const group of [this, ...this.children.filter((child) => child.isTableSection)]) {
+			const { columnCells } = group.#cellPlacement;
+			for (let i = 0; i < columnCells.length; i++) {
+				columnWidths[i] ??= columnCells[i]?.inlineSize ?? null;
+			}
+		}
+		return { inlineSize: this.inlineSize, columnWidths };
+	}
+
+	/**
+	 * The cells spanning into one of this table's or row group's rows from the
+	 * rows before it.
+	 *
+	 * @param {LayoutNode} row
+	 * @returns {import("./table-grid.js").SpanningCell[]}
+	 */
+	spanningCells(row) {
+		return this.#cellPlacement.spanningCells.get(row) ?? [];
 	}
 }
 

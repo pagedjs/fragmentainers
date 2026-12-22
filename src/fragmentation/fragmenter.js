@@ -156,6 +156,27 @@ function fragmentOutputsEqual(left, right) {
 	return true;
 }
 
+function tableDataEqual(left, right) {
+	if (left === right) return true;
+	if (!left || !right || left.inlineSize !== right.inlineSize) return false;
+	return (
+		left.columnWidths.length === right.columnWidths.length &&
+		left.columnWidths.every((width, i) => width === right.columnWidths[i])
+	);
+}
+
+function spanningCellsEqual(left, right) {
+	return (
+		left.length === right.length &&
+		left.every(
+			(cell, i) =>
+				cell.node === right[i].node &&
+				cell.before === right[i].before &&
+				cell.rowSpan === right[i].rowSpan,
+		)
+	);
+}
+
 // Equal on every field Fragment#build and FragmentationContext read.
 // Constraints are left out: they are resolved from the fragmentainer index and
 // the incoming break token, which the callers have already matched.
@@ -193,6 +214,8 @@ function fragmentTreesEqual(left, right) {
 	) {
 		return false;
 	}
+	if (!tableDataEqual(left.tableData, right.tableData)) return false;
+	if (!spanningCellsEqual(left.spanningCells, right.spanningCells)) return false;
 	if (left.childFragments.length !== right.childFragments.length) return false;
 	return left.childFragments.every((child, i) => fragmentTreesEqual(child, right.childFragments[i]));
 }

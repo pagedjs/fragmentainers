@@ -175,6 +175,20 @@ ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
   min-block-size: 0 !important;
 }
 
+/* A fragment holds only some of the rows that size the columns. Fixed layout
+   takes the widths from the columns (CSS2 §17.5.2.1). */
+[data-table-inline-size] {
+  table-layout: fixed !important;
+  box-sizing: border-box !important;
+  min-inline-size: 0 !important;
+  max-inline-size: none !important;
+  inline-size: attr(data-table-inline-size px) !important;
+}
+
+[data-table-column] {
+  inline-size: attr(data-table-column px) !important;
+}
+
 /* An independently sized fragment: the value is the used CSS block size. */
 [data-block-size] {
   min-block-size: 0 !important;
