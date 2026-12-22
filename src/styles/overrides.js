@@ -51,13 +51,18 @@ ${box}[data-past-block-end] {
 const OVERRIDES_TEXT = `
 [data-split-from] {
   text-indent: unset !important;
-  margin-block-start: unset !important;
   initial-letter: unset !important;
   counter-increment: unset !important;
   counter-set: unset !important;
 }
 
-[data-split-from]:not([data-box-decoration-clone]) {
+/* An orthogonal box's logical edges do not lie at the break, and the slice
+   that shows the box clips the edges that do. */
+[data-split-from]:where(:not([data-orthogonal])) {
+  margin-block-start: unset !important;
+}
+
+[data-split-from]:not([data-box-decoration-clone]):where(:not([data-orthogonal])) {
   padding-block-start: unset !important;
   border-block-start: none !important;
 }
@@ -99,11 +104,11 @@ li[data-split-from] {
 
 /* First fragments that continue (NOT the last) */
 
-[data-split-to] {
+[data-split-to]:where(:not([data-orthogonal])) {
   margin-block-end: unset !important;
 }
 
-[data-split-to]:not([data-box-decoration-clone]) {
+[data-split-to]:not([data-box-decoration-clone]):where(:not([data-orthogonal])) {
   padding-block-end: unset !important;
   border-block-end: none !important;
 }
