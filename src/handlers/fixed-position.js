@@ -1,11 +1,11 @@
 import { LayoutHandler } from "./handler.js";
-import { markPersistent, clearPersistent, PERSISTENT_ATTR } from "../markers.js";
-import { ConstraintSpace } from "../fragmentation/constraint-space.js";
-import { FRAGMENTATION_NONE, FRAGMENTATION_PAGE } from "../fragmentation/constraint-space.js";
+import { clearPersistent, PERSISTENT_ATTR } from "../markers.js";
+import { FRAGMENTATION_PAGE } from "../fragmentation/constraint-space.js";
+import { flowAxes } from "../layout/flow-axes.js";
+import { collapseMargins } from "../layout/margin-collapsing.js";
 import { compareSpecificity, selectorSpecificity, splitSelectorList } from "../styles/selector-utils.js";
 import { wrappersActive } from "../styles/walk-rules.js";
 import { STYLE_ATTRIBUTE, cascadedValue, layerOf } from "../styles/css-wide-keywords.js";
-import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
 
 const MARKER_OWNER = "fixed-position";
 
@@ -15,80 +15,83 @@ const MAY_BE_FIXED = /\bposition\s*:[^;}]*(fixed|var\(|inherit|unset|revert)/i;
 // Content that can make an element fixed without a processed rule.
 const INLINE_CANDIDATES = "[style*=fixed i], [style*=\"var(\" i], style, link";
 
-const ANCHOR_BLOCK_START = "block-start";
-const ANCHOR_BLOCK_END = "block-end";
-const ANCHOR_OVERLAY = "overlay";
+/** @import { ChildClaim } from "./handler.js" */
+/** @import { LayoutNode } from "../layout/layout-node-base.js" */
 
 /**
- * Classify which edge of the page a fixed element anchors to.
- * Reads the element's specified (inline) styles rather than computed
- * values, because computed style resolves `top` from `bottom + height`
- * even when the author only specified `bottom`.
+ * Where a fixed box would be if it were static, in CSS pixels from the page's
+ * content edges.
  *
- * @param {HTMLElement} element - The DOM element
- * @param {import("../layout/flow-axes.js").FlowAxes} axes - The flow's axes,
- *   which give the physical insets at its block start and end
- * @returns {string} ANCHOR_BLOCK_START | ANCHOR_BLOCK_END | ANCHOR_OVERLAY
+ * @typedef {object} StaticPosition
+ * @property {Element} source
+ * @property {number} blockStart - Infinity on pages before the box is reached
+ * @property {number} inlineStart
+ * @property {number} inlineEnd
+ * @property {string} direction - Computed `direction` of the box's parent
+ * @property {boolean} isNested - Whether the box is inside other flow content
  */
-function classifyAnchorEdge(element, axes) {
-	const specified = element.style;
-	const isSet = (property) => {
-		const value = specified.getPropertyValue(property);
-		return value !== "" && value !== "auto";
-	};
-	const hasStart = isSet(axes.blockStartSide) || isSet("inset-block-start");
-	const hasEnd = isSet(axes.blockEndSide) || isSet("inset-block-end");
 
-	if (hasEnd && !hasStart) return ANCHOR_BLOCK_END;
-	if (hasStart) return ANCHOR_BLOCK_START;
-	return ANCHOR_OVERLAY;
+const POSITION_FIELDS = ["source", "blockStart", "inlineStart", "inlineEnd", "direction", "isNested"];
+
+/**
+ * @param {readonly StaticPosition[]} left
+ * @param {readonly StaticPosition[]} right
+ * @returns {boolean}
+ */
+function positionsEqual(left, right) {
+	return (
+		left.length === right.length &&
+		left.every((position, i) => POSITION_FIELDS.every((field) => position[field] === right[i][field]))
+	);
 }
 
 /**
- * Layout module for position: fixed elements in paged media.
+ * The block-end margin of the content a fixed box follows, which its own
+ * block-start margin was collapsed with.
  *
- * CSS 2.1 §9.6.1 requires that fixed-positioned boxes repeat on every
- * page. This module claims fixed children from normal flow, reserves
- * space at the block-start/block-end of each page, and clones the
- * elements into every rendered fragmentainer.
+ * @param {LayoutNode} container
+ * @param {LayoutNode} child
+ * @returns {number|null} Null when the box follows no content
+ */
+function precedingMargin(container, child) {
+	// Flex items' margins do not collapse (CSS Flexbox §3).
+	if (container.display?.endsWith("flex")) return 0;
+	const children = container.children;
+	const previous = children.slice(0, children.indexOf(child)).findLast((node) => !node.isOutOfFlow);
+	if (!previous) return null;
+	return collapseMargins(previous.marginBlockEnd || 0, previous.collapsedMarginBlockEnd || 0);
+}
+
+/**
+ * Layout handler for `position: fixed` elements in paged media.
  *
- * Only active in page fragmentation — fixed elements are viewport-relative
- * in column/region contexts and don't participate in those flows.
- *
- * @returns {FixedPosition} Fixed-position layout handler
+ * CSS Positioned Layout 3 §2 / CSS 2.1 §9.6.1: fixed boxes are out of flow,
+ * reserve no space, and repeat on every page. Insets resolve against the
+ * fragmentainer box, and a box whose insets are auto takes its static position
+ * (CSS2 §10.6.4) from the page it is first reached on.
  */
 class FixedPosition extends LayoutHandler {
 	#positions = [];
 	#nested = [];
-	// Marked element → the marker value it had before, null when absent.
-	#marked = new Map();
-	#walk = { rootNode: null, children: null, nodes: [] };
-	// Whether a processed rule, at any nesting depth or in any group, can
-	// make an element fixed.
+	#walk = { rootNode: null, children: null, boxes: null };
+	/** @type {(readonly StaticPosition[])[]} Lists returned so far, for `#intern()`. */
+	#lists = [];
 	#fixedRule = false;
-	// Whether any element can compute position: fixed; false skips the walk.
 	#possible = true;
 
-	resetRules() {
+	destroy() {
 		this.#positions = [];
 		this.#nested = [];
-		this.#fixedRule = false;
+		this.#walk = { rootNode: null, children: null, boxes: null };
+		this.#lists = [];
 	}
 
-	destroy() {
-		this.#nested = [];
-		this.#marked.clear();
-		this.#walk = { rootNode: null, children: null, nodes: [] };
-	}
-
-	claim({ node }) {
-		return this.#possible && node.position === "fixed";
+	claimChild({ child }) {
+		return this.#possible && child.position === "fixed";
 	}
 
 	matchRule({ rule, wrappers = [] }) {
 		const position = rule.style.getPropertyValue("position").trim();
-		// The rule walk stops at style rules, and skips inactive groups only
-		// for the selector list below: nested rules are read from the text.
 		if (!this.#fixedRule && (
 			MAY_BE_FIXED.test(`position:${position}`) ||
 			(rule.cssRules?.length > 0 && MAY_BE_FIXED.test(rule.cssText))
@@ -104,7 +107,6 @@ class FixedPosition extends LayoutHandler {
 	}
 
 	prepareContent({ content }) {
-		// Detached segments have no computed styles. Resolve only candidates for fixed positioning.
 		const selectors = ["[style*=fixed i]"];
 		for (const rule of this.#positions) {
 			if (rule.position === "fixed") selectors.push(rule.selector);
@@ -119,7 +121,6 @@ class FixedPosition extends LayoutHandler {
 			);
 			let lastFixed;
 			for (const el of candidates) {
-				// Document order: the previous fixed box's deep clone covers its descendants.
 				if (lastFixed?.contains(el) || !this.#isFixed(el)) continue;
 				lastFixed = el;
 				fixed.add(el);
@@ -128,35 +129,14 @@ class FixedPosition extends LayoutHandler {
 		}
 		for (const el of content.children) {
 			if (fixed.has(el)) {
-				if (!this.#marked.has(el)) this.#marked.set(el, el.getAttribute(PERSISTENT_ATTR));
-				markPersistent(el, MARKER_OWNER);
+				this.stamps.setAttribute(el, PERSISTENT_ATTR, MARKER_OWNER);
 			} else {
-				// Content may be re-prepared after a style change; drop a
-				// marker this handler set on a previous run, never a caller's.
 				clearPersistent(el, MARKER_OWNER);
 			}
 		}
 	}
 
-	restoreContent() {
-		for (const [el, previous] of this.#marked) {
-			if (el.getAttribute(PERSISTENT_ATTR) !== MARKER_OWNER) continue;
-			if (previous === null) el.removeAttribute(PERSISTENT_ATTR);
-			else el.setAttribute(PERSISTENT_ATTR, previous);
-		}
-		this.#marked.clear();
-	}
-
-	/**
-	 * Whether the element's declared `position` cascades to `fixed`. Detached
-	 * segments have no computed style, so the rules are matched by hand.
-	 *
-	 * @param {Element} el
-	 * @returns {boolean}
-	 */
 	#isFixed(el) {
-		// #positions is in ascending cascade order; the style attribute follows
-		// the rules of its importance.
 		const normal = [];
 		const important = [];
 		for (const rule of this.#positions) {
@@ -172,134 +152,182 @@ class FixedPosition extends LayoutHandler {
 			const target = el.style.getPropertyPriority("position") === "important" ? important : normal;
 			target.push({ value: inline, layer: STYLE_ATTRIBUTE });
 		}
-		// CSS Positioned Layout 3 §2: not inherited, initial `static`.
-		// Inherit: only a fixed parent would matter, and its deep clone already
-		// covers the child.
 		return cascadedValue([...normal, ...important], { initial: "static" }) === "fixed";
 	}
 
 	/**
-	 * The fixed-position boxes in the layout tree, at any depth. A fixed box
-	 * is monolithic, so its own subtree is not searched. Disconnected nodes
-	 * (the segmented measurer's lookahead boundary) are skipped: their
-	 * children have not been styled yet.
-	 *
-	 * The walk visits every node, so it runs once per tree arrangement rather
-	 * than once per fragmentainer, which would make layout quadratic in the
-	 * source size. Only `setChildren` on the root re-arranges a live tree
-	 * (segment swaps, measurer reattach), and it always installs a new child
-	 * array; a rebuilt tree is a new root.
+	 * The fixed boxes of the flow, by source element. A nested box of a segment
+	 * that is not being measured has no layout node.
 	 *
 	 * @param {LayoutNode} rootNode
-	 * @returns {LayoutNode[]}
+	 * @returns {Map<Element, { container: LayoutNode, child: LayoutNode }|null>|null}
+	 *   Null when there are none
 	 */
-	#fixedNodes(rootNode) {
+	#fixedBoxes(rootNode) {
 		const children = rootNode.children;
 		if (this.#walk.rootNode === rootNode && this.#walk.children === children) {
-			return this.#walk.nodes;
+			return this.#walk.boxes;
 		}
-		const nodes = [];
 		if (!this.#fixedRule && rootNode.element) {
 			this.#possible = rootNode.element.querySelector(INLINE_CANDIDATES) !== null;
 		}
-		if (!this.#possible) {
-			this.#walk = { rootNode, children, nodes };
-			return nodes;
-		}
-		const collect = (node) => {
-			for (const child of node.children) {
+		const boxes = new Map();
+		const collect = (container) => {
+			for (const child of container.children) {
 				if (child.element && !child.element.isConnected) continue;
-				if (this.claim({ node: child })) nodes.push(child);
+				if (child.position === "fixed") boxes.set(child.element, { container, child });
 				else collect(child);
 			}
 		};
-		collect(rootNode);
-		this.#walk = { rootNode, children, nodes };
-		return nodes;
+		if (this.#possible) {
+			collect(rootNode);
+			for (const source of this.#nested) {
+				if (!source.isConnected) boxes.set(source, null);
+			}
+		}
+		this.#walk = { rootNode, children, boxes: boxes.size > 0 ? boxes : null };
+		return this.#walk.boxes;
 	}
 
-	beforeContentLayout({ rootNode, constraintSpace, layoutChild }) {
+	beforeFragmentLayout({ node, constraintSpace, breakData: recorded = [] }) {
 		if (constraintSpace.fragmentationType !== FRAGMENTATION_PAGE) return null;
+		const boxes = this.#fixedBoxes(node);
+		return boxes && { data: { node, boxes, recorded } };
+	}
 
-		let reservedBlockStart = 0;
-		let reservedBlockEnd = 0;
-		const placed = new Map();
-		let hasNested = false;
-		const axes = this.context?.axes ?? HORIZONTAL_AXES;
-
-		for (const child of this.#fixedNodes(rootNode)) {
-			if (child.element && !child.element.isConnected) continue;
-			const fixedSpace = new ConstraintSpace({
-				availableInlineSize: constraintSpace.availableInlineSize,
-				availableBlockSize: constraintSpace.fragmentainerBlockSize,
-				fragmentainerBlockSize: constraintSpace.fragmentainerBlockSize,
-				fragmentationType: FRAGMENTATION_NONE,
-			});
-
-			const result = layoutChild(child, fixedSpace);
-
-			let anchorEdge = ANCHOR_OVERLAY;
-			if (child.element) {
-				anchorEdge = classifyAnchorEdge(child.element, axes);
-			}
-
-			const nested = child.element?.parentElement !== rootNode.element;
-			if (nested) hasNested = true;
-			placed.set(child.element, { anchorEdge, nested });
-
-			if (anchorEdge === ANCHOR_BLOCK_START) {
-				reservedBlockStart += result.fragment.blockSize;
-			} else if (anchorEdge === ANCHOR_BLOCK_END) {
-				reservedBlockEnd += result.fragment.blockSize;
-			}
-		}
-		// A nested box in a detached segment repeats without a live layout node.
-		for (const source of this.#nested) {
-			if (!source.isConnected) {
-				placed.set(source, { anchorEdge: classifyAnchorEdge(source, axes), nested: true });
-			}
-		}
-
-		return {
-			reservedBlockStart,
-			reservedBlockEnd,
-			compose:
-				placed.size > 0
-					? ({ element: wrapper }) => {
-							wrapper.style.setProperty("position", "relative");
-							const cloneMap = rootNode.hasContext ? rootNode.context.cloneMap : null;
-							// A parent with only fixed children is composed as a deep-cloned leaf.
-							if (hasNested && cloneMap) {
-								for (const el of wrapper.querySelectorAll("*")) {
-									if (placed.has(cloneMap.get(el))) el.remove();
-								}
-							}
-							for (const [source, { anchorEdge, nested }] of placed) {
-								const clone = source.cloneNode(true);
-								cloneMap?.trackDeep(clone, source);
-								clone.style.setProperty("position", "absolute");
-								// An inline `!important` physical inset on the same side would
-								// outrank the logical writes below.
-								clone.style.removeProperty(axes.blockStartSide);
-								clone.style.removeProperty(axes.blockEndSide);
-								if (!nested) {
-									clone.style.removeProperty(axes.inlineStartSide);
-									clone.style.removeProperty(axes.inlineEndSide);
-									clone.style.setProperty("inset-inline-start", "0");
-									clone.style.setProperty("inset-inline-end", "0");
-								}
-								if (anchorEdge === ANCHOR_BLOCK_END) {
-									clone.style.setProperty("inset-block-start", "auto");
-									clone.style.setProperty("inset-block-end", "0");
-								} else {
-									clone.style.setProperty("inset-block-start", "0");
-									clone.style.setProperty("inset-block-end", "auto");
-								}
-								wrapper.appendChild(clone);
-							}
-						}
-					: null,
+	afterFragmentLayout({ fragment, claims, data, constraintSpace }) {
+		if (!data) return null;
+		const { node, boxes, recorded } = data;
+		let boundary;
+		const isReached = (source) => {
+			boundary ??= this.context?.sourceOrder?.boundary(fragment.breakToken);
+			return !boundary?.isAtOrAfter(source);
 		};
+
+		const known = new Map(recorded.map((position) => [position.source, position]));
+		const next = [...recorded];
+		for (const claim of claims) {
+			const source = claim.child.element;
+			// A top-level box is measured with every segment, so it can be claimed
+			// before its source position and again after it.
+			if (known.has(source) || !boxes.get(source) || !isReached(source)) continue;
+			// Offsets inside a column or an unfragmented box are not page offsets.
+			if (claim.constraintSpace.fragmentationType !== FRAGMENTATION_PAGE) continue;
+			const { container } = boxes.get(source);
+			const position = {
+				source,
+				isNested: container !== node,
+				blockStart: this.#staticBlockStart(claim, container, node, constraintSpace),
+				...this.#staticInlineEdges(claim, node),
+			};
+			// A box after content that fills the page belongs to the next one.
+			const isPastEnd = position.blockStart >= claim.constraintSpace.fragmentainerBlockSize;
+			known.set(source, isPastEnd ? { ...position, blockStart: Infinity } : position);
+			next.push(isPastEnd ? { ...position, blockStart: 0 } : position);
+		}
+
+		const positions = Array.from(boxes, ([source, box]) => known.get(source) ?? {
+			source,
+			isNested: box?.container !== node,
+			blockStart: isReached(source) ? 0 : Infinity,
+			inlineStart: 0,
+			inlineEnd: 0,
+			direction: this.context?.axes?.direction ?? "ltr",
+		});
+		return {
+			data: this.#intern(positions),
+			breakData: next.length > 0 ? this.#intern(next) : undefined,
+		};
+	}
+
+	/**
+	 * The engine compares handler values by identity, so equal lists have to be
+	 * the same object for a fragmentainer to count as unchanged.
+	 *
+	 * @param {readonly StaticPosition[]} positions
+	 * @returns {readonly StaticPosition[]}
+	 */
+	#intern(positions) {
+		const equal = this.#lists.find((list) => positionsEqual(list, positions));
+		if (equal) return equal;
+		this.#lists.push(positions);
+		return positions;
+	}
+
+	/**
+	 * The claim's offset is below the box's own margin, which the composed copy
+	 * applies again.
+	 *
+	 * @param {ChildClaim} claim
+	 * @param {LayoutNode} container
+	 * @param {LayoutNode} rootNode
+	 * @param {import("../fragmentation/constraint-space.js").ConstraintSpace} pageSpace
+	 * @returns {number}
+	 */
+	#staticBlockStart({ child, constraintSpace }, container, rootNode, pageSpace) {
+		const offset = constraintSpace.blockOffsetInFragmentainer;
+		const margin = child.marginBlockStart || 0;
+		if (margin === 0) return offset;
+		const bodyMargin = container === rootNode ? pageSpace.bodyMarginBlockStart || 0 : 0;
+		const preceding = precedingMargin(container, child) ?? bodyMargin;
+		return offset - collapseMargins(preceding, margin) + preceding;
+	}
+
+	/**
+	 * @param {ChildClaim} claim
+	 * @param {LayoutNode} rootNode
+	 * @returns {{ inlineStart: number, inlineEnd: number, direction: string }}
+	 */
+	#staticInlineEdges({ child, edges }, rootNode) {
+		const parent = child.element.parentElement;
+		const { writingMode, direction: flowDirection } = this.context?.axes ?? flowAxes();
+		const { direction } = getComputedStyle(parent);
+		const page = rootNode.element.getBoundingClientRect();
+		const box = parent.getBoundingClientRect();
+		const { inlineStartSide, inlineEndSide } = flowAxes(writingMode, direction);
+		const start = Math.abs(box[inlineStartSide] - page[inlineStartSide]) + edges.inlineStart;
+		const end = Math.abs(box[inlineEndSide] - page[inlineEndSide]) + edges.inlineEnd;
+		return direction === flowDirection
+			? { inlineStart: start, inlineEnd: end, direction }
+			: { inlineStart: end, inlineEnd: start, direction };
+	}
+
+	composeFragment({ element: page, fragment, data: positions }) {
+		if (!positions) return;
+		page.style.setProperty("position", "relative");
+		const cloneMap = this.context?.cloneMap ?? null;
+		if (cloneMap && positions.some(({ isNested }) => isNested)) {
+			const sources = new Set(positions.map(({ source }) => source));
+			for (const el of page.querySelectorAll("*")) {
+				if (sources.has(cloneMap.get(el))) el.remove();
+			}
+		}
+		// The body margin the page element carries is part of the layout offsets.
+		const bodyMargin = fragment.isFirst ? fragment.bodyMarginOffset ?? 0 : 0;
+		for (const { source, blockStart, inlineStart, inlineEnd, direction } of positions) {
+			// Page-sized, so that the copy's insets resolve against the page.
+			const frame = document.createElement("div");
+			frame.dataset.fixedFrame = "";
+			frame.style.setProperty("position", "absolute");
+			frame.style.setProperty("inset", "0");
+			const container = document.createElement("div");
+			container.style.setProperty("block-size", "100%");
+			container.style.setProperty("margin-inline", `${inlineStart}px ${inlineEnd}px`);
+			container.style.setProperty("direction", direction);
+			// The page clips what lies past its end. The spacer is longer than the
+			// page so that a negative margin on the copy cannot pull it back in.
+			const spacer = document.createElement("div");
+			spacer.style.setProperty(
+				"block-size",
+				blockStart === Infinity ? "200%" : `${blockStart - bodyMargin}px`,
+			);
+			const clone = source.cloneNode(true);
+			cloneMap?.trackDeep(clone, source);
+			clone.style.setProperty("position", "absolute");
+			container.append(spacer, clone);
+			frame.append(container);
+			page.append(frame);
+		}
 	}
 }
 

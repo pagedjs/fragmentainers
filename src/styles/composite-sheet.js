@@ -19,14 +19,15 @@ function sheetText(sheet) {
  *
  *   `@layer { UA defaults }`             — lowest priority, page-based flows only
  *   body-rewriter rules                  — unlayered, normal
+ *   engine line-height rules             — unlayered
  *   handler sheets                       — unlayered
  *   OVERRIDES                            — unlayered, !important, last
  *
  * Source order within `!important` rules decides cascade tiebreaks; OVERRIDES
  * sits last so split-edge rules win over handler sheets.
  *
- * @param {CSSStyleSheet[]} handlerSheets — per-flow sheets from
- *   handlers.getAdoptedSheets() (EmulatePrintPixelRatio)
+ * @param {CSSStyleSheet[]} handlerSheets — the flow's `context.styleSheets`,
+ *   engine sheet first
  * @param {CSSStyleSheet|null} injectedSheet — handler-rule sheet appended
  *   by registry.processRules(); included verbatim
  * @param {{ isPageBased?: boolean, withUaLayer?: boolean }} [options] — `isPageBased`

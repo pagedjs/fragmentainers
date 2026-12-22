@@ -131,9 +131,9 @@ export class BlockBreakToken extends BreakToken {
 	}
 
 	/**
-	 * The whole subtree finished on an earlier fragmentainer while a sibling
-	 * in a parallel flow continued. Nothing is rendered for it, but its box
-	 * stays so the track it holds does not collapse.
+	 * The whole subtree finished on an earlier fragmentainer while a parallel
+	 * flow continued. Nothing is rendered for it, but a box beside a sibling
+	 * that continues stays, so the track it holds does not collapse.
 	 */
 	get isComplete() {
 		return this.isAtBlockEnd && this.childBreakTokens.length === 0;
@@ -178,6 +178,20 @@ export class BlockBreakToken extends BreakToken {
 		token.isBreakBefore = true;
 		token.isForcedBreak = isForcedBreak;
 		if (forcedBreakValue) token.forcedBreakValue = forcedBreakValue;
+		return token;
+	}
+
+	/**
+	 * The incoming token hooks receive for the main flow's root on a
+	 * fragmentainer after the end of its content.
+	 *
+	 * @param {LayoutNode} node
+	 * @returns {BlockBreakToken}
+	 */
+	static createComplete(node) {
+		const token = new BlockBreakToken(node);
+		token.isAtBlockEnd = true;
+		token.hasSeenAllChildren = true;
 		return token;
 	}
 

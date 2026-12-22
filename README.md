@@ -167,6 +167,9 @@ import { PageFloat } from "@pagedjs/fragmentainers/handlers.js";
 Fragmenter.handlers.push(PageFloat);
 ```
 
+A page float that does not fit on the page it belongs to moves to the next one,
+and the content after it fills the page.
+
 See [Layout Handlers](docs/handlers.md) for registration and hook timing.
 
 ## Emulate Print Pixel Ratio

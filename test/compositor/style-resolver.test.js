@@ -226,7 +226,7 @@ test.describe("rewriteSiblingSelectors", () => {
 test.describe("StyleResolver", () => {
 	test("stamps sibling matches on the whole source and restores data-ref", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { StyleResolver } = await import("/src/handlers/style-resolver.js");
+			const { StyleResolver } = await import("/src/measurement/passes/style-resolver.js");
 			const { siblingSelectorToken } = await import("/src/styles/sibling-selectors.js");
 			const sheet = new CSSStyleSheet();
 			sheet.replaceSync("li:first-child { color: red } h2 + p { color: blue }");

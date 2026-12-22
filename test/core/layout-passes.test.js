@@ -9,7 +9,7 @@ test.describe("Fragmenter layout passes", () => {
 			class PassProbe extends LayoutHandler {
 				init() {
 					this.laidOut = 0;
-					this.afterPass = 0;
+					this.afterPassCount = 0;
 					this.composed = 0;
 					this.passesAtCompose = [];
 				}
@@ -20,19 +20,19 @@ test.describe("Fragmenter layout passes", () => {
 					}
 				}
 
-				afterContentLayout() {
+				afterFragmentLayout() {
 					this.laidOut++;
 					return null;
 				}
 
-				afterLayoutPass() {
-					this.afterPass++;
+				afterPass() {
+					this.afterPassCount++;
 					return null;
 				}
 
 				afterCompose() {
 					this.composed++;
-					this.passesAtCompose.push(this.afterPass);
+					this.passesAtCompose.push(this.afterPassCount);
 				}
 			}
 
@@ -72,7 +72,7 @@ test.describe("Fragmenter layout passes", () => {
 				const registeredProbe = registered.handlers.get(PassProbe);
 				const firstState = {
 					laidOut: registeredProbe.laidOut,
-					afterPass: registeredProbe.afterPass,
+					afterPass: registeredProbe.afterPassCount,
 					composed: registeredProbe.composed,
 				};
 				const remaining = [registered.next(), registered.next(), registered.next()];
@@ -82,7 +82,7 @@ test.describe("Fragmenter layout passes", () => {
 						index: ordinaryFirst.value.fragmentIndex,
 						done: ordinaryFirst.done,
 						laidOut: ordinaryProbe.laidOut,
-						afterPass: ordinaryProbe.afterPass,
+						afterPass: ordinaryProbe.afterPassCount,
 						composed: ordinaryProbe.composed,
 					},
 					registered: {
@@ -146,21 +146,17 @@ test.describe("Fragmenter layout passes", () => {
 					}
 				}
 
-				afterMeasurement({ root, pass, segment }) {
+				afterMeasure({ root, pass, segment }) {
 					this.target = root.querySelector("#target");
 					hooks.push({ hook: "measure", pass, segment });
 				}
 
-				beforeLayoutPass(context) {
-					hooks.push({ hook: "before", pass: context.pass, fromIndex: context.fromIndex });
-				}
-
-				afterContentLayout() {
+				afterFragmentLayout() {
 					layoutCount++;
 					return null;
 				}
 
-				afterLayoutPass(context) {
+				afterPass(context) {
 					const locations = context.locate(this.target).map(({ index, isContinuation }) => ({
 						index,
 						isContinuation,
@@ -237,7 +233,6 @@ test.describe("Fragmenter layout passes", () => {
 				fromIndex: 0,
 				locations: [{ index: 1, isContinuation: false }],
 			},
-			{ hook: "before", pass: 1, fromIndex: 1 },
 			{
 				hook: "after",
 				pass: 1,
@@ -266,15 +261,11 @@ test.describe("Fragmenter layout passes", () => {
 					}
 				}
 
-				afterMeasurement({ root }) {
+				afterMeasure({ root }) {
 					this.target = root.querySelector("#target");
 				}
 
-				beforeLayoutPass(context) {
-					hooks.push({ hook: "before", pass: context.pass, fromIndex: context.fromIndex });
-				}
-
-				afterLayoutPass(context) {
+				afterPass(context) {
 					hooks.push({ hook: "after", pass: context.pass, fromIndex: context.fromIndex });
 					if (context.pass === 0) {
 						initialFragments = [...context.fragments];
@@ -340,7 +331,6 @@ test.describe("Fragmenter layout passes", () => {
 
 		expect(result.hooks).toEqual([
 			{ hook: "after", pass: 0, fromIndex: 0 },
-			{ hook: "before", pass: 1, fromIndex: 1 },
 			{ hook: "after", pass: 1, fromIndex: 1 },
 		]);
 		expect(result.identity).toEqual([true, false, false, false]);
@@ -359,11 +349,11 @@ test.describe("Fragmenter layout passes", () => {
 					}
 				}
 
-				afterMeasurement({ root }) {
+				afterMeasure({ root }) {
 					this.target = root.querySelector("#target");
 				}
 
-				afterLayoutPass(context) {
+				afterPass(context) {
 					if (context.pass > 0) return null;
 					this.target.style.setProperty("--resolved-height", "100px");
 					return { invalidate: [this.target] };
@@ -443,16 +433,12 @@ test.describe("Fragmenter layout passes", () => {
 					}
 				}
 
-				afterMeasurement({ root, pass, segment }) {
+				afterMeasure({ root, pass, segment }) {
 					this.root = root;
 					hooks.push({ hook: "measure", pass, segment });
 				}
 
-				beforeLayoutPass(context) {
-					hooks.push({ hook: "before", pass: context.pass, fromIndex: context.fromIndex });
-				}
-
-				afterLayoutPass(context) {
+				afterPass(context) {
 					hooks.push({ hook: "after", pass: context.pass, fromIndex: context.fromIndex });
 					if (!requestedRebuild) {
 						requestedRebuild = true;
@@ -520,7 +506,6 @@ test.describe("Fragmenter layout passes", () => {
 		expect(result.hooks).toEqual([
 			{ hook: "measure", pass: 0, segment: 0 },
 			{ hook: "after", pass: 0, fromIndex: 0 },
-			{ hook: "before", pass: 1, fromIndex: 0 },
 			{ hook: "measure", pass: 1, segment: 0 },
 			{ hook: "after", pass: 1, fromIndex: 0 },
 		]);
@@ -546,11 +531,11 @@ test.describe("Fragmenter layout passes", () => {
 					}
 				}
 
-				afterMeasurement({ root }) {
+				afterMeasure({ root }) {
 					this.target = root.querySelector("#target");
 				}
 
-				afterLayoutPass(context) {
+				afterPass(context) {
 					passes.push(context.pass);
 					this.target.toggleAttribute("data-changing");
 					return { invalidate: [this.target] };
@@ -618,11 +603,11 @@ test.describe("Fragmenter layout passes", () => {
 					}
 				}
 
-				afterMeasurement({ root }) {
+				afterMeasure({ root }) {
 					this.target = root.querySelector("#changing-target");
 				}
 
-				afterLayoutPass() {
+				afterPass() {
 					this.target.toggleAttribute("data-changing");
 					return { invalidate: [this.target] };
 				}
@@ -682,15 +667,11 @@ test.describe("Fragmenter layout passes", () => {
 					}
 				}
 
-				afterMeasurement({ root }) {
+				afterMeasure({ root }) {
 					this.target = root.querySelector("#target");
 				}
 
-				beforeLayoutPass(context) {
-					hooks.push({ hook: "before", pass: context.pass, fromIndex: context.fromIndex });
-				}
-
-				afterLayoutPass(context) {
+				afterPass(context) {
 					hooks.push({ hook: "after", pass: context.pass, fromIndex: context.fromIndex });
 					if (context.pass === 0) {
 						this.target.toggleAttribute("data-resolved");
@@ -733,10 +714,8 @@ test.describe("Fragmenter layout passes", () => {
 
 		expect(result.hooks).toEqual([
 			{ hook: "after", pass: 0, fromIndex: 0 },
-			{ hook: "before", pass: 1, fromIndex: 1 },
 			{ hook: "after", pass: 1, fromIndex: 1 },
 			{ hook: "after", pass: 0, fromIndex: 0 },
-			{ hook: "before", pass: 1, fromIndex: 1 },
 			{ hook: "after", pass: 1, fromIndex: 1 },
 		]);
 		expect(result.initial).toEqual([100, 100, 100]);
@@ -754,11 +733,11 @@ test.describe("Fragmenter layout passes", () => {
 					}
 				}
 
-				afterMeasurement({ root }) {
+				afterMeasure({ root }) {
 					this.target = root.querySelector("#target");
 				}
 
-				afterLayoutPass(context) {
+				afterPass(context) {
 					if (context.pass > 0) return null;
 					this.target.style.setProperty("--resolved-value", "1");
 					return { invalidate: [this.target] };
@@ -822,11 +801,11 @@ test.describe("Fragmenter layout passes", () => {
 					}
 				}
 
-				afterMeasurement({ root }) {
+				afterMeasure({ root }) {
 					this.target = root.querySelector("#target");
 				}
 
-				afterLayoutPass(context) {
+				afterPass(context) {
 					if (context.pass > 0) return null;
 					this.target.style.setProperty("--resolved-height", "0px");
 					return { invalidate: [this.target] };
@@ -890,11 +869,11 @@ test.describe("Fragmenter layout passes", () => {
 					}
 				}
 
-				afterMeasurement({ root }) {
+				afterMeasure({ root }) {
 					this.target = root.querySelector("#target");
 				}
 
-				afterLayoutPass(context) {
+				afterPass(context) {
 					if (context.pass > 0) return null;
 					this.target.style.setProperty("--resolved-height", "300px");
 					return { invalidate: [this.target] };
@@ -959,11 +938,11 @@ test.describe("Fragmenter layout passes", () => {
 					}
 				}
 
-				afterMeasurement({ root }) {
+				afterMeasure({ root }) {
 					this.root = root;
 				}
 
-				afterLayoutPass() {
+				afterPass() {
 					if (requestedRebuild) return null;
 					requestedRebuild = true;
 					const added = document.createElement("div");
@@ -1045,11 +1024,11 @@ test.describe("Fragmenter layout passes", () => {
 					}
 				}
 
-				afterMeasurement({ root }) {
+				afterMeasure({ root }) {
 					this.target = root.querySelector("#target");
 				}
 
-				afterLayoutPass(context) {
+				afterPass(context) {
 					events.push(`pass ${context.pass}`);
 					if (context.pass > 0) return null;
 					this.target.style.setProperty("--resolved-value", "1");
@@ -1118,11 +1097,11 @@ test.describe("Fragmenter layout passes", () => {
 					}
 				}
 
-				afterMeasurement({ root }) {
+				afterMeasure({ root }) {
 					this.target = root.querySelector("#changing-target");
 				}
 
-				afterLayoutPass() {
+				afterPass() {
 					this.target.toggleAttribute("data-changing");
 					return { invalidate: [this.target] };
 				}
@@ -1177,16 +1156,16 @@ test.describe("Fragmenter layout passes", () => {
 					}
 				}
 
-				afterMeasurement({ root }) {
+				afterMeasure({ root }) {
 					this.target = root.querySelector("#target");
 				}
 
-				afterContentLayout() {
+				afterFragmentLayout() {
 					counts.laidOut++;
 					return null;
 				}
 
-				afterLayoutPass(context) {
+				afterPass(context) {
 					counts.passes++;
 					if (context.pass > 0) return null;
 					this.target.style.setProperty("--resolved-height", "100px");
@@ -1250,11 +1229,11 @@ test.describe("Fragmenter layout passes", () => {
 					}
 				}
 
-				afterMeasurement({ root }) {
+				afterMeasure({ root }) {
 					this.target = root.querySelector("#target");
 				}
 
-				afterLayoutPass(context) {
+				afterPass(context) {
 					passes.push(context.pass);
 					if (context.pass > 0) return null;
 					this.target.toggleAttribute("data-resolved");
@@ -1318,11 +1297,11 @@ test.describe("Fragmenter layout passes", () => {
 					}
 				}
 
-				afterMeasurement({ root }) {
+				afterMeasure({ root }) {
 					this.target = root.querySelector("#target");
 				}
 
-				afterLayoutPass(context) {
+				afterPass(context) {
 					if (context.pass > 0) return null;
 					this.target.style.setProperty("--resolved-height", "100px");
 					return { invalidate: [this.target] };
@@ -1384,11 +1363,11 @@ test.describe("Fragmenter layout passes", () => {
 					}
 				}
 
-				afterMeasurement({ root }) {
+				afterMeasure({ root }) {
 					this.target = root.querySelector("#target");
 				}
 
-				afterLayoutPass(context) {
+				afterPass(context) {
 					if (context.pass > 0) return null;
 					this.target.style.setProperty("--resolved-height", "100px");
 					return { invalidate: [this.target] };
@@ -1448,11 +1427,11 @@ test.describe("Fragmenter layout passes", () => {
 					}
 				}
 
-				afterMeasurement({ root }) {
+				afterMeasure({ root }) {
 					this.target = root.querySelector("#target");
 				}
 
-				afterLayoutPass(context) {
+				afterPass(context) {
 					events.push(`pass ${context.pass}`);
 					if (context.pass > 0) return null;
 					this.target.style.setProperty("--resolved-height", "100px");
@@ -1542,7 +1521,26 @@ function layOutNotes(page, { grow, invalidate }) {
 			#calls = new Map();
 
 			init() {
-				this.#flow = new FragmentFlow(this.context);
+				const holdsRef = (fragment, call) => holds(fragment, call);
+				this.#flow = new FragmentFlow(this.context, {
+					getMaxBlockSize: () => 50,
+					getReservation: ({ fragment }) => fragment.blockSize,
+					extractChildren: ({ fragment }) => {
+						const children = [];
+						for (const [id, call] of this.#calls) {
+							if (holdsRef(fragment, call)) children.push(this.#notes.get(id).node);
+						}
+						return { children, pushForward: [] };
+					},
+					compose: ({ element, fragment, breakToken }) => {
+						if (fragment.blockSize === 0) return;
+						const area = document.createElement("aside");
+						area.style.setProperty("height", `${fragment.blockSize}px`);
+						area.style.setProperty("overflow", "hidden");
+						area.appendChild(fragment.build(breakToken));
+						element.appendChild(area);
+					},
+				});
 				this.#host = document.createElement("div");
 				this.#host.style.cssText = "position:absolute;left:-9999px;width:300px";
 				for (const id of ids) {
@@ -1563,7 +1561,7 @@ function layOutNotes(page, { grow, invalidate }) {
 				}
 			}
 
-			afterMeasurement({ root }) {
+			afterMeasure({ root }) {
 				for (const call of root.querySelectorAll("[data-call]")) {
 					this.#calls.set(call.dataset.call, call);
 				}
@@ -1573,32 +1571,7 @@ function layOutNotes(page, { grow, invalidate }) {
 				return this.#flow;
 			}
 
-			getFlowCap() {
-				return 50;
-			}
-
-			getFlowReservation({ fragment }) {
-				return fragment.blockSize;
-			}
-
-			extractFlowChildren({ fragment }) {
-				const children = [];
-				for (const [id, call] of this.#calls) {
-					if (holds(fragment, call)) children.push(this.#notes.get(id).node);
-				}
-				return { children, pushForward: [] };
-			}
-
-			composeFlowFragment({ element, fragment, breakToken }) {
-				if (fragment.blockSize === 0) return;
-				const area = document.createElement("aside");
-				area.style.setProperty("height", `${fragment.blockSize}px`);
-				area.style.setProperty("overflow", "hidden");
-				area.appendChild(fragment.build(breakToken));
-				element.appendChild(area);
-			}
-
-			afterLayoutPass({ pass }) {
+			afterPass({ pass }) {
 				if (pass > 0) return null;
 				for (const id of grow) {
 					this.#notes.get(id).body.style.setProperty("--note-height", "20px");
@@ -1668,6 +1641,39 @@ test.describe("Fragmenter layout passes that leave every break in place", () => 
 		});
 	});
 
+	test("reports a yielded fragmentainer invalidated by a handler that composes into it", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
+
+			class Label extends LayoutHandler {
+				label = "old";
+				init() {
+					this.context.registerLayoutPass(2);
+				}
+				prepareContent({ content }) {
+					this.target = content.querySelector("#b");
+				}
+				afterPass() {
+					if (this.label === "new") return null;
+					this.label = "new";
+					return { invalidate: [this.target] };
+				}
+				composeFragment({ element }) {
+					element.dataset.label = this.label;
+				}
+			}
+			const template = document.createElement("template");
+			template.innerHTML = ["a", "b", "c"].map((id) => `<div id="${id}" style="height:100px"></div>`).join("");
+			const flow = new Fragmenter(template.content, { width: 200, height: 100, handlers: [Label] });
+			const labels = [...flow].map((element) => element.dataset.label);
+			const changedFrom = flow.layoutChangedFrom;
+			flow.destroy();
+			return { labels, changedFrom };
+		});
+
+		expect(result).toEqual({ labels: ["old", "old", "new"], changedFrom: 1 });
+	});
+
 	test("lays out the following fragmentainers again when a pass changes the counters a fragmentainer ends with", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
@@ -1680,11 +1686,11 @@ test.describe("Fragmenter layout passes that leave every break in place", () => 
 					}
 				}
 
-				afterMeasurement({ root }) {
+				afterMeasure({ root }) {
 					this.target ??= root.querySelector("#target");
 				}
 
-				afterLayoutPass({ pass }) {
+				afterPass({ pass }) {
 					if (pass > 0) return null;
 					this.target.style.setProperty("--step", "5");
 					return { invalidate: [this.target] };
@@ -1750,11 +1756,11 @@ function settleUnsettled(page, { call, accept = false }) {
 				}
 			}
 
-			afterMeasurement({ root }) {
+			afterMeasure({ root }) {
 				this.target ??= root.querySelector("#target");
 			}
 
-			afterLayoutPass() {
+			afterPass() {
 				this.target.toggleAttribute("data-changing");
 				return { invalidate: [this.target] };
 			}

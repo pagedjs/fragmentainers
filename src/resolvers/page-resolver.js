@@ -859,17 +859,27 @@ export function requiredPageSide(value, pageProgression = "ltr") {
  * @returns {string|null}
  */
 export function resolveForcedBreakValue(breakToken) {
+	return findForcedBreakToken(breakToken)?.forcedBreakValue ?? null;
+}
+
+/**
+ * The token of the forced break a fragmentainer ended at.
+ *
+ * @param {import("../fragmentation/tokens.js").BreakToken|null} breakToken - Main-flow token
+ * @returns {import("../fragmentation/tokens.js").BreakToken|null}
+ */
+export function findForcedBreakToken(breakToken) {
 	if (!breakToken) return null;
 	let current = breakToken;
 	while (current.childBreakTokens && current.childBreakTokens.length > 0) {
 		const lastChild = current.childBreakTokens[current.childBreakTokens.length - 1];
 		if (lastChild.isForcedBreak && lastChild.forcedBreakValue) {
-			return lastChild.forcedBreakValue;
+			return lastChild;
 		}
 		if (lastChild.isBreakBefore) break;
 		current = lastChild;
 	}
-	return current.forcedBreakValue || null;
+	return current.forcedBreakValue ? current : null;
 }
 
 /**

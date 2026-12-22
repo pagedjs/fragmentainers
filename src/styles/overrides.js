@@ -210,6 +210,17 @@ ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
   flex-shrink: 0 !important;
 }
 
+/* The page-sized frame that holds the copy of a fixed box must not take
+   clicks meant for the page. Zero specificity on the copy leaves an authored
+   pointer-events in force. */
+[data-fixed-frame] {
+  pointer-events: none !important;
+}
+
+:where([data-fixed-frame] > * > *) {
+  pointer-events: auto;
+}
+
 /* The fragment-container host: the first fragmentainer's body margin
    offset from margin collapsing. */
 :scope[data-body-margin-offset] {

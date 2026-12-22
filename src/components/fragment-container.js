@@ -26,6 +26,12 @@ const HOST_STYLES = `
     display: flow-root;
     block-size: 100%;
   }
+  slot[data-reserved-block-start] {
+    /* The padding is on the slot because absolutely positioned content is
+       placed against the host's padding box and has to stay at its edge. */
+    box-sizing: border-box;
+    padding-block-start: attr(data-reserved-block-start px);
+  }
 `;
 
 // One shared constructable sheet for every page's shadow root, so the host
@@ -94,6 +100,18 @@ export class FragmentContainerElement extends HTMLElement {
 		}
 	}
 
+	/** @returns {number} Block-start space kept clear of in-flow content, in CSS pixels. */
+	get reservedBlockStart() {
+		return Number(this.#slot.dataset.reservedBlockStart ?? 0);
+	}
+	set reservedBlockStart(value) {
+		if (value > 0) {
+			this.#slot.dataset.reservedBlockStart = value;
+		} else {
+			delete this.#slot.dataset.reservedBlockStart;
+		}
+	}
+
 	/** @returns {Fragment["constraints"]} Resolved fragmentainer geometry. */
 	get constraints() {
 		return this.#constraints;
@@ -129,7 +147,8 @@ export class FragmentContainerElement extends HTMLElement {
 	#checkOverflow(entries) {
 		if (this.#expectedBlockSize === null) return;
 		for (const entry of entries) {
-			const renderedBlockSize = entry.contentBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+			// The border box includes the block-start space handlers reserved.
+			const renderedBlockSize = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
 			const delta = renderedBlockSize - this.#expectedBlockSize;
 			if (delta > this.#overflowThreshold) {
 				this.dispatchEvent(

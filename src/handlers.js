@@ -1,14 +1,12 @@
 export { LayoutHandler } from "./handlers/handler.js";
 export { HandlerRegistry } from "./handlers/registry.js";
+export { HandlerList } from "./handlers/handler-list.js";
+export { SourceStamps } from "./fragmentation/source-stamps.js";
 export { defaultHandlers } from "./handlers/catalog.js";
 export { RepeatedTableHeader } from "./handlers/repeated-header.js";
 export { FixedPosition } from "./handlers/fixed-position.js";
-export { StyleResolver } from "./handlers/style-resolver.js";
-export { EmulatePrintPixelRatio } from "./handlers/normalize.js";
-export { BodyRewriter } from "./handlers/body-rewriter.js";
-export { PseudoElements, isPseudoElement } from "./handlers/pseudo-elements.js";
 export { PageFloat } from "./handlers/page-float.js";
 export { MutationSync } from "./handlers/mutation-sync.js";
-export { WritingModes } from "./handlers/writing-modes.js";
+export { isPseudoElement } from "./measurement/passes/pseudo-elements.js";
 export { markPersistent, markNativePseudo } from "./markers.js";
 export { FragPseudoElement, pseudoFor } from "./components/frag-pseudo.js";

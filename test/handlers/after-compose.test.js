@@ -36,7 +36,16 @@ test.describe("LayoutHandler.afterCompose", () => {
 				}
 			}
 
-			const handlers = new HandlerRegistry([FirstHandler, SecondHandler]);
+			class ComposeHandler extends LayoutHandler {
+				composeFragment({ element }) {
+					const child = document.createElement("span");
+					child.textContent = "composed";
+					element.appendChild(child);
+					element.setAttribute("data-compose", "");
+				}
+			}
+
+			const handlers = new HandlerRegistry([ComposeHandler, FirstHandler, SecondHandler]);
 			handlers.init();
 			const fragment = new Fragment(null, 0);
 			expectedFragment = fragment;
@@ -46,14 +55,6 @@ test.describe("LayoutHandler.afterCompose", () => {
 			};
 			fragment.isFirst = true;
 			fragment.isLast = true;
-			fragment.composeCallbacks = [
-				({ element }) => {
-					const child = document.createElement("span");
-					child.textContent = "composed";
-					element.appendChild(child);
-					element.setAttribute("data-compose", "");
-				},
-			];
 
 			const contextResult = new FragmentationContext([fragment], { sheets: [] }, { handlers });
 

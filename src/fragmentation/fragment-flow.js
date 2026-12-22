@@ -1,6 +1,6 @@
 import { LayoutNode } from "../layout/layout-node-base.js";
-import { BlockContainerAlgorithm } from "../algorithms/block-container.js";
-import { runLayoutGenerator } from "../layout/layout-driver.js";
+import { layoutNode } from "../layout/layout-driver.js";
+import { ensureFlowContext } from "./flow-context.js";
 import { ConstraintSpace, FRAGMENTATION_PAGE } from "./constraint-space.js";
 import { Fragment } from "./fragment.js";
 import { BlockBreakToken, isAvoidBreakValue } from "./tokens.js";
@@ -34,15 +34,10 @@ class FlowRootNode extends LayoutNode {
  * that share a fragmentainer with the main flow. Each call to
  * `layoutFragmentainer` lays out as much of the queue as fits in the given
  * block space, producing a Fragment and carrying the remainder forward via
- * a BlockBreakToken. Queue items split naturally via the standard block
- * fragmentation machinery (consumedBlockSize on their break tokens).
+ * a BlockBreakToken.
  *
- * Consumers attach this flow to a handler and feed it nodes from per-page
- * extraction in their `extractFlowChildren` hook. Domain-specific layout
- * (e.g. footnote area positioning, ::marker suppression on continuations)
- * lives in the handler's `composeFlowFragment`, not here.
- *
- * @returns {FragmentFlow} Parallel fragmentation flow
+ * Domain hooks may be provided either via the `hooks` delegate object passed
+ * to the constructor or by subclassing `FragmentFlow`.
  */
 export class FragmentFlow {
 	/** @type {LayoutNode[]} */
@@ -50,19 +45,137 @@ export class FragmentFlow {
 	#root = new FlowRootNode(this.#queue);
 	/** @type {BlockBreakToken|null} */
 	#breakToken = null;
+	#hooks;
 
 	/**
-	 * @param {FlowContext} [context] - the owning
-	 *   flow's context. Required before layoutFragmentainer(); handlers
-	 *   receive it in init(options, context).
+	 * @param {FlowContext|null} [context] - Owning flow's context.
+	 * @param {object} [hooks] - Optional delegate hooks for parallel-flow coordination.
+	 * @param {(input: { constraintSpace: ConstraintSpace, page: object|null }) => void} [hooks.prepareFragmentainer]
+	 * @param {() => void} [hooks.releaseMeasurement]
+	 * @param {(input: { constraintSpace: ConstraintSpace, breakToken: BlockBreakToken|null }) => number} [hooks.getMaxBlockSize]
+	 * @param {(input: { fragment: Fragment, breakToken: BlockBreakToken|null, maxBlockSize: number }) => { children: LayoutNode[], pushForward: Element[] }} [hooks.extractChildren]
+	 * @param {(input: { constraintSpace: ConstraintSpace, maxBlockSize: number }) => { availableInlineSize: number, availableBlockSize: number }} [hooks.getLayoutSpace]
+	 * @param {(input: { child: LayoutNode }) => Element|null} [hooks.getAnchor]
+	 * @param {(input: { fragment: Fragment, anchor: Element, breakToken: BlockBreakToken|null }) => number|null} [hooks.getBreak]
+	 * @param {(input: { fragment: Fragment }) => number} [hooks.getReservation]
+	 * @param {(input: { element: Element, fragment: Fragment, breakToken: BlockBreakToken|null }) => void} [hooks.compose]
 	 */
-	constructor(context = null) {
+	constructor(context = null, hooks = {}) {
 		if (context) this.#root.context = context;
+		this.#hooks = hooks;
+	}
+
+	/** @returns {FlowContext|null} */
+	get context() {
+		return this.#root.context ?? null;
 	}
 
 	/** @param {FlowContext} context */
 	set context(context) {
 		this.#root.context = context;
+	}
+
+	/**
+	 * Prepare auxiliary measurer and page-dependent geometry. Called with
+	 * `page: null` during measurement setup and with the resolver's result,
+	 * such as `PageConstraints`, before each fragmentainer. A flow without a
+	 * resolver always passes null.
+	 *
+	 * @param {{ constraintSpace: ConstraintSpace, page: object|null }} input
+	 * @returns {void}
+	 */
+	prepareFragmentainer(input) {
+		this.#hooks.prepareFragmentainer?.(input);
+	}
+
+	/**
+	 * Disconnect auxiliary measurement resources owned by this flow.
+	 *
+	 * @returns {void}
+	 */
+	releaseMeasurement() {
+		this.#hooks.releaseMeasurement?.();
+	}
+
+	/**
+	 * Bound the parallel flow's outer reservation.
+	 *
+	 * @param {object} input
+	 * @param {ConstraintSpace} input.constraintSpace
+	 * @param {BlockBreakToken|null} input.breakToken - The main flow's incoming
+	 *   token, not this flow's own `breakToken`. Its `isComplete` is true once
+	 *   the main content is finished.
+	 * @returns {number}
+	 */
+	getMaxBlockSize(input) {
+		if (this.#hooks.getMaxBlockSize) return this.#hooks.getMaxBlockSize(input);
+		return Infinity;
+	}
+
+	/**
+	 * Return nodes to enqueue for a main-flow fragment and anchors whose
+	 * containing block should move to the next fragmentainer.
+	 *
+	 * @param {{ fragment: Fragment, breakToken: BlockBreakToken|null, maxBlockSize: number }} input
+	 * @returns {{ children: LayoutNode[], pushForward: Element[] }}
+	 */
+	extractChildren(input) {
+		if (this.#hooks.extractChildren) return this.#hooks.extractChildren(input);
+		return { children: [], pushForward: [] };
+	}
+
+	/**
+	 * Resolve the content space inside the parallel flow's outer reservation.
+	 *
+	 * @param {{ constraintSpace: ConstraintSpace, maxBlockSize: number }} input
+	 * @returns {{ availableInlineSize: number, availableBlockSize: number }}
+	 */
+	getLayoutSpace(input) {
+		if (this.#hooks.getLayoutSpace) return this.#hooks.getLayoutSpace(input);
+		return { availableInlineSize: input.constraintSpace.availableInlineSize, availableBlockSize: input.maxBlockSize };
+	}
+
+	/**
+	 * Resolve a rejected parallel-flow body to its main-flow anchor.
+	 *
+	 * @param {{ child: LayoutNode }} input - The body, a child of the flow's queue.
+	 * @returns {Element|null}
+	 */
+	getAnchor(input) {
+		if (this.#hooks.getAnchor) return this.#hooks.getAnchor(input);
+		return input.child.element ?? null;
+	}
+
+	/**
+	 * Select a main-flow extent ending before a rejected body's anchor.
+	 *
+	 * @param {{ fragment: Fragment, anchor: Element, breakToken: BlockBreakToken|null }} input
+	 * @returns {number|null}
+	 */
+	getBreak(input) {
+		if (this.#hooks.getBreak) return this.#hooks.getBreak(input);
+		return null;
+	}
+
+	/**
+	 * Include flow-owned decorations in the outer reservation.
+	 *
+	 * @param {{ fragment: Fragment }} input
+	 * @returns {number}
+	 */
+	getReservation(input) {
+		if (this.#hooks.getReservation) return this.#hooks.getReservation(input);
+		return input.fragment.blockSize;
+	}
+
+	/**
+	 * Compose the accepted parallel-flow fragment into its fragmentainer.
+	 *
+	 * @param {{ element: Element, fragment: Fragment, breakToken: BlockBreakToken|null }} input
+	 * @returns {void}
+	 */
+	compose(input) {
+		this.#hooks.compose?.(input);
 	}
 
 	/**
@@ -86,9 +199,13 @@ export class FragmentFlow {
 	}
 
 	/**
+	 * Lay out as much of the queue as fits. Its boxes are not offered to
+	 * `claimChild()`: claims belong to the main flow, whose fragment they are
+	 * composed with, so a claimed box here would be composed by nothing.
+	 *
 	 * @param {Object} opts
 	 * @param {number} opts.availableInlineSize
-	 * @param {number} opts.availableBlockSize - cap for the flow's fragment
+	 * @param {number} opts.availableBlockSize - limit on the flow's fragment
 	 * @returns {{ fragment: Fragment, breakToken: BlockBreakToken|null, rejectedNode: LayoutNode|null, inputBreakToken: BlockBreakToken|null }}
 	 */
 	layoutFragmentainer({ availableInlineSize, availableBlockSize }) {
@@ -106,12 +223,8 @@ export class FragmentFlow {
 			fragmentationType: FRAGMENTATION_PAGE,
 		});
 
-		let result = runLayoutGenerator(new BlockContainerAlgorithm(this.#root, cs, inputBreakToken));
-		if (result.earlyBreak) {
-			result = runLayoutGenerator(
-				new BlockContainerAlgorithm(this.#root, cs, inputBreakToken, result.earlyBreak),
-			);
-		}
+		const { handlers } = ensureFlowContext(this.#root);
+		const result = handlers.withoutClaims(() => layoutNode(this.#root, cs, inputBreakToken));
 
 		// Drop fully-consumed items; the first childBreakToken pins the one still in progress.
 		const continuing = result.breakToken?.childBreakTokens?.[0]?.node ?? null;

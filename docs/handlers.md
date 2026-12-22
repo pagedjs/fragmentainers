@@ -1,28 +1,24 @@
 # Layout handlers
 
 A layout handler customizes how the engine measures source content, allocates
-space on a page or builds the output DOM. Each handler overrides the
+space on a page, or builds the output DOM. Each handler overrides the
 `LayoutHandler` hooks for the stages it needs. Every hook receives one object
 of named values, so a handler destructures only what it reads.
 
 The built-in [RepeatedTableHeader](../src/handlers/repeated-header.js)
 uses `beforeChildren()` to lay out the header before the remaining rows
-on each continuation page. The header's height reduces the space available
-for rows. A handler that only adds attributes to the finished page can use
-`afterCompose()`.
+on each continuation page. A handler that only annotates composed pages can
+use `afterCompose()`.
 
 ## Registration
 
-`Fragmenter.handlers` is the global handler registry: an ordered list of
-handler classes shared by all flows. Register a `LayoutHandler` subclass
-before constructing the flows that use it. Existing flows retain their
-original list.
-
-`PageNumber` sets `data-page-number` on each `<fragment-container>`.
-Numbering starts at 1, includes blank pages and persists across page ranges.
+`Fragmenter.handlers` is the global `HandlerList` of handler classes shared
+by all flows. Assigning an array to `Fragmenter.handlers` wraps it in a
+`HandlerList`, so `.register()` and `.unregister()` remain available.
 
 ```js
 import { Fragmenter, LayoutHandler } from "@pagedjs/fragmentainers";
+import { RepeatedTableHeader } from "@pagedjs/fragmentainers/handlers.js";
 
 class PageNumber extends LayoutHandler {
 	afterCompose({ element }) {
@@ -30,143 +26,180 @@ class PageNumber extends LayoutHandler {
 	}
 }
 
-Fragmenter.handlers.push(PageNumber);
+Fragmenter.handlers.register(PageNumber);
+Fragmenter.handlers.register(MyHeader, { before: RepeatedTableHeader });
+Fragmenter.handlers.unregister(MyHeader);
 ```
 
-Every registered class runs, in registration order. A subclass and its
-parent both run when both are registered. Registering the same class twice
-throws a `TypeError` naming it. `flow.handlers.get(Cls)` returns the
-instance of exactly that class, or `null`.
-[Default handlers](../src/handlers/catalog.js) are registered automatically.
-Assign `[...defaultHandlers]` from `@pagedjs/fragmentainers/handlers.js` to
-restore the default list.
+To customize handlers for a single flow without mutating global state, pass
+`options.handlers`:
 
-## Initialization
+- An **array** appends to a copy of `Fragmenter.handlers`.
+- A **function** receives a mutable `HandlerList` copy and returns the list
+  to use (supporting `register({ before, after, replace })`, `unregister`,
+  or `() => []`).
 
-At layout initialization, each flow constructs its own handler instances
-with `new Cls(context)` and then calls `init({ options })`. `this.context`
-is available from the constructor onward. `options` includes the
-constructor options and `isPageBased`.
+```js
+const flow = new Fragmenter(content, {
+	handlers: [PageNumber],
+});
+
+const custom = new Fragmenter(content, {
+	handlers: (list) => list.register(MyHeader, { replace: RepeatedTableHeader }),
+});
+```
+
+Every registered class runs in registration order. Registering the same class
+twice throws a `TypeError`. `flow.handlers.get(Cls)` returns the instance of
+exactly that class, or `null`.
+[Default handlers](../src/handlers/catalog.js) (`RepeatedTableHeader`,
+`FixedPosition`) are registered automatically. Engine plumbing passes
+(`BodyRewriter`, `WritingModes`, `StyleResolver`, `PseudoElements`,
+`EmulatePrintPixelRatio`) run internally around user handlers and are not
+part of `Fragmenter.handlers`.
+
+## Initialization and `FlowContext`
+
+Each flow constructs fresh handler instances with `new Cls(context)` and then
+calls `init({ options })`. `this.context` is available from the constructor
+onward. `options` includes the constructor options and `isPageBased`.
 
 - `context.flow` is the owning `Fragmenter`.
-- `context.cloneMap.get(clone)` returns the source element for a
-  registered clone.
-- `context.styles` holds the processed stylesheets from `appendRules()`
-  onward. Each rule processing assigns a new array, so compare identities
-  to detect a change.
+- `context.cloneMap.get(clone)` returns the source element for a registered clone.
+- `context.styles` holds the processed stylesheets from `appendRules()` onward.
+- `context.addStyleSheet(sheet)` adds a `CSSStyleSheet` to this flow's
+  composite `@scope (fragment-container)` stylesheet. The composite holds a
+  copy, so call it again after changing the sheet.
+  `context.removeStyleSheet(sheet)` takes it out. Both take effect when the
+  next fragmentainer is composed.
+- `context.setLiveProperty(name, value)` sets (or removes when `value` is
+  `null`/`undefined`) an inline custom property on every live
+  `<fragment-container>` owned by this flow, avoiding cross-flow collisions
+  and document-wide style recalcs.
 - `context.sourceOrder` indexes the source in document order. See
   [Source order and anchored breaks](#source-order-and-anchored-breaks).
-- `context.registerLayoutPass(maxPasses)` requests document passes.
+- `context.registerLayoutPass(maxPasses)` requests document settlement passes.
 
-A handler that declares a constructor forwards the context:
+A structural rebuild destroys the instances, restores source content, clears
+`FlowContext` extra sheets and live properties, and constructs fresh instances
+with the same context.
+
+## Source stamps
+
+Handlers that mutate the source DOM during `prepareContent()` or
+`beforeMeasure()` can record reversible edits on the lazy `this.stamps`
+(`SourceStamps`) helper:
+
+- `this.stamps.setStyle(element, property, value, priority)` — returns `true`
+  when the value changed; removes empty `style` attributes on restore.
+- `this.stamps.setAttribute(element, name, value)`
+- `this.stamps.replaceNode(original, replacement)`
+- `this.stamps.trackInserted(node)`
+
+On rebuild or `destroy()`, handlers unwind in reverse registration order:
+`restoreContent({ content })` runs first, then `this.stamps.restore(content)`
+unwinds recorded mutations LIFO while respecting author edits made since.
+
+## Setup and measurement
+
+- **CSS rules.** Inspect each leaf rule in `matchRule({ rule, wrappers })`.
+  Push CSS rule text in `appendRules({ rules })`. Internal style passes
+  (including `PseudoElements`) run after `appendRules()`, so rules emitted
+  by handlers are automatically processed.
+- **Source DOM.** `prepareContent({ content })` runs before segmentation.
+  `StyleResolver` runs before user `prepareContent()` so sibling selectors
+  survive node relocation; `WritingModes` runs after. Use
+  [`markPersistent()`](../src/markers.js) or
+  `this.stamps.setAttribute(el, "data-frag-persistent", owner)` for top-level
+  elements that must stay present in every measurement segment.
+- **Measure.** Write to the measurement DOM in
+  `beforeMeasure({ root, segment, pass })` and read geometry/computed style
+  in `afterMeasure({ root, segment, pass })`. Keeping writes before the
+  single layout reflow avoids extra browser layouts.
+- **Restoration.** `restoreContent({ content })` undoes edits not tracked by
+  `this.stamps`.
+
+## Fragment layout and deferral
+
+The fragment layout hooks separate pure layout data from DOM composition. In
+all of them `node` is the box being laid out and `child` is a box inside it.
+
+- **`beforeFragmentLayout({ node, edges, constraintSpace, breakToken, breakData, layoutChild })`**
+  runs before the main flow on every non-blank fragmentainer. Return
+  `{ reserved?, data?, breakData?, hasPending? }`, or `null`.
+- **`beforeChildren({ node, edges, constraintSpace, breakToken })`**
+  returns `{ child, constraintSpace?, isRepeated? }` or `null`. All non-null
+  descriptors are collected in registration order; omitting `constraintSpace`
+  defaults to unfragmented at the container's inline size.
+- **`claimChild({ child, edges, constraintSpace, breakToken, layoutChild })`**
+  removes a block child from normal flow when it returns `true`. The first
+  handler to claim a child gets it. `constraintSpace` is the child's own:
+  `availableBlockSize` is the room left at its position and
+  `blockOffsetInFragmentainer` is that position. The content of a parallel
+  flow is not offered.
+- **`afterFragmentLayout({ fragment, claims, data, constraintSpace, breakToken, layoutChild })`**
+  receives the attempt's `claims`, as `{ child, edges, constraintSpace, breakToken }`
+  records, and `beforeFragmentLayout`'s `data`. It returns the same shape as
+  `beforeFragmentLayout()`. A field it omits keeps the value from
+  `beforeFragmentLayout()`.
+
+`edges` is the border and padding of the container,
+`{ inlineStart, inlineEnd, blockStart, blockEnd }` in CSS pixels.
+`child.styleMap.get(name)` reads a computed value, or `null` when there is none.
+
+`breakToken` is where the fragmentainer resumes. In `beforeFragmentLayout()` and
+`afterFragmentLayout()` it is `null` at the start of the flow, and its
+`isComplete` is `true` once the main content is finished and the page only holds
+a parallel flow or pending handler content.
+
+`reserved: { blockStart?, blockEnd? }` keeps space clear at the edges of the
+fragmentainer. The reservations of all handlers are summed, and a changed total
+lays the fragmentainer out again. Main content is composed below the block-start
+total, so a handler places its own content there with absolute positioning.
+When the total fills the fragmentainer, main content waits for the next one.
+
+`layoutChild(child, constraintSpace, breakToken = null)` lays out a box without
+placing it and returns `{ fragment, breakToken }`. Pass the returned token back
+to lay out the next part. It records no claims. When it is called from
+`claimChild()`, the calling handler is not offered the boxes inside `child`.
+
+`data` belongs to one fragmentainer: `composeFragment()` receives it. `breakData`
+is passed on to `beforeFragmentLayout()` of the next fragmentainer, across blank
+pages too. When neither hook returns any, the next fragmentainer receives none.
+Neither value asks for more pages. `hasPending: true` does, once the main content
+is finished. The engine compares both with `Object.is()` to decide which
+fragmentainers to lay out or compose again, so return the same object when
+nothing changed.
+
+Layout stops with a console warning after five fragmentainers in a row without
+progress. A fragmentainer makes progress when it places main or parallel-flow
+content, or when a handler that was pending returns `data` for it and a
+`breakData` whose contents changed. A rebuilt array or plain object with the same
+contents is not a change.
+
+A handler that defers claimed boxes keeps its queue in `breakData`:
 
 ```js
-import { FragmentFlow } from "@pagedjs/fragmentainers/fragmentation.js";
-import { LayoutHandler } from "@pagedjs/fragmentainers";
-
-class Sidenotes extends LayoutHandler {
-	#flow;
-
-	constructor(context) {
-		super(context);
-		this.#flow = new FragmentFlow(context);
+class DeferredFloats extends LayoutHandler {
+	beforeFragmentLayout({ breakData: queue = [] }) {
+		return { data: queue };
 	}
 
-	getFlow() {
-		return this.#flow;
-	}
-}
-```
-
-A structural rebuild destroys the instances and constructs fresh ones with
-the same context.
-
-## Measurement
-
-- **CSS rules.** Clear state in `resetRules()` before each stylesheet
-  traversal. Collect selectors in `matchRule({ rule, wrappers })`, where
-  `wrappers` contains the enclosing grouping rules. Add measurement rules
-  in `appendRules({ rules })`.
-- **Source DOM.** `prepareContent({ content })` runs before the source
-  enters the measurement DOM. Use selectors or inline styles to identify
-  elements. [FixedPosition](../src/handlers/fixed-position.js) uses
-  [`markPersistent()`](../src/markers.js) to include top-level fixed
-  elements in every measurement segment.
-- **Restoration.** `restoreContent({ content })` undoes what
-  `prepareContent()` changed. It runs once per preparation, in reverse
-  registration order, after measurement has reassembled the source: before
-  a rebuild and at `destroy()`. Restore a moved node where it now is and
-  leave a node the author deleted alone.
-- **Geometry.** Size auxiliary containers in
-  `applyConstraintSpace({ constraintSpace })`. Write to the measurement DOM
-  in `beforeMeasurement({ root, segment, pass })` and read geometry in
-  `afterMeasurement({ root, segment, pass })` to avoid forcing additional
-  browser layouts. Layout caches measurements as it reaches each box.
-  Keep the measurement DOM and adopted sheets unchanged during the read
-  phase and subsequent fragmentation.
-- **Release.** `releaseMeasurement()` runs when the flow disconnects its
-  measurement DOM: on completion, an early exit, a failed settlement, before
-  a rebuild and at `destroy()`. Disconnect auxiliary measurement containers here; keep
-  prepared state, since a reflow reattaches the same nodes.
-
-```js
-class SourceLabels extends LayoutHandler {
-	#labelled = [];
-
-	prepareContent({ content }) {
-		for (const heading of content.querySelectorAll("h2:not([data-label])")) {
-			heading.dataset.label = heading.textContent.trim();
-			this.#labelled.push(heading);
-		}
+	claimChild({ child }) {
+		return child.element?.hasAttribute("data-float") ?? false;
 	}
 
-	restoreContent() {
-		for (const heading of this.#labelled) delete heading.dataset.label;
-		this.#labelled = [];
-	}
-}
-```
-
-## Space reservations
-
-`beforeContentLayout({ rootNode, constraintSpace, breakToken, layoutChild })`
-runs before the main content of each fragmentainer. Return
-`reservedBlockStart` and `reservedBlockEnd` to reduce the space available
-to the main flow, or `null` for no reservation. Omitted amounts are zero;
-negative or non-finite amounts throw a `RangeError` naming the handler,
-hook and field. Amounts are CSS pixels.
-
-Return `true` from `claim({ node })` for children the handler lays out
-separately. The first truthy result skips the child.
-
-For additional space based on the placed content, return
-`{ reservedBlockEnd }` from
-`afterContentLayout({ fragment, constraintSpace, breakToken })`. A change in
-the total reservation retries that fragmentainer. `breakToken` is the
-incoming token; read the outgoing one from `fragment.breakToken`.
-
-Both hooks can also return a `compose({ element, fragment, contentStyles })`
-callback. Callbacks from a retried attempt are discarded.
-
-```js
-class Footer extends LayoutHandler {
-	beforeContentLayout() {
-		const height = 32;
+	afterFragmentLayout({ claims, data }) {
+		const [placed, ...queue] = [...data, ...claims.map(({ child }) => child)];
 		return {
-			reservedBlockEnd: height,
-			compose({ element }) {
-				const footer = document.createElement("footer");
-				footer.textContent = `Page ${element.fragmentIndex + 1}`;
-				footer.style.cssText = `
-					position: absolute;
-					inset-inline: 0;
-					inset-block-end: 0;
-					height: ${height}px;
-				`;
-				element.style.position = "relative";
-				element.append(footer);
-			},
+			data: placed,
+			breakData: queue.length > 0 ? queue : undefined,
+			hasPending: queue.length > 0,
 		};
+	}
+
+	composeFragment({ element, data: placed }) {
+		if (placed) element.append(placed.element.cloneNode(true));
 	}
 }
 ```
@@ -174,156 +207,72 @@ class Footer extends LayoutHandler {
 ## Layout passes
 
 Call `this.context.registerLayoutPass(maxPasses)` from `matchRule()` to
-request additional passes over the whole document. Iteration still hands
-out each fragmentainer as it is laid out. The passes run when layout
-reaches the end of the flow, before the last element is composed.
+request settlement passes over the whole document.
 
-`afterLayoutPass({ pass, fromIndex, fragments, locate })` runs when layout
-reaches the end of the flow. `locate(element)` returns the fragmentainer
-indexes that contain a source element. Return `{ invalidate: [element] }` to
-lay out those fragmentainers again or `{ rebuild: true }` to rebuild the
-layout tree. `beforeLayoutPass({ pass, fromIndex })` runs before each
-additional pass.
+`afterPass({ pass, fromIndex, indexOffset, fragments, locate })` runs when layout reaches
+the end of the flow. Return `{ invalidate: [element] }` to re-lay matching
+fragmentainers or `{ rebuild: true }` to rebuild from source. When the pass
+budget is exhausted, invalidating handlers receive `onPassLimit(...)`; return
+`{ accept: true }` to accept the layout, or let the flow throw
+`LayoutPassLimitError`.
 
-Passes continue until no handler reports a change. A rebuild ends
-settlement: the fresh handlers lay out once, and a further rebuild request
-throws `LayoutPassLimitError`. When the budget is exhausted, each handler
-that still invalidates is asked `onPassLimit()`; return `{ accept: true }`
-to keep the current layout. The flow throws `LayoutPassLimitError` naming
-the handlers that did not accept, and iteration ends there.
+`afterLayout({ fragments, indexOffset, locate })` fires once per settled completion cycle,
+before the last streamed page (or first `flow()`/`reflow()` page) is composed.
 
-Elements yielded before the passes ran keep the layout they were
-composed from. `flow.layoutChangedFrom` is the index of the first one that
-a pass laid out differently, or `null`. A change that moves no break
-counts, such as a box or a parallel flow that grew. Compose the
-replacements with `flow({ start, stop })`, whose range counts from the
-flow's first fragmentainer. A pass that changes a value and no size
-replaces no layout, so publish such a value where the composed elements
-read it live, for example a custom property on their container. `flow()`
-and `reflow()` return after the passes, so their elements are final.
+## Composition
 
-## Completion
+`beforeComposition({ fromIndex, indexOffset, fragments, locate })` runs once
+before a context composes its first fragmentainer.
 
-`afterLayout({ fragments, locate })` runs once per settled layout, after
-measurement is released and before the last element is composed. A reflow
-runs it again; reading a range with `flow({ start })` does not.
+On each non-blank fragmentainer, after main content is appended, the engine runs:
+1. `composeFragment({ element, fragment, claims, data })` for each handler in
+   registration order.
+2. `flow.compose({ element, fragment, breakToken })` for each active parallel
+   flow fragment.
 
-`beforeComposition({ fromIndex, indexOffset, fragments, locate })` runs
-before elements are composed. `locate()` returns absolute fragmentainer
-indexes, including the retained prefix on reflow.
+`afterCompose({ element, fragment })` runs on every `<fragment-container>`,
+including blank pages.
 
 ## Parallel flows
 
-A [FragmentFlow](../src/fragmentation/fragment-flow.js) lays out a
-separate queue of content in each fragmentainer. Create one from the
-handler's context and return it from `getFlow()`.
+A [FragmentFlow](../src/fragmentation/fragment-flow.js) lays out a separate
+queue of content in each fragmentainer. Return it from `getFlow()` on your
+`LayoutHandler`. Provide its 9 domain hooks either as a delegate object passed
+to `new FragmentFlow(this.context, hooks)` (keeping private state in the
+handler) or by subclassing `FragmentFlow`:
 
-`extractFlowChildren({ fragment, breakToken, cap })` runs after the main
-content of each fragmentainer. Return `{ children, pushForward }` with the
-layout nodes to add to the queue. The flow fills up to
-`getFlowCap({ constraintSpace, continuationOnly })` and reserves the size
-from `getFlowReservation({ fragment })` at the block end. If the queued
-content does not fit, `getFlowAnchor({ node })` names its source anchor and
-`getFlowBreak({ fragment, anchor, breakToken })` returns a main-flow extent
-that ends before it.
-
-`composeFlowFragment({ element, fragment, breakToken })` adds the flow's
-content after the main content. Unfinished content continues in the next
-fragmentainer.
+- `prepareFragmentainer({ constraintSpace, page })` — sizes auxiliary
+  measurers; receives `page: null` during setup and resolved metadata
+  before each fragmentainer.
+- `releaseMeasurement()` — disconnects auxiliary measurement containers.
+- `getMaxBlockSize({ constraintSpace, breakToken })` — maximum outer block size
+  (default `Infinity`). `breakToken` is the main flow's incoming token.
+- `extractChildren({ fragment, breakToken, maxBlockSize })` — returns
+  `{ children, pushForward }`.
+- `getLayoutSpace({ constraintSpace, maxBlockSize })` — content space inside the
+  outer reservation.
+- `getAnchor({ child })` — source anchor for a rejected child.
+- `getBreak({ fragment, anchor, breakToken })` — main-flow extent ending
+  before an anchor, or `null`.
+- `getReservation({ fragment })` — outer block size including decorations
+  (default `fragment.blockSize`).
+- `compose({ element, fragment, breakToken })` — appends the parallel flow's
+  DOM to `<fragment-container>`.
 
 ## Source order and anchored breaks
 
 Segmented measurement detaches later segments, so `compareDocumentPosition`
 cannot order nodes across them. `context.sourceOrder` is indexed after every
 handler's `prepareContent()` and again at the start of each public reflow.
-A node inserted later, such as a `<frag-pseudo>`, takes the position of the
-nearest indexed node before it in tree order.
 
 `sourceOrder.boundary(breakToken)` returns `null` for a null token, or the
-point where layout resumes: `boundary.node` is the source node there and
-`boundary.isAtOrAfter(node)` reports whether a node starts at or after it.
-An ancestor of the resume point started before it.
-
-An empty inline element has no text for a break offset to fall before or
-after, so the boundary places it where the browser's line breaker renders
-it. At a soft wrap it stays at the end of the line before the break. It
-starts the line after the break when that line begins at a forced line
-break, or when it is the first thing in an inline whose content begins
-after the break. The composed fragments and `locate()` follow the same
-rule. An element whose only content is generated (`::before` or `::after`)
-is a box of its own and wraps like any other content.
-
-Parallel flows each resume at their own point: the cells of a table row, the
-items of a flex line or grid row, and the content laid out beside a box whose
-overflow continues. `isAtOrAfter(node)` answers by the flow that holds the
-node, so a cell that finished is before the boundary while a cell ahead of it
-in source order continues. `boundary.node` is the resume point of the first
-unfinished flow. Flex lines and grid rows are ordered by their source
-position: with `order` or out-of-order grid placement the boundary follows
-the source, not the layout.
+point where layout resumes (`boundary.node` and `boundary.isAtOrAfter(node)`).
 
 `findBreakBefore({ fragment, anchor, breakToken, boundary })`, from
 `@pagedjs/fragmentainers/fragmentation.js`, returns the main-flow extent
 that ends before the line (`"line"`) or block (`"block"`) holding an inline
-anchor. It reuses the fragment's line extents and keeps the paragraph's
-widows and orphans. It returns a positive extent in CSS pixels, zero when
-no earlier break can progress, or `null` when the anchor is not in the
-fragment. It measures the live measurement DOM, so call it during layout.
+anchor. It measures the live measurement DOM, so call it during layout.
 
-```js
-import { findBreakBefore } from "@pagedjs/fragmentainers/fragmentation.js";
-import { LayoutHandler } from "@pagedjs/fragmentainers";
-
-class AnchoredContent extends LayoutHandler {
-	containsAnchor(anchor, input, output) {
-		const { sourceOrder } = this.context;
-		const start = sourceOrder.boundary(input);
-		const end = sourceOrder.boundary(output);
-		return (!start || start.isAtOrAfter(anchor)) && !end?.isAtOrAfter(anchor);
-	}
-
-	getFlowBreak({ fragment, anchor, breakToken }) {
-		return findBreakBefore({ fragment, anchor, breakToken, boundary: "line" }) ?? 0;
-	}
-}
-```
-
-## Composition
-
-`afterCompose({ element, fragment })` runs once per generated element,
-including blank pages. The element already contains the main content,
-`compose` callbacks in registration order and parallel flow content.
-
-[LayoutHandler](../src/handlers/handler.js) defines the hook signatures
-and the interface for handler-managed flows.
-
-## Migrating from positional hooks
-
-| Before | After |
-| --- | --- |
-| `init(options, context)` | `constructor(context)` sets `this.context`; `init({ options })` |
-| `matchRule(rule, { wrappers })` | `matchRule({ rule, wrappers })` |
-| `appendRules(rules)` | `appendRules({ rules })` |
-| `prepareContent(content)` | `prepareContent({ content })`, undone in `restoreContent({ content })` |
-| `applyConstraintSpace(constraintSpace)` | `applyConstraintSpace({ constraintSpace })` |
-| `beforeMeasurement(root)` | `beforeMeasurement({ root, segment, pass })` |
-| `afterMeasurementSetup(root, { pass, segment })` | `afterMeasurement({ root, segment, pass })` |
-| `layout(rootNode, constraintSpace, breakToken, layoutChild)` | `beforeContentLayout({ rootNode, constraintSpace, breakToken, layoutChild })` |
-| `claim(node)` | `claim({ node })` |
-| `beforeChildren(node, constraintSpace, breakToken)` | `beforeChildren({ node, constraintSpace, breakToken })` |
-| `afterContentLayout(fragment, constraintSpace, inputBreakToken)` | `afterContentLayout({ fragment, constraintSpace, breakToken })` |
-| `afterRender(element, contentStyles)` result | `compose({ element, fragment, contentStyles })` result |
-| `afterCompose(element, fragment)` | `afterCompose({ element, fragment })` |
-| `context.flow.registerLayoutPass()`, `Fragmenter#registerLayoutPass()` | `this.context.registerLayoutPass()` |
-| `prepareFragmentainer(constraintSpace, constraints)` | `prepareFragmentainer({ constraintSpace, constraints })` |
-| `getFlowCap(constraintSpace, { continuationOnly })` | `getFlowCap({ constraintSpace, continuationOnly })` |
-| `extractFlowChildren(fragment, inputBreakToken, cap)` | `extractFlowChildren({ fragment, breakToken, cap })` |
-| `getFlowAnchor(node)` | `getFlowAnchor({ node })` |
-| `getFlowBreak(fragment, anchor, inputBreakToken)` | `getFlowBreak({ fragment, anchor, breakToken })` |
-| `getFlowLayoutSpace(constraintSpace, cap)` | `getFlowLayoutSpace({ constraintSpace, cap })` |
-| `getFlowReservation(fragment)` | `getFlowReservation({ fragment })` |
-| `composeFlowFragment(wrapper, fragment, inputBreakToken)` | `composeFlowFragment({ element, fragment, breakToken })` |
-| `resolveHandlerClasses()` | Removed: the registered list is used as is |
-| A handler's own source-order index | `this.context.sourceOrder` |
-
-New hooks: `restoreContent()`, `releaseMeasurement()` and `afterLayout()`.
+[LayoutHandler](../src/handlers/handler.js) defines the full 19-hook contract
+and [FragmentFlow](../src/fragmentation/fragment-flow.js) defines the
+parallel-flow contract.

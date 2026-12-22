@@ -42,12 +42,9 @@ test.describe("Segment sheet reinstall (HND-3)", () => {
 			class SegmentStyle extends LayoutHandler {
 				sheet = new CSSStyleSheet();
 
-				afterMeasurement({ segment }) {
+				afterMeasure({ segment }) {
 					this.sheet.replaceSync(`.segment${segment} { color: red; }`);
-				}
-
-				getAdoptedSheets() {
-					return [this.sheet];
+					this.context.addStyleSheet(this.sheet);
 				}
 			}
 

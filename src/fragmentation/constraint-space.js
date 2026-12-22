@@ -49,6 +49,12 @@ export class ConstraintSpace {
 		this.bodyMarginBlockStart = 0;
 		// Leading margins and ancestor insets leave no content to break after.
 		this.fragmentainerContentStart = fragmentainerContentStart;
+		/**
+		 * Whether handlers reserved the whole fragmentainer. The root then only
+		 * offers its children to them and leaves the first unclaimed one, with
+		 * what follows it, for the next fragmentainer.
+		 */
+		this.isFullyReserved = false;
 		/** Original CSS inline size string (e.g. "65mm") for browser-native unit conversion. */
 		this.cssInlineSize = cssInlineSize;
 		/** Original CSS block size string (e.g. "181mm") for browser-native unit conversion. */
