@@ -174,7 +174,14 @@ export class BlockContainerAlgorithm {
 	 */
 	#blockSizeLimits() {
 		if (this.#cachedBlockSizeLimits) return this.#cachedBlockSizeLimits;
-		this.#cachedBlockSizeLimits = this.#computeBlockSizeLimits();
+		const { specified, min, max } = this.#computeBlockSizeLimits();
+		const margin = this.#constraintSpace.collapsedMarginStart;
+		this.#cachedBlockSizeLimits = {
+			specified: specified == null ? null : specified + margin,
+			min: min + margin,
+			max: max + margin,
+			hasMin: min > 0,
+		};
 		return this.#cachedBlockSizeLimits;
 	}
 
@@ -219,8 +226,20 @@ export class BlockContainerAlgorithm {
 	#ownExtent() {
 		const used = this.#usedBlockSize();
 		if (used != null) return used;
-		const { min } = this.#blockSizeLimits();
-		return min > 0 ? min : null;
+		const { min, hasMin } = this.#blockSizeLimits();
+		return hasMin ? min : null;
+	}
+
+	/**
+	 * Remaining portion of a block-size limit in this fragment's #blockOffset
+	 * coordinates, floored at the box's block-start edge (collapsedMarginStart).
+	 */
+	#remainingExtent(extent) {
+		const consumed = this.#breakToken?.consumedBlockSize || 0;
+		return Math.max(
+			this.#constraintSpace.collapsedMarginStart,
+			extent - consumed + this.#clonedStartInset(),
+		);
 	}
 
 	/**
@@ -230,7 +249,10 @@ export class BlockContainerAlgorithm {
 	 */
 	#selfBreakToken(consumedBlockSize, hasSeenAllChildren = true) {
 		const token = new BlockBreakToken(this.#node);
-		token.consumedBlockSize = consumedBlockSize;
+		token.consumedBlockSize = Math.max(
+			0,
+			consumedBlockSize - this.#constraintSpace.collapsedMarginStart,
+		);
 		token.sequenceNumber = (this.#breakToken?.sequenceNumber ?? -1) + 1;
 		token.hasSeenAllChildren = hasSeenAllChildren;
 		return token;
@@ -403,6 +425,7 @@ export class BlockContainerAlgorithm {
 		const fragment = new Fragment(node, this.#blockOffset, this.#childFragments);
 		fragment.inlineSize = constraintSpace.availableInlineSize;
 		fragment.hasFixedBlockSize = this.#hasFixedBlockSize;
+		fragment.collapsedMarginStart = constraintSpace.collapsedMarginStart;
 		fragment.removedChildren = this.#removedChildren;
 		fragment.bodyMarginOffset = this.#margins.bodyMarginOffset;
 
@@ -423,9 +446,11 @@ export class BlockContainerAlgorithm {
 		if (needsBreakToken) {
 			const containerToken = new BlockBreakToken(node);
 			// An emptied fragment carries no insets to leave out.
-			const cloned = this.#blockOffset > 0 ? this.#clonedInsets() : 0;
+			const outside = this.#hasPlacedContent()
+				? this.#clonedInsets() + constraintSpace.collapsedMarginStart
+				: 0;
 			containerToken.consumedBlockSize =
-				(breakToken?.consumedBlockSize || 0) + this.#blockOffset - cloned;
+				(breakToken?.consumedBlockSize || 0) + Math.max(0, this.#blockOffset - outside);
 			containerToken.sequenceNumber = (breakToken?.sequenceNumber ?? -1) + 1;
 			containerToken.childBreakTokens = this.#childBreakTokens;
 			containerToken.hasSeenAllChildren = this.#hasSeenAllChildren;
@@ -507,7 +532,7 @@ export class BlockContainerAlgorithm {
 		// is overflow in a parallel flow just as for an explicitly sized box.
 		const autoMax = Math.max(limits.min, limits.max);
 		if (explicitUsed == null && Number.isFinite(autoMax)) {
-			const maxRemaining = Math.max(0, autoMax - consumed + this.#clonedStartInset());
+			const maxRemaining = this.#remainingExtent(autoMax);
 			if (this.#blockOffset >= maxRemaining) {
 				this.#hasFixedBlockSize = true;
 				this.#blockOffset = maxRemaining;
@@ -540,7 +565,7 @@ export class BlockContainerAlgorithm {
 
 		// A clone continuation wraps the rest of the box in its own
 		// block-start inset (§5.4).
-		const remaining = Math.max(0, used - consumed + this.#clonedStartInset());
+		const remaining = this.#remainingExtent(used);
 		// The rest of the extent goes with the child a handler moved.
 		if (this.#holdsDeferred && this.#blockOffset < remaining) {
 			// The clone would show a minimum in full, over the content after it.
@@ -726,9 +751,7 @@ export class BlockContainerAlgorithm {
 		if (isAtFragmentainerStart && this.#containerBoxStart + this.#containerBoxEnd >= availableBlockSize) return 0;
 		const used = this.#usedBlockSize();
 		if (used == null) return this.#containerBoxEnd;
-		const consumed = this.#breakToken?.consumedBlockSize || 0;
-		const remaining = Math.max(0, used - consumed + this.#clonedStartInset());
-		return this.#blockOffset >= remaining ? 0 : this.#containerBoxEnd;
+		return this.#blockOffset >= this.#remainingExtent(used) ? 0 : this.#containerBoxEnd;
 	}
 
 	#earlyBreakTargetForChild() {
@@ -775,6 +798,7 @@ export class BlockContainerAlgorithm {
 			availableBlockSize: Math.max(0, remainingSpace + collapseAdj),
 			fragmentainerBlockSize: this.#constraintSpace.fragmentainerBlockSize,
 			blockOffsetInFragmentainer: childOffset,
+			collapsedMarginStart: collapseAdj,
 			fragmentationType,
 			fragmentainerContentStart: contentStart,
 			isAtFragmentainerStart: fragmentationType === FRAGMENTATION_NONE || !hasContentAbove,

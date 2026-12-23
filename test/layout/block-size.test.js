@@ -414,6 +414,64 @@ test.describe("Specified block-size under fragmentation", () => {
 		expect(metrics[0].sib.top - metrics[0].box.top).toBe(80);
 	});
 
+	test("content after a sized box follows its first child's collapsed margin", async ({ page }) => {
+		for (const size of ["height: 60px", "min-height: 60px", "max-height: 10px"]) {
+			const { pages, metrics } = await layout(
+				page,
+				'<div data-test="box"><p>a</p></div><section data-test="sib">after</section>',
+				`body { margin: 0; } div { ${size}; } p { margin: 20px 0 0; height: 15px; }`,
+				{ margin: 0 },
+			);
+			expect(pages).toHaveLength(1);
+			expect(pages[0][1].blockOffset, size).toBe(metrics[0].sib.top);
+		}
+	});
+
+	test("a collapsed margin takes nothing from a box that breaks", async ({ page }) => {
+		const { metrics } = await layout(
+			page,
+			'<div data-test="box"><p>a</p></div>',
+			"body { margin: 0; } div { height: 150px; } p { margin: 20px 0 0; height: 15px; }",
+			{ height: 100, margin: 0 },
+		);
+		expect(metrics).toHaveLength(2);
+		expect(metrics[0].box).toMatchObject({ top: 20, height: 80 });
+		expect(metrics[1].box).toMatchObject({ top: -80, height: 150 });
+	});
+
+	test("a collapsed margin larger than the remaining page cannot make consumedBlockSize negative", async ({
+		page,
+	}) => {
+		const { pages } = await layout(
+			page,
+			'<div class="outer"><div class="inner"><p></p></div></div>',
+			"body { margin: 0; } .outer { padding-top: 90px; } .inner { height: 5px; } p { margin: 20px 0 0; height: 15px; }",
+			{ height: 100, margin: 0 },
+		);
+		expect(pages).toHaveLength(2);
+		const firstInner = pages[0][0].children[0];
+		const restInner = pages[1][0].children[0];
+		expect(firstInner.token.consumed).toBe(0);
+		expect(restInner.blockSize).toBe(5);
+	});
+
+	test("a negative collapsed margin keeps height, min-height, and max-height intact", async ({
+		page,
+	}) => {
+		for (const size of ["height: 10px", "min-height: 10px", "max-height: 10px"]) {
+			const childHeight = size.startsWith("max-height") ? 15 : 5;
+			const { pages, metrics } = await layout(
+				page,
+				'<div data-test="box"><p>a</p></div><section data-test="sib">after</section>',
+				`body { margin: 0; } div { ${size}; } p { margin: -20px 0 0; height: ${childHeight}px; }`,
+				{ margin: 0 },
+			);
+			expect(pages).toHaveLength(1);
+			expect(pages[0][1].blockOffset, size).toBe(-10);
+			expect(pages[0][1].blockOffset, size).toBe(metrics[0].sib.top);
+		}
+	});
+
 	test("a table's specified height remains a minimum across all fragments", async ({ page }) => {
 		const rows = Array.from({ length: 8 }, (_, i) => `<tr><td>r${i + 1}</td></tr>`).join("");
 		const { pages, metrics } = await layout(

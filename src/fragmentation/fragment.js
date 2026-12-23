@@ -104,6 +104,8 @@ export class Fragment {
 		this.needsBlockClip = false;
 		/** CSS Fragmentation §5.3: each fragment occupies a slice of the specified block size. */
 		this.hasFixedBlockSize = false;
+		/** The part of `blockSize` that is a child's margin above the box. */
+		this.collapsedMarginStart = 0;
 		/** @type {LayoutNode[]} Children handlers moved or removed, which have no child fragment. */
 		this.removedChildren = [];
 		/** Whether a handler set `blockSize`, which the clone then takes. */
@@ -436,7 +438,8 @@ export class Fragment {
 	 * that this fragment actually paints.
 	 */
 	#appendSizedFragment(el, parentEl, inputBreakToken) {
-		el.setAttribute("data-block-size", this.#cssBlockSize(inputBreakToken));
+		const blockSize = this.#cssBlockSize(inputBreakToken) - this.collapsedMarginStart;
+		el.setAttribute("data-block-size", Math.max(0, blockSize));
 		parentEl.appendChild(el);
 	}
 
