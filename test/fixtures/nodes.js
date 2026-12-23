@@ -21,6 +21,9 @@ const DEFAULTS = {
 	borderBoxBlockSize() {
 		return null;
 	},
+	blockSizeLimits() {
+		return { specified: null, min: 0, max: Infinity };
+	},
 	position: "static",
 	isInlineFormattingContext: false,
 	isReplacedElement: false,
@@ -93,6 +96,7 @@ export function blockNode({
 		hasExplicitBlockSize: specifiedBlockSize != null,
 		computedBlockSize: () => specifiedBlockSize,
 		borderBoxBlockSize: () => specifiedBlockSize,
+		blockSizeLimits: () => ({ specified: specifiedBlockSize, min: 0, max: Infinity }),
 		...overrides,
 	};
 }

@@ -482,6 +482,60 @@ test.describe("layoutFlexContainer", () => {
 		expect(result.blockSizes).toEqual([100, 20]);
 	});
 
+	test("a row container's padding, border and height count across fragmentainers", async ({ page }) => {
+		const padded = await layoutContainer(page, 100, `
+			<div style="display:flex;padding:10px 0;border:5px solid">
+				<div style="height:150px"></div>
+			</div>
+		`);
+		expect(padded.blockSizes).toEqual([85, 95]);
+		expect(padded.done).toBe(true);
+
+		const sized = await layoutContainer(page, 100, `
+			<div style="display:flex;height:150px"><div style="height:20px"></div></div>
+		`);
+		expect(sized.blockSizes).toEqual([100, 50]);
+		expect(sized.done).toBe(true);
+	});
+
+	test("a fixed-height or max-height row container caps its box and overflows in parallel", async ({
+		page,
+	}) => {
+		for (const size of ["height:50px", "max-height:50px"]) {
+			const html = `<div style="display:flex;${size}"><div style="height:120px"></div></div>`;
+
+			const unfragmented = await layoutContainer(page, 200, html);
+			expect(unfragmented.blockSizes, size).toEqual([50]);
+			expect(unfragmented.nativeBlockSize, size).toBe(50);
+			expect(unfragmented.done, size).toBe(true);
+
+			const fragmented = await layoutContainer(page, 100, html);
+			expect(fragmented.blockSizes, size).toEqual([50, 0]);
+			expect(fragmented.done, size).toBe(true);
+		}
+	});
+
+	test("a row container whose insets exceed the fragmentainer does not clamp child space negative", async ({
+		page,
+	}) => {
+		const split = await layoutContainer(page, 100, `
+			<div style="display:flex;padding:60px 0">
+				<div style="height:80px"></div>
+			</div>
+		`);
+		expect(split.blockSizes).toEqual([100, 100]);
+		expect(split.done).toBe(true);
+
+		const single = await layoutContainer(page, 100, `
+			<div style="display:flex;padding:60px 0">
+				<div style="height:20px"></div>
+			</div>
+		`);
+		expect(single.blockSizes).toEqual([140]);
+		expect(single.nativeBlockSize).toBe(140);
+		expect(single.done).toBe(true);
+	});
+
 	test("row-gap separates lines", async ({ page }) => {
 		const result = await layoutContainer(page, 400, `
 			<div style="display:flex;flex-wrap:wrap;row-gap:30px">

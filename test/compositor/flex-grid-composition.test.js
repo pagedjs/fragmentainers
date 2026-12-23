@@ -138,6 +138,37 @@ test.describe("Flex line and grid row composition", () => {
 		expect(next).toMatchObject({ id: "next", top: 70, left: 0, done: false });
 	});
 
+	test("a broken row container does not repeat its minimum height", async ({ page }) => {
+		const result = await itemOffsets(
+			page,
+			`<div style="display:flex;min-height:140px"><div class="i" id="a">${LINES}</div></div>
+			<div class="i" id="b" style="height:20px"></div>`,
+		);
+
+		expect(result[1]).toEqual([
+			{ id: "a~2", top: 0, left: 0, done: false },
+			{ id: "b", top: 60, left: 0, done: false },
+		]);
+	});
+
+	test("a fixed-height row container finishes its box while overflowing items continue", async ({
+		page,
+	}) => {
+		const result = await itemOffsets(
+			page,
+			`<div style="display:flex;height:50px"><div class="i" id="a">${LINES}</div></div>
+			<div class="i" id="b" style="height:20px"></div>`,
+		);
+
+		expect(result).toEqual([
+			[
+				{ id: "a", top: 0, left: 0, done: false },
+				{ id: "b", top: 50, left: 0, done: false },
+			],
+			[{ id: "a~2", top: 0, left: 0, done: false }],
+		]);
+	});
+
 	test("column flex item resumes where it broke", async ({ page }) => {
 		const result = await page.evaluate(async (lines) => {
 			const { Fragmenter } = await import("/src/index.js");

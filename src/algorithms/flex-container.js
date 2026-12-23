@@ -7,6 +7,7 @@ import { Fragment } from "../fragmentation/fragment.js";
 import { applyBreakInsideAvoid, BreakScore } from "../fragmentation/break-scoring.js";
 import { FlowThreadNode } from "../layout/flow-thread-node.js";
 import { layoutItem, LayoutRequest } from "../layout/layout-request.js";
+import { BlockContainerAlgorithm } from "./block-container.js";
 
 /** @import { EarlyBreak } from "../fragmentation/break-scoring.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
@@ -38,6 +39,12 @@ export class FlexAlgorithm {
 	#containerBreakToken = null;
 	#breakScore = BreakScore.PERFECT;
 	#earlyBreakTarget = null;
+	#boxStart = 0;
+	#boxEnd = 0;
+	#hasSeenAllChildren = true;
+	#isAtBlockEnd = false;
+	#hasFixedBlockSize = false;
+	#needsBlockClip = false;
 
 	// Class A break scoring (earlyBreakTarget) is only implemented by
 	// BlockContainerAlgorithm — flex breaks at flex-line boundaries only.
@@ -56,6 +63,17 @@ export class FlexAlgorithm {
 		if (breakToken?.algorithmData?.type === ALGORITHM_FLEX) {
 			this.#startLine = breakToken.algorithmData.flexLineIndex;
 		}
+		this.#boxStart = (node.paddingBlockStart || 0) + (node.borderBlockStart || 0);
+		this.#boxEnd = (node.paddingBlockEnd || 0) + (node.borderBlockEnd || 0);
+		if (breakToken?.continuesAsOverflow) {
+			// Past the box's block-end (CSS Fragmentation §2.1): no decorations
+			// or extent of its own; continuing descendants are overflow.
+			this.#isAtBlockEnd = true;
+			this.#boxStart = 0;
+			this.#boxEnd = 0;
+		} else if (!breakToken?.consumedBlockSize) {
+			this.#blockOffset = this.#boxStart;
+		}
 	}
 
 	get node() {
@@ -66,7 +84,11 @@ export class FlexAlgorithm {
 		const isRowDirection =
 			this.#node.flexDirection === "row" || this.#node.flexDirection === "row-reverse";
 		if (!isRowDirection) return yield* this.layoutColumnFlow();
-		if (this.#node.children.length === 0) return this.#emptyOutput();
+		const token = this.#breakToken;
+		const hasOnlyOwnExtent = token?.hasSeenAllChildren && token.childBreakTokens.length === 0;
+		if (this.#node.children.length === 0 || token?.isComplete || hasOnlyOwnExtent) {
+			return yield* new BlockContainerAlgorithm(this.#node, this.#constraintSpace, token).layout();
+		}
 
 		const flexLines = groupFlexLines(
 			this.#node.children,
@@ -78,12 +100,6 @@ export class FlexAlgorithm {
 		return this.#buildOutput();
 	}
 
-	#emptyOutput() {
-		const fragment = new Fragment(this.#node, 0);
-		fragment.inlineSize = this.#constraintSpace.availableInlineSize;
-		return { fragment, breakToken: null };
-	}
-
 	*layoutRowLines(flexLines) {
 		const rowGap = this.#node.rowGap ?? 0;
 		for (let lineIdx = this.#startLine; lineIdx < flexLines.length; lineIdx++) {
@@ -92,15 +108,19 @@ export class FlexAlgorithm {
 			// The container token nests the broken line's per-item tokens under a
 			// single line wrapper (childBreakTokens[0]); only the resumed line has
 			// saved item tokens, so later lines start fresh.
+			const firstToken = this.#breakToken?.childBreakTokens?.[0] ?? null;
 			const lineBreakToken =
-				lineIdx === this.#startLine ? (this.#breakToken?.childBreakTokens?.[0] ?? null) : null;
+				lineIdx === this.#startLine && firstToken?.algorithmData?.type === ALGORITHM_FLEX_LINE
+					? firstToken
+					: null;
 
 			// Lay out this flex line as parallel flows (table-row pattern)
 			const lineResult = yield* this.layoutFlexLine(lineItems, this.#blockOffset, lineBreakToken);
 
-			if (this.#blockOffset > 0 && lineResult.breakScore > BreakScore.PERFECT) {
+			if (this.#lineFragments.length > 0 && lineResult.breakScore > BreakScore.PERFECT) {
 				for (const item of lineItems) this.#node.context.handlers.discardLayout(item);
 				this.#blockOffset -= rowGap;
+				this.#hasSeenAllChildren = false;
 				this.#containerBreakToken = this.#buildContainerBreakTokenForLine(lineIdx, [], lineItems[0]);
 				break;
 			}
@@ -110,6 +130,7 @@ export class FlexAlgorithm {
 
 			if (lineResult.anyBroke) {
 				this.#breakScore = lineResult.breakScore;
+				this.#hasSeenAllChildren = lineIdx + 1 >= flexLines.length;
 				this.#containerBreakToken = this.#buildContainerBreakTokenForLine(
 					lineIdx,
 					lineResult.breakToken ? [lineResult.breakToken] : [],
@@ -125,9 +146,9 @@ export class FlexAlgorithm {
 			if (
 				this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE &&
 				this.#blockOffset + rowGap >=
-					this.#constraintSpace.fragmentainerBlockSize -
-						this.#constraintSpace.blockOffsetInFragmentainer
+					this.#constraintSpace.availableBlockSize - this.#reservedBoxEnd()
 			) {
+				this.#hasSeenAllChildren = false;
 				this.#containerBreakToken = this.#buildContainerBreakTokenForLine(
 					lineIdx + 1,
 					[],
@@ -150,6 +171,7 @@ export class FlexAlgorithm {
 
 		const itemCount = lineItems.length;
 		const itemInlineSize = this.#constraintSpace.availableInlineSize / itemCount;
+		const reservedBoxEnd = this.#reservedBoxEnd();
 
 		for (let i = 0; i < itemCount; i++) {
 			const item = lineItems[i];
@@ -159,13 +181,21 @@ export class FlexAlgorithm {
 			// a resumed item has no start margin.
 			const marginStart = effectiveItemBreakToken ? 0 : item.marginBlockStart || 0;
 
+			const itemOffset =
+				this.#constraintSpace.blockOffsetInFragmentainer + blockOffset + marginStart;
 			const itemConstraint = new ConstraintSpace({
 				availableInlineSize: item.inlineSize ?? itemInlineSize,
-				availableBlockSize: this.#constraintSpace.availableBlockSize - blockOffset - marginStart,
+				availableBlockSize: Math.max(
+					0,
+					this.#constraintSpace.availableBlockSize - blockOffset - marginStart - reservedBoxEnd,
+				),
 				fragmentainerBlockSize: this.#constraintSpace.fragmentainerBlockSize,
-				blockOffsetInFragmentainer:
-					this.#constraintSpace.blockOffsetInFragmentainer + blockOffset + marginStart,
+				blockOffsetInFragmentainer: itemOffset,
 				fragmentationType: this.#constraintSpace.fragmentationType,
+				fragmentainerContentStart:
+					this.#constraintSpace.isAtFragmentainerStart && this.#lineFragments.length === 0
+						? itemOffset
+						: this.#constraintSpace.fragmentainerContentStart,
 			});
 
 			const result = yield* layoutItem(item, itemConstraint, itemBreakToken, this.#earlyBreakTarget);
@@ -269,7 +299,6 @@ export class FlexAlgorithm {
 	 */
 	#buildContainerBreakTokenForLine(flexLineIndex, childBreakTokens, resumeItem = null) {
 		const token = new BlockBreakToken(this.#node);
-		token.consumedBlockSize = (this.#breakToken?.consumedBlockSize || 0) + this.#blockOffset;
 		token.sequenceNumber = (this.#breakToken?.sequenceNumber ?? -1) + 1;
 		token.childBreakTokens = childBreakTokens;
 		token.hasSeenAllChildren = false;
@@ -281,12 +310,174 @@ export class FlexAlgorithm {
 		return token;
 	}
 
+	#usedBlockSize() {
+		const { specified, min, max } = this.#node.blockSizeLimits();
+		if (specified == null) return null;
+		return Math.max(min, Math.min(specified, max));
+	}
+
+	#ownExtent() {
+		const used = this.#usedBlockSize();
+		if (used != null) return used;
+		const { min } = this.#node.blockSizeLimits();
+		return min > 0 ? min : null;
+	}
+
+	/**
+	 * Block-end inset to reserve before placing a line. Once the container's
+	 * fixed extent is filled, or insets alone fill the fragmentainer, reserve 0.
+	 */
+	#reservedBoxEnd() {
+		if (this.#isAtBlockEnd || this.#boxEnd === 0) return 0;
+		const { isAtFragmentainerStart, availableBlockSize } = this.#constraintSpace;
+		const startInset = this.#breakToken?.consumedBlockSize ? 0 : this.#boxStart;
+		if (isAtFragmentainerStart && startInset + this.#boxEnd >= availableBlockSize) return 0;
+		const used = this.#usedBlockSize();
+		if (used == null) return this.#boxEnd;
+		const consumed = this.#breakToken?.consumedBlockSize || 0;
+		const remaining = Math.max(0, used - consumed);
+		return this.#blockOffset >= remaining ? 0 : this.#boxEnd;
+	}
+
+	#hasPlacedContent() {
+		return this.#lineFragments.some(
+			(line) => line.blockSize > 0 || line.childFragments.some((f) => f.breakToken?.isAtBlockEnd),
+		);
+	}
+
+	#inFlowContentDone() {
+		return (
+			this.#hasSeenAllChildren &&
+			(!this.#containerBreakToken ||
+				!this.#containerBreakToken.childBreakTokens.some((t) => t.continuesInFlow))
+		);
+	}
+
+	/**
+	 * Resolve `#blockOffset` against `height`, `min-height`, and `max-height`
+	 * (CSS2 §10.7, CSS Fragmentation §2.1 & §5.3).
+	 *
+	 * @param {boolean} contentDone - Whether all in-flow lines completed
+	 * @returns {boolean} Whether this box broke inside its own remaining extent
+	 */
+	#applyBlockSize(contentDone) {
+		if (this.#breakToken?.continuesAsOverflow) {
+			this.#blockOffset = 0;
+			return false;
+		}
+
+		const { availableBlockSize, fragmentationType } = this.#constraintSpace;
+		const consumed = this.#breakToken?.consumedBlockSize || 0;
+		const limits = this.#node.blockSizeLimits();
+		const explicitUsed = this.#usedBlockSize();
+		const ownExtent = this.#ownExtent();
+		const hasPlacedContent = this.#hasPlacedContent();
+
+		// Compositor sizes split fragments with data-block-size so an explicit
+		// height or min-height on the clone is not re-applied in full.
+		this.#hasFixedBlockSize = ownExtent != null;
+
+		if (this.#containerBreakToken && !hasPlacedContent) return false;
+
+		// CSS2 §10.7: max-height caps an auto-height box; content past it is
+		// parallel overflow (CSS Fragmentation §2.1).
+		const autoMax = Math.max(limits.min, limits.max);
+		if (explicitUsed == null && Number.isFinite(autoMax)) {
+			const maxRemaining = Math.max(0, autoMax - consumed);
+			if (this.#blockOffset >= maxRemaining) {
+				this.#hasFixedBlockSize = true;
+				this.#blockOffset = maxRemaining;
+				if (!contentDone) this.#isAtBlockEnd = true;
+				return false;
+			}
+		}
+
+		if (ownExtent == null) return false;
+
+		const remaining = Math.max(0, ownExtent - consumed);
+		const fits =
+			fragmentationType === FRAGMENTATION_NONE ||
+			remaining <= availableBlockSize ||
+			availableBlockSize <= 0;
+
+		if (
+			explicitUsed != null &&
+			fits &&
+			(this.#blockOffset >= remaining || !contentDone)
+		) {
+			this.#blockOffset = remaining;
+			if (!contentDone) this.#isAtBlockEnd = true;
+			return false;
+		}
+
+		if (this.#blockOffset >= remaining) {
+			if (explicitUsed == null) return false;
+			this.#blockOffset = availableBlockSize;
+			if (!this.#containerBreakToken) {
+				this.#containerBreakToken = this.#buildContainerBreakTokenForLine(0, []);
+				this.#containerBreakToken.hasSeenAllChildren = true;
+			}
+			this.#needsBlockClip = true;
+			return true;
+		}
+
+		if (!contentDone) return false;
+		if (fits) {
+			this.#blockOffset = remaining;
+			return false;
+		}
+
+		// Under slice, the block-end inset belongs to the final fragment.
+		const contentExtent = this.#blockOffset - this.#boxEnd;
+		this.#blockOffset = Math.max(availableBlockSize, contentExtent);
+		if (!this.#containerBreakToken) {
+			this.#containerBreakToken = this.#buildContainerBreakTokenForLine(0, []);
+			this.#containerBreakToken.hasSeenAllChildren = true;
+		}
+		this.#needsBlockClip = true;
+		return true;
+	}
+
 	#buildOutput() {
+		const { fragmentationType } = this.#constraintSpace;
+		const consumed = this.#breakToken?.consumedBlockSize || 0;
+		const contentDone = this.#inFlowContentDone();
+
+		if (contentDone) {
+			this.#blockOffset += this.#boxEnd;
+		}
+
+		const didSelfBreak = this.#applyBlockSize(contentDone);
+
+		if (!didSelfBreak && this.#containerBreakToken && !this.#hasPlacedContent()) {
+			this.#blockOffset = 0;
+		}
+
 		const fragment = new Fragment(this.#node, this.#blockOffset, this.#lineFragments);
 		fragment.inlineSize = this.#constraintSpace.availableInlineSize;
-		if (this.#containerBreakToken) fragment.breakToken = this.#containerBreakToken;
-		const { fragmentationType } = this.#constraintSpace;
-		const breakScore = applyBreakInsideAvoid(this.#node, this.#breakScore, fragmentationType);
+		fragment.hasFixedBlockSize = this.#hasFixedBlockSize;
+		fragment.needsBlockClip = this.#needsBlockClip;
+		if (this.#containerBreakToken) {
+			this.#containerBreakToken.consumedBlockSize = consumed + this.#blockOffset;
+			this.#containerBreakToken.hasSeenAllChildren = this.#hasSeenAllChildren;
+			if (!didSelfBreak && (this.#isAtBlockEnd || contentDone)) {
+				this.#containerBreakToken.isAtBlockEnd = true;
+				// A break between lines carries no line token; keep a break-before
+				// token so continuesAsOverflow stays true and isComplete stays false.
+				if (
+					this.#containerBreakToken.childBreakTokens.length === 0 &&
+					this.#containerBreakToken.algorithmData?.resumeItem
+				) {
+					this.#containerBreakToken.childBreakTokens = [
+						BlockBreakToken.createBreakBefore(this.#containerBreakToken.algorithmData.resumeItem),
+					];
+				}
+			}
+			fragment.breakToken = this.#containerBreakToken;
+		}
+		const breakScore = fragment.breakToken
+			? applyBreakInsideAvoid(this.#node, this.#breakScore, fragmentationType)
+			: BreakScore.PERFECT;
 		return { fragment, breakToken: fragment.breakToken || null, breakScore };
 	}
 }
