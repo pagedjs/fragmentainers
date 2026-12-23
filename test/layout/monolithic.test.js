@@ -212,6 +212,24 @@ test.describe("Phase 4: Monolithic content", () => {
 		expect(result.pagesAtLeast3).toBe(true); // remaining scroller on page 3
 	});
 
+	test("splits an auto-height scroll container between children", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const paginate = (style) => {
+				const root = document.createElement("div");
+				const children = [1, 2, 3, 4, 5].map((n) => `<div style="height:50px">${n}</div>`);
+				root.innerHTML = `<div style="height:100px">0</div><div style="${style}">${children.join("")}</div>`;
+				const flow = new Fragmenter(root, { width: 300, height: 200, type: "page" });
+				const pages = Array.from(flow, (el) => el.textContent);
+				flow.destroy();
+				return pages;
+			};
+			return [paginate("overflow-x:auto"), paginate("overflow-x:hidden")];
+		});
+
+		expect(result).toEqual([["012", "345"], ["012", "345"]]);
+	});
+
 	test("monolithic element that fits is placed normally", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");

@@ -309,11 +309,11 @@ test.describe("isMonolithic", () => {
 		expect(result).toBe(true);
 	});
 
-	test("scrollable elements are monolithic", async ({ page }) => {
+	test("scrollable elements with an explicit block size are monolithic", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { isMonolithic } = await import("/src/layout/layout-helpers.js");
 			const { scrollableNode } = await import("/test/fixtures/nodes.js");
-			return isMonolithic(scrollableNode());
+			return isMonolithic(scrollableNode({ specifiedBlockSize: 100 }));
 		});
 		expect(result).toBe(true);
 	});

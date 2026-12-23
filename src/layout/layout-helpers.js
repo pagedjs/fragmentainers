@@ -34,9 +34,9 @@ export function isReplacedElement(element) {
 }
 
 /**
- * Replaced elements, math roots, scroll containers, boxes with
- * `overflow: hidden` and an explicit block size, and boxes whose block flow
- * direction differs from their parent's have no internal break points.
+ * Replaced elements, math roots, scroll containers and `overflow: hidden`
+ * boxes with an explicit block size, and boxes whose block flow direction
+ * differs from their parent's have no internal break points.
  * @param {LayoutNode} node
  * @returns {boolean}
  */
@@ -44,12 +44,11 @@ export function isMonolithic(node) {
 	return (
 		node.isReplacedElement ||
 		node.isMathRoot ||
-		node.isScrollable ||
 		// CSS Writing Modes 4 §7.3.4: an orthogonal flow's lines each span its
 		// whole extent in the parent's flow, leaving no break between them. A
 		// reversed block flow is not orthogonal but is monolithic by design.
 		node.hasOrthogonalFlow ||
-		(node.hasOverflowHidden && node.hasExplicitBlockSize)
+		((node.isScrollable || node.hasOverflowHidden) && node.hasExplicitBlockSize)
 	);
 }
 

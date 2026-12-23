@@ -113,8 +113,8 @@ export function replacedNode({ debugName, blockSize = 0, ...overrides } = {}) {
 }
 
 /**
- * Create a scrollable element — monolithic. Auto-height unless
- * `specifiedBlockSize` is given.
+ * Create a scrollable element — monolithic when it has an explicit block
+ * size. Auto-height unless `specifiedBlockSize` is given.
  */
 export function scrollableNode({ debugName, blockSize, children = [], ...overrides } = {}) {
 	return blockNode({
