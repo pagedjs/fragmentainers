@@ -317,7 +317,7 @@ export class LayoutNode {
 	get gridRowEnd() {
 		return null;
 	}
-	/** @returns {{ rows: Array<{ start: number, end: number }>, childRows: number[] }|null} */
+	/** @returns {{ rows: Array<{ start: number, end: number }>, childRows: number[], hasSpanningItems: boolean }|null} */
 	get gridRows() {
 		return null;
 	}

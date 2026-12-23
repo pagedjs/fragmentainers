@@ -20,8 +20,9 @@ export const ALGORITHM_GRID = "GridData";
  * breaks between rows.
  *
  * An item belongs to the row its `grid-row-start` names, or else to the row
- * the browser placed it in. Items are assumed to span exactly one row
- * (spanning grid items are stubbed).
+ * the browser placed it in. An item spanning several rows shares them only in a
+ * grid that fits the space left. In one that breaks, the continuation can
+ * auto-place its items in other columns, so rows stack after the spanning item.
  *
  * @returns {GridAlgorithm} Grid container layout algorithm
  */
@@ -36,6 +37,7 @@ export class GridAlgorithm {
 	#startRow = 0;
 	#containerBreakToken = null;
 	#breakScore = BreakScore.PERFECT;
+	#sharesSpannedRows = false;
 
 	/**
 	 * @param {LayoutNode} node - Grid container to lay out
@@ -55,7 +57,13 @@ export class GridAlgorithm {
 
 	*layout() {
 		if (this.#node.children.length === 0) return this.#emptyOutput();
-		const gridRows = groupGridRows(this.#node);
+		const { gridRows: measured, blockSize } = this.#node;
+		this.#sharesSpannedRows = this.#breakToken
+			? this.#breakToken.algorithmData.sharesSpannedRows
+			: measured?.hasSpanningItems &&
+				blockSize <= this.#constraintSpace.availableBlockSize + EXTENT_TOLERANCE;
+		const isStacked = measured?.hasSpanningItems && !this.#sharesSpannedRows;
+		const gridRows = groupGridRows(this.#node, isStacked ? null : measured);
 		if (this.#breakToken) this.#findStartRow(gridRows);
 		yield* this.layoutRows(gridRows);
 		return this.#buildOutput(gridRows.length);
@@ -126,7 +134,10 @@ export class GridAlgorithm {
 			if (hasHandlerLayout(fragment) || (this.#breakToken && rowItems.some(holdsMulticol))) {
 				origin = rowEnd - this.#blockOffset - fragment.blockSize;
 			} else if (!rowResult.anyBroke) {
-				fragment.blockSize = Math.max(fragment.blockSize, rowEnd - origin - this.#blockOffset);
+				const trackSize = rowEnd - origin - this.#blockOffset;
+				fragment.blockSize = this.#sharesSpannedRows && !this.#breakToken
+					? trackSize
+					: Math.max(fragment.blockSize, trackSize);
 			}
 
 			const isCut =
@@ -338,6 +349,7 @@ export class GridAlgorithm {
 			type: ALGORITHM_GRID,
 			rowIndex,
 			resumeItem,
+			sharesSpannedRows: this.#sharesSpannedRows,
 		};
 		this.#containerBreakToken = token;
 	}
@@ -372,12 +384,12 @@ function holdsMulticol({ element }) {
  * Group the items of a grid container by row, in row order.
  *
  * @param {LayoutNode} node - Grid container
+ * @param {LayoutNode["gridRows"]} measured - The browser's rows, if known
  * @returns {Array<{ line: number, items: LayoutNode[], start: number, end: number }>}
  *   Each row's first line number, and the extent of its tracks and of any
  *   without items after them, zero when the browser has not measured them
  */
-function groupGridRows(node) {
-	const measured = node.gridRows;
+function groupGridRows(node, measured) {
 	const rows = new Map();
 	// Absolutely positioned children are not in a track (CSS Grid §9). They go
 	// with the item before them, or the first item.

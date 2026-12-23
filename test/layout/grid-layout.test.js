@@ -257,6 +257,20 @@ test.describe("layoutGridContainer", () => {
 		expect(result.firstPageChildSizes).toEqual([50, 40]);
 	});
 
+	test("an item spanning rows shares them with the items beside it", async ({ page }) => {
+		const result = await layoutContainer(page, 200, `
+			<div style="display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:40px">
+				<div style="grid-area:1 / 2 / 4 / 3"></div>
+				<div></div>
+				<div></div>
+				<div></div>
+				<div></div>
+			</div>
+		`);
+
+		expect(result.firstPageChildSizes).toEqual([40, 40, 40, 40]);
+	});
+
 	test("a row or flex line whose items avoid breaks moves whole", async ({ page }) => {
 		const item = '<div style="width:300px;height:60px;break-inside:avoid"></div>';
 		for (const style of ["display:grid;grid-template-columns:1fr 1fr", "display:flex;flex-wrap:wrap"]) {

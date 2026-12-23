@@ -97,7 +97,7 @@ export class DOMLayoutNode extends LayoutNode {
 	/** @type {ReturnType<typeof placeCells>|null} */
 	#placedCells = null;
 	#isInlineFormattingContext = null;
-	/** @type {{ epoch: number, rect: DOMRect|null, intrinsicBlockSize: number|null, cumulativeHeights: Float64Array|null, padding: number[]|null, lineHeight: number|null, markerLine: number|null, tableData: { inlineSize: number, columnWidths: Array<number|null> }|null, gridRows: { rows: Array<{ start: number, end: number }>, childRows: number[] }|null }|null} */
+	/** @type {{ epoch: number, rect: DOMRect|null, intrinsicBlockSize: number|null, cumulativeHeights: Float64Array|null, padding: number[]|null, lineHeight: number|null, markerLine: number|null, tableData: { inlineSize: number, columnWidths: Array<number|null> }|null, gridRows: { rows: Array<{ start: number, end: number }>, childRows: number[], hasSpanningItems: boolean }|null }|null} */
 	#box = null;
 	/** @type {number|undefined} */
 	#borderSpacingBlock = undefined;
@@ -518,7 +518,7 @@ export class DOMLayoutNode extends LayoutNode {
 	 * rows are, and for a `grid-auto-flow: column` grid of several rows, whose
 	 * items cannot be composed row by row.
 	 *
-	 * @returns {{ rows: Array<{ start: number, end: number }>, childRows: number[] }|null}
+	 * @returns {{ rows: Array<{ start: number, end: number }>, childRows: number[], hasSpanningItems: boolean }|null}
 	 */
 	get gridRows() {
 		return boxValue(
@@ -550,7 +550,6 @@ export class DOMLayoutNode extends LayoutNode {
 		const free = blockStart + contentSize - rows.at(-1).end;
 		if (free < -EXTENT_TOLERANCE || style.rowGap.endsWith("%")) return null;
 		if (free > EXTENT_TOLERANCE && /center|end|space/.test(style.alignContent)) return null;
-		if (this.children.some(spansRows)) return null;
 
 		// Cached rects can date from another fragmentainer's layout.
 		const origin = axes.blockStart(this.element.getBoundingClientRect());
@@ -558,7 +557,7 @@ export class DOMLayoutNode extends LayoutNode {
 			const rect = child.isInlineNode ? child.contentRect : child.element.getBoundingClientRect();
 			return startingRow(rows, axes.blockStart(rect) - origin, axes.blockEnd(rect) - origin);
 		});
-		return { rows, childRows };
+		return { rows, childRows, hasSpanningItems: this.children.some(spansRows) };
 	}
 
 	/**
