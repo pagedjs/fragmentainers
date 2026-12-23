@@ -30,6 +30,37 @@ const MEASURE_HOST_STYLES = `
   [data-one-column] * {
     column-span: none !important;
   }
+  [data-measure-margin] {
+    margin-block-start: attr(data-measure-margin px) !important;
+  }
+  /* CSS2 §9.5: no line box is beside a float with no height. A handler's own
+     measurer can hold a copy of the float. */
+  [data-hides-floats] [data-measure-hidden] {
+    margin-block-end: attr(data-measure-hidden px) !important;
+  }
+  /* As the override sheet has it on a continuation. */
+  [data-resumed] {
+    text-indent: unset !important;
+    initial-letter: unset !important;
+    counter-increment: unset !important;
+    counter-set: unset !important;
+  }
+  [data-resumed]::before {
+    content: none !important;
+  }
+  li[data-resumed] {
+    list-style-type: none !important;
+    list-style-image: none !important;
+  }
+  [data-resumed]::first-letter {
+    font-size: unset !important;
+    font-weight: unset !important;
+    font-family: unset !important;
+    line-height: unset !important;
+    float: unset !important;
+    padding: unset !important;
+    margin: unset !important;
+  }
   /* Chromium balances a multicol container nested in one it has yet to size.
      Only the outermost gets the size: a box as tall inside it would not fit
      under other content and would continue in the next native column. */

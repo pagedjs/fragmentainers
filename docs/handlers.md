@@ -159,8 +159,11 @@ The fragment layout hooks separate pure layout data from DOM composition.
   `beforeLayout()`. Any other field it omits or
   returns as `undefined` keeps the value from there.
 
-`beforeLayout()` runs once per fragmentainer. The others run again
-on each attempt, for example when a reservation changes.
+  Return `{ relayout: true }` to have the fragmentainer measured and laid out again,
+  up to three times.
+
+These hooks run again on each attempt, for example when a reservation changes.
+`beforeLayout()` runs again only when the fragmentainer starts over.
 
 `node.edges` is a node's border and padding,
 `{ inlineStart, inlineEnd, blockStart, blockEnd }` in CSS pixels.

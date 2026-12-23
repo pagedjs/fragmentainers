@@ -12,6 +12,8 @@ const INITIAL_PROPERTIES = [
 // Attributes with no presentational hint and no UA rule on the elements
 // above: they change a computed value only through a selector or `attr()`.
 const INERT_ATTRIBUTE = /^(?:id|title|role|(?:data|aria)-.+)$/;
+// Styled by content-measure's host sheet, which StyleCache does not scan.
+const MEASURE_ATTRIBUTES = new Set(["data-resumed", "data-measure-margin", "data-measure-hidden"]);
 // `[name`, `[ns|name`, `[*|name`, `[|name`; in `[lang|=x]` the bar is an operator.
 const ATTRIBUTE_SELECTOR = /\[\s*(?:(?:[\w-]*|\*)\|(?!=))?((?:[\w-]|[\u0080-\uffff])+)/g;
 const ATTR_FUNCTION = /attr\(\s*([^\s,)]+)/gi;
@@ -133,6 +135,10 @@ export class StyleCache {
 		let share = this.#share;
 		for (const { name } of element.attributes) {
 			if (name === "class" || name === "data-ref") continue;
+			if (MEASURE_ATTRIBUTES.has(name)) {
+				share = false;
+				continue;
+			}
 			// Inline styles and presentational hints set values no sheet declares.
 			if (!INERT_ATTRIBUTE.test(name)) return Object.create(null);
 			if (this.#referenced.has(name.toLowerCase())) share = false;

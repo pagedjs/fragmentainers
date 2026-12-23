@@ -2,6 +2,7 @@ import { edgeChild, edgePage, propagatedBreakBefore } from "../layout/break-prop
 import {
 	BlockBreakToken,
 	findChildBreakToken,
+	isAvoidBreakValue,
 	isForcedBreakValue,
 } from "../fragmentation/tokens.js";
 import {
@@ -33,6 +34,7 @@ import { MarginState, firstThroughCollapseChild, isSelfCollapsing } from "../lay
 /** @import { NodeLayout } from "../handlers/registry.js" */
 
 const SCORING_SKIP_THRESHOLD = 0.75;
+const FLOAT_FIT_TOLERANCE = 0.5;
 
 /**
  * Core block container layout algorithm.
@@ -85,6 +87,10 @@ export class BlockContainerAlgorithm {
 	#childGap = 0;
 	#containerOffsetInFragmentainer = 0;
 	#cachedBlockSizeLimits = null;
+	// The floats of a formatting context on this page, and the offset between
+	// measured viewport coordinates and fragmentainer coordinates.
+	#floatContext = null;
+	#ownsFloats = false;
 
 	/**
 	 * @param {LayoutNode} node - Block container to lay out
@@ -406,6 +412,15 @@ export class BlockContainerAlgorithm {
 			this.#blockOffset += this.#tableSpacing;
 		}
 
+		// CSS2 §10.6.7: the root of a formatting context contains its floats.
+		if (this.#ownsFloats && this.#floatContext.ends.length > 0) {
+			let maxEnd = -Infinity;
+			for (const end of this.#floatContext.ends) {
+				if (end > maxEnd) maxEnd = end;
+			}
+			this.#blockOffset = Math.max(this.#blockOffset, maxEnd - this.#containerOffsetInFragmentainer);
+		}
+
 		if (this.#includesBoxEnd(contentDone)) {
 			this.#blockOffset += this.#containerBoxEnd;
 		}
@@ -631,6 +646,142 @@ export class BlockContainerAlgorithm {
 		return this.#selfBreakToken(consumed + this.#blockOffset - this.#clonedInsets());
 	}
 
+	#enterFloatContext() {
+		const { floatContext } = this.#constraintSpace;
+		const isRoot = !floatContext || this.#node.establishesBlockFormattingContext;
+		this.#ownsFloats = isRoot;
+		this.#floatContext = isRoot ? { delta: floatContext?.delta ?? null, ends: [], pushedSides: new Set() } : floatContext;
+	}
+
+	#measuredLineStart(child, index = 0) {
+		const { blockStarts, inkBlockSizes, count } = child.measureLines();
+		if (!count) return null;
+		const live = child.lineBlockStarts();
+		let minGap = Infinity;
+		for (let i = 1; i < blockStarts.length; i++) {
+			const gap = blockStarts[i] - blockStarts[i - 1];
+			if (gap < minGap) minGap = gap;
+		}
+		const lineHeight = Math.max(child.lineHeight || 0, minGap < Infinity ? minGap : 0);
+		return live[index] + (inkBlockSizes[index] - lineHeight) / 2;
+	}
+
+	/** What separates a measured position from its place on the page, taken from what comes before the float. */
+	#pageOffset(float) {
+		const context = this.#floatContext;
+		if (context.ends.length > 0) return context.delta;
+		const { element, context: { axes } } = this.#node;
+		const { floatContext, collapsedThrough } = this.#constraintSpace;
+		// Margins collapse through an empty box, so its position says nothing.
+		const previous = this.#childFragments.findLast(({ node, blockSize }) => !node.isOutOfFlow && blockSize > 0);
+		const end = this.#containerOffsetInFragmentainer + this.#blockOffset;
+		if (previous?.node.isInlineNode && previous.childFragments.length > 0) {
+			const lastLine = this.#measuredLineStart(previous.node, previous.node.measureLines().count - 1);
+			context.delta = lastLine - end + previous.childFragments.at(-1).blockSize;
+		} else if (previous?.node.element) {
+			context.delta = axes.blockEnd(previous.node.element.getBoundingClientRect()) - end;
+		} else if (floatContext && !this.#breakToken) {
+			context.delta = axes.blockStart(element.getBoundingClientRect()) - this.#containerOffsetInFragmentainer - collapsedThrough;
+		} else {
+			// The page starts with the float, and is measured from its start.
+			context.delta ??= measuredPageStart(float.element, axes) - (this.#constraintSpace.fragmentainerContentStart || 0);
+		}
+		return context.delta;
+	}
+
+	/** Lay out a float where the browser put it. It takes no room in the flow. */
+	*#layoutFloat(child, token) {
+		const { axes, handlers, pushedFloats, removedFloats } = this.#node.context;
+		const context = this.#floatContext;
+		const push = () => {
+			const outgoing = token ?? BlockBreakToken.createBreakBefore(child);
+			outgoing.isDeferred = true;
+			this.#childBreakTokens.push(outgoing);
+			const side = child.styleMap.get("float")?.value;
+			if (side) context.pushedSides.add(side);
+		};
+		if (pushedFloats.has(child)) return push();
+		const resumed = token && !token.isBreakBefore ? token : null;
+		const rect = child.element.getBoundingClientRect();
+		const marginStart = resumed ? 0 : child.marginBlockStart || 0;
+		const measured = axes.blockStart(rect) - marginStart;
+		const contentStart = this.#constraintSpace.fragmentainerContentStart || 0;
+		const start = resumed ? contentStart : measured - this.#pageOffset(child);
+		if (resumed && context.delta === null) {
+			const visibleStart = axes.blockStart(rect) +
+				(resumed.childBreakTokens.length === 0 ? resumed.consumedBlockSize : 0);
+			context.delta = visibleStart - start;
+		}
+		const pageSize = this.#constraintSpace.fragmentainerBlockSize;
+		const room = pageSize - start - marginStart;
+		const isWhole = isMonolithic(child) ||
+			isAvoidBreakValue(child.breakInside, this.#constraintSpace.fragmentationType);
+		const isFirst = start <= contentStart + FLOAT_FIT_TOLERANCE;
+		// CSS2 §9.5.1: a float is no higher than the ones before it.
+		const isBehind = context.pushedSides.size > 0;
+		const isMoved = !resumed &&
+			(isBehind || (!isFirst && (room <= FLOAT_FIT_TOLERANCE || (isWhole && axes.blockSize(rect) > room + FLOAT_FIT_TOLERANCE))));
+		const space = new ConstraintSpace({
+			availableInlineSize: this.#constraintSpace.availableInlineSize,
+			availableBlockSize: Math.max(0, room),
+			fragmentainerBlockSize: pageSize,
+			blockOffsetInFragmentainer: start + marginStart,
+			fragmentationType: this.#constraintSpace.fragmentationType,
+			fragmentainerContentStart: isFirst ? start + marginStart : this.#constraintSpace.fragmentainerContentStart,
+			isAtFragmentainerStart: isFirst,
+		});
+		const offered = yield new LayoutOffer(child, space, token, null, () => isMoved);
+		if (offered && !offered.fragment && !offered.isPushed) {
+			removedFloats.add(child);
+			this.#leaveOut(child, offered.breakToken);
+			return;
+		}
+		if (isMoved) {
+			if (offered?.fragment) handlers.discardLayout(child);
+			// The text after it was measured beside it.
+			if (room > FLOAT_FIT_TOLERANCE) pushedFloats.add(child);
+			return push();
+		}
+		const result = offered?.fragment ? offered : yield new LayoutRequest(child, space, resumed, null);
+		if (!resumed && !isFirst && result.breakToken && result.fragment.blockSize === 0) {
+			handlers.discardLayout(child);
+			pushedFloats.add(child);
+			return push();
+		}
+		result.fragment.blockOffset = start + marginStart - this.#containerOffsetInFragmentainer;
+		result.fragment.isFloat = true;
+		this.#childFragments.push(result.fragment);
+		context.ends.push(start + marginStart + result.fragment.blockSize + (result.breakToken ? 0 : child.marginBlockEnd || 0));
+		if (result.breakToken) {
+			result.breakToken.isDeferred = true;
+			this.#childBreakTokens.push(result.breakToken);
+		}
+	}
+
+	/** CSS2 §9.5.2: a box that clears a float moved to the next page follows it there. */
+	#clearsPushedFloat(child) {
+		const { pushedSides } = this.#floatContext;
+		if (pushedSides.size === 0 || !this.#margins.collapses || child.isInlineNode) return false;
+		const clear = child.styleMap.get("clear")?.value ?? "none";
+		return clear === "both" || pushedSides.has(clear);
+	}
+
+	/** Floats move text, and boxes that clear them or cannot overlap them. */
+	#placeBesideFloats(child) {
+		const context = this.#floatContext;
+		if (context.ends.length === 0 || !this.#margins.collapses) return;
+		const { axes } = this.#node.context;
+		if (child.isInlineNode) {
+			const measured = this.#measuredLineStart(child);
+			if (measured !== null) this.#blockOffset = measured - context.delta - this.#containerOffsetInFragmentainer;
+			return;
+		}
+		const isMoved = child.establishesBlockFormattingContext || (child.styleMap.get("clear")?.value ?? "none") !== "none";
+		if (!isMoved) return;
+		const measured = axes.blockStart(child.element.getBoundingClientRect());
+		this.#blockOffset = Math.max(this.#blockOffset, measured - context.delta - this.#containerOffsetInFragmentainer);
+	}
+
 	#setup() {
 		const node = this.#node;
 		const constraintSpace = this.#constraintSpace;
@@ -671,6 +822,7 @@ export class BlockContainerAlgorithm {
 		this.#childGap = node.childGapBlock || 0;
 
 		this.#containerOffsetInFragmentainer = constraintSpace.blockOffsetInFragmentainer;
+		this.#enterFloatContext();
 
 		if (
 			earlyBreakTarget &&
@@ -981,7 +1133,9 @@ export class BlockContainerAlgorithm {
 		// CSS Break §4.1: even a zero-height sibling creates a class A break.
 		// A break-before token has already consumed this boundary.
 		// With nothing above the first child, a break would leave an empty fragmentainer.
-		if (!token && (!isFirstInFlow || (blockOffsetBeforeMargin > 0 && this.#hasContentAbove()))) {
+		// Placed floats also put content before the first in-flow child; §3.1.1
+		// propagation onto a box is already handled by `isTaken` above.
+		if (!token && (!isFirstInFlow || this.#hasPlacedContent() || (blockOffsetBeforeMargin > 0 && this.#hasContentAbove()))) {
 			const before = propagatedBreakBefore(child);
 			if (isForcedBreakValue(before)) return BlockBreakToken.createBreakBefore(child, true, before);
 		}
@@ -1048,6 +1202,22 @@ export class BlockContainerAlgorithm {
 				continue;
 			}
 
+			if (child.isFloating && this.#margins.collapses && this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE) {
+				const forced = this.#forcedBreakBefore(child, {
+					token: childBreakToken,
+					isStarted: !!childBreakToken,
+					isFirstInFlow: !placedInFlow && !this.#hasPlacedContent(),
+					blockOffsetBeforeMargin: this.#blockOffset,
+					prevChild: i > this.#startIndex ? children[i - 1] : null,
+				});
+				if (forced) {
+					this.#childBreakTokens.push(forced);
+					break;
+				}
+				yield* this.#layoutFloat(child, childBreakToken);
+				continue;
+			}
+
 			if (lastFitting && childBreakToken?.continuesInFlow) return this.#breakBetween(lastFitting, child);
 
 			// isBreakBefore means "pushed to this fragmentainer, lay out fresh"
@@ -1100,13 +1270,16 @@ export class BlockContainerAlgorithm {
 			// placed here, and is dropped with the margin at a break.
 			this.#blockOffset += marginDelta + (isFirstInFlow ? 0 : this.#childGap);
 
+			this.#placeBesideFloats(child);
 			const remainingSpace = this.#remainingSpace();
 			const collapseAdj = this.#margins.collapseAdjustment(
 				collapsedThrough,
 				!!effectiveChildBreakToken,
 			);
-			const marginOverflowed = this.#marginOverflowedFragmentainer();
+			const marginOverflowed = this.#clearsPushedFloat(child) || this.#marginOverflowedFragmentainer();
 			const childConstraint = this.#buildChildConstraint(remainingSpace, collapseAdj);
+			childConstraint.floatContext = this.#floatContext;
+			childConstraint.collapsedThrough = collapseAdj;
 			if (marginOverflowed) childConstraint.availableBlockSize = 0;
 			const isWaiting = !!childBreakToken?.isDeferred;
 			const { isFullyReserved } = this.#constraintSpace;
@@ -1308,4 +1481,8 @@ export class BlockContainerAlgorithm {
 			if (this.#fragmentainerExhausted()) lastFitting = child;
 		}
 	}
+}
+
+function measuredPageStart(element, axes) {
+	return axes.blockStart((element.getRootNode().host ?? element.ownerDocument.body).getBoundingClientRect());
 }

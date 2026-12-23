@@ -226,6 +226,10 @@ ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
   overflow: hidden !important;
 }
 
+[data-slice-float] {
+  float: attr(data-slice-float type(<custom-ident>)) !important;
+}
+
 [data-slice-offset]:where(:not([data-orthogonal])) {
   margin-block-start: calc(attr(data-slice-offset px) * -1) !important;
 }

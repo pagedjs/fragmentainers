@@ -44,6 +44,9 @@ const INLINE_COUNTERS = "[style*=counter i], style, link";
 
 const MAX_ZERO_PROGRESS = 5;
 
+/** Times handlers can have one fragmentainer laid out again. The last layout is kept. */
+const MAX_RELAYOUTS = 3;
+
 function breakTokensEqual(left, right) {
 	if (left === null || right === null) return left === right;
 	return left.equals(right);
@@ -859,6 +862,8 @@ export class Fragmenter extends Iterator {
 	// `#restartLayout` truncates `#fragments` in place, so a hook holding the
 	// live array would watch it shrink mid-pass.
 	#passContext(pass, fromIndex) {
+		// Handlers look for elements on every fragmentainer.
+		this.#measurer?.restore();
 		const fragments = [...this.#fragments];
 		return {
 			pass,
@@ -1108,18 +1113,23 @@ export class Fragmenter extends Iterator {
 			requested === 0 || this.#fragments[requested - 1]?.node === this.#tree ? requested : 0;
 		const prev = position > 0 ? this.#fragments[position - 1] : null;
 
-		const pushedBreakMark = prev?.pushedBreakMark ?? 0;
-		for (let i = this.#pushedBreaks.length - 1; i >= pushedBreakMark; i--) {
-			const { node, breakBefore } = this.#pushedBreaks[i];
-			node.breakBefore = breakBefore;
-		}
-		this.#pushedBreaks.length = pushedBreakMark;
+		this.#unwindPushedBreaks(prev?.pushedBreakMark ?? 0);
+		const resumePoint = this.#fragments[position]?.resumePoint ?? prev?.resumePoint ?? null;
 		this.#fragments.length = position;
 
 		this.#resumeFrom(prev);
 		if (this.#measurer.arrange(this.#breakToken, this.#tree)) this.#compositeDirty = true;
+		this.#measurer.rewind(resumePoint);
 		this.#context = null;
 		return { position, previous: prev };
+	}
+
+	#unwindPushedBreaks(mark) {
+		for (let i = this.#pushedBreaks.length - 1; i >= mark; i--) {
+			const { node, breakBefore } = this.#pushedBreaks[i];
+			node.breakBefore = breakBefore;
+		}
+		this.#pushedBreaks.length = mark;
 	}
 
 	/**
@@ -1303,7 +1313,7 @@ export class Fragmenter extends Iterator {
 	 * re-run with the updated constraint space. This repeats until the
 	 * reservations stabilise or the iteration limit is reached.
 	 */
-	#layoutFragmentainer(rootNode, constraintSpace, constraints, breakToken) {
+	#layoutFragmentainer(rootNode, constraintSpace, constraints, breakToken, canRelayout) {
 		const RootAlgoClass = getLayoutAlgorithm(rootNode);
 
 		const { handlers } = this.#flowContext;
@@ -1318,6 +1328,7 @@ export class Fragmenter extends Iterator {
 		const { blockStart: reservedBlockStart, blockEnd: reservedBlockEnd } = beforeResult.reserved;
 
 		let iterationLimit = 3;
+		const pushedBreakMark = this.#pushedBreaks.length;
 		const flows = handlers.getFlows();
 		const flowSnapshots = flows.map((flow) => flow.snapshot());
 		const flowReservations = flows.map(() => 0);
@@ -1393,11 +1404,21 @@ export class Fragmenter extends Iterator {
 				const root = { node: rootNode, constraintSpace: adjustedSpace, breakToken: hookToken, isRoot: true };
 				result = handlers.layoutNode(root, () => empty) ?? empty;
 			} else {
-				result = layoutRoot();
-				if (result.earlyBreak) result = layoutRoot(result.earlyBreak);
+				const { pushedFloats, removedFloats } = this.#flowContext;
+				pushedFloats.clear();
+				removedFloats.clear();
+				// Retry if text on this page was measured beside a float that is not on it.
+				for (let hidden = -1; hidden !== pushedFloats.size + removedFloats.size;) {
+					hidden = pushedFloats.size + removedFloats.size;
+					if (hidden > 0) this.#measurer.hideFloats([...pushedFloats, ...removedFloats]);
+					result = layoutRoot();
+					if (result.earlyBreak) result = layoutRoot(result.earlyBreak);
+				}
+				this.#measurer.showFloats();
+				if (result.breakToken) result.breakToken.followsRemovedFloat = removedFloats.size > 0;
 				if (this.#measurer.extendPastLookahead(result.fragment, breakToken, rootNode)) {
 					this.#compositeDirty = true;
-					return this.#layoutFragmentainer(rootNode, constraintSpace, constraints, breakToken);
+					return this.#layoutFragmentainer(rootNode, constraintSpace, constraints, breakToken, canRelayout);
 				}
 			}
 
@@ -1405,6 +1426,10 @@ export class Fragmenter extends Iterator {
 				{ fragment: result.fragment, constraintSpace, constraints, breakToken: hookToken },
 				beforeResult.results,
 			);
+			if (afterResult.relayout && canRelayout) {
+				this.#unwindPushedBreaks(pushedBreakMark);
+				return { relayout: true };
+			}
 			const { blockStart: postStart, blockEnd: postEnd } = afterResult.reserved;
 			const handlerReserved = flowsIgnoreReserved
 				? 0
@@ -1711,10 +1736,32 @@ export class Fragmenter extends Iterator {
 		}
 
 		// Sync DOM measurement container
-		this.#measurer.applyConstraintSpace(constraintSpace, { skipFlows: true });
+		this.#measurer.applyConstraintSpace(constraintSpace, {
+			skipFlows: true,
+			breakToken: this.#breakToken,
+			counters: this.#prevFragment?.counterState ?? null,
+		});
 
 		// Layout this fragmentainer (with two-pass earlyBreak support)
-		const result = this.#layoutFragmentainer(this.#tree, constraintSpace, constraints, this.#breakToken);
+		let result;
+		for (let relayout = 0; ; relayout++) {
+			result = this.#layoutFragmentainer(
+				this.#tree,
+				constraintSpace,
+				constraints,
+				this.#breakToken,
+				relayout < MAX_RELAYOUTS,
+			);
+			if (!result.relayout) break;
+			if (this.#mainDone) continue;
+			this.#flowContext.styleEpoch++;
+			this.#measurer.applyConstraintSpace(constraintSpace, {
+				skipFlows: true,
+				isChanged: true,
+				breakToken: this.#breakToken,
+				counters: this.#prevFragment?.counterState ?? null,
+			});
+		}
 		if (constraints) {
 			result.fragment.constraints = constraints;
 		} else {
@@ -1751,6 +1798,7 @@ export class Fragmenter extends Iterator {
 		}
 
 		// Advance state
+		result.fragment.resumePoint = this.#measurer.resumePoint;
 		this.#breakToken = result.breakToken;
 		this.#prevFragment = result.fragment;
 		this.#fragmentainerIndex++;

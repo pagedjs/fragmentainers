@@ -1,3 +1,4 @@
+import { hasFloat, removeNode, resumedCounters, usedContent } from "./used-content.js";
 import { StyleCache } from "../styles/style-cache.js";
 import { DOMLayoutNode } from "../layout/layout-node.js";
 import { flowAxes } from "../layout/flow-axes.js";
@@ -215,6 +216,22 @@ export class Measurer {
 	#nodes = null;
 	#segmentOf = null;
 	#activatedElements = new WeakSet();
+	/** @type {(() => void)[]} */
+	#removed = [];
+	// Whether the content taken out is behind the resume point.
+	#isStale = false;
+	#isRearranged = false;
+	#resumePoint = null;
+	/** @type {Element[]} */
+	#resumedElements = [];
+	/** @type {Element[]} */
+	#counterMarkers = [];
+	/** @type {Element[]} */
+	#shiftedElements = [];
+	/** @type {Element[]} */
+	#hiddenFloats = [];
+	// Whether measurement has resumed partway through the content.
+	#hasResumed = false;
 	// Pending input for afterMeasure().
 	#unsettled = null;
 	#onResourceLoad = () => {
@@ -468,6 +485,8 @@ export class Measurer {
 	 * same operation.
 	 */
 	#arrange(segIndex, breakToken) {
+		this.restore();
+		this.#isRearranged = true;
 		const keep = breakToken ? unfinishedElements(breakToken) : new Set();
 		const slot = this.#measureElement.contentRoot;
 		const activating = [];
@@ -570,6 +589,8 @@ export class Measurer {
 		}
 		this.#mergeNextSegment(this.#currentSegment);
 		this.#arrange(this.#currentSegment, breakToken);
+		this.#isRearranged = false;
+		this.#removeUsedContent();
 		this.#settle();
 		tree.setChildren(this.#buildSegmentChildren(this.#currentSegment));
 		return true;
@@ -647,6 +668,7 @@ export class Measurer {
 	 */
 	release() {
 		if (!this.#measureElement) return { content: this.#content };
+		this.restore();
 
 		const frag = document.createDocumentFragment();
 		const slot = this.#measureElement.contentRoot;
@@ -724,16 +746,157 @@ export class Measurer {
 	}
 
 	/**
-	 * Apply all size changes before measuring the pending arrangement.
+	 * Apply all size changes before measuring the pending arrangement. A new
+	 * inline size, or a float the break splits or moves, also takes out the
+	 * content finished before `breakToken`.
 	 *
 	 * @param {import('../fragmentation/constraint-space.js').ConstraintSpace} constraintSpace
-	 * @param {{ skipFlows?: boolean }} [options]
+	 * @param {object} [options]
+	 * @param {boolean} [options.skipFlows]
+	 * @param {boolean} [options.isChanged] - Whether the content changed since it was measured
+	 * @param {import('../fragmentation/tokens.js').BlockBreakToken|null} [options.breakToken]
+	 *   Where the next fragment resumes
+	 * @param {import('../fragmentation/counter-state.js').CounterSnapshot|null} [options.counters]
+	 *   Counter values at that break
 	 * @returns {void}
 	 */
-	applyConstraintSpace(constraintSpace, { skipFlows = false } = {}) {
+	applyConstraintSpace(constraintSpace, { skipFlows = false, isChanged = false, breakToken = null, counters = null } = {}) {
 		if (!this.#measureElement) return;
-		this.#applyConstraintSpace(this.#measureElement, constraintSpace, { skipFlows });
+		const point = breakToken ? { breakToken, counters } : null;
+		const isResized = this.#applyConstraintSpace(this.#measureElement, constraintSpace, { skipFlows });
+		const isResumed = isResized || isChanged || breakToken?.followsRemovedFloat || hasFloat(breakToken);
+		if (isResumed && breakToken) this.#hasResumed = true;
+		if (isResumed || (this.#isRearranged && this.#hasResumed)) this.#resumePoint = point;
+		else if (!this.#isStale) return void this.#settle();
+		this.#isRearranged = false;
+		this.#isStale = false;
+		if (this.#resumePoint) {
+			this.#removeUsedContent();
+			this.#context.layoutEpoch++;
+		} else if (isChanged) {
+			this.#context.layoutEpoch++;
+		}
 		this.#settle();
+	}
+
+	/**
+	 * Bring the measured content up to the resume point: take out the content
+	 * finished before it, so the text it resumes starts at the token's offset.
+	 * Until the inline size changes that offset is a measured line start, and
+	 * the lines after it are right as they are. Reads finish before DOM writes;
+	 * the caller settles layout.
+	 */
+	#removeUsedContent() {
+		this.#isStale = false;
+		if (!this.#resumePoint) return;
+		this.#unmarkResumed();
+		const { breakToken, counters } = this.#resumePoint;
+		const { boxes, finished, texts, shifts, whole } = usedContent(breakToken);
+		// Cache author margins and counter directives before any measurement DOM writes.
+		for (const { node } of shifts) void node.marginBlockStart;
+		// A box with all of its content counts it again.
+		const before = counters?.starts.get(whole) ?? counters;
+		const counterEntries = resumedCounters(boxes, before);
+
+		for (const node of finished) {
+			const isKept = node.nodeType === Node.ELEMENT_NODE &&
+				(isPersistent(node) || node.matches(EMBEDDED_SHEETS) || node.querySelector(EMBEDDED_SHEETS) !== null);
+			if (!isKept) this.#removed.push(removeNode(node));
+		}
+		for (const { node, textOffset } of texts) {
+			const restore = node.removeBefore(textOffset);
+			if (restore) this.#removed.push(restore);
+		}
+		for (const { node } of boxes) node.element.setAttribute("data-resumed", "");
+		this.#resumedElements = boxes.map(({ node }) => node.element);
+		for (const { node, margin } of shifts) {
+			node.element.setAttribute("data-measure-margin", margin);
+			this.#shiftedElements.push(node.element);
+		}
+		for (const [{ node, child }, values] of counterEntries) {
+			const marker = document.createElement(values.listItem ? "li" : "used-content");
+			marker.setAttribute("data-counter-marker", "");
+			if (values.listItem) marker.value = values.listItem;
+			marker.style.cssText = `position: absolute !important; counter-increment: none !important; counter-set: ${values.counters || "none"} !important`;
+			// A box with no child left to resume has all of its content above the marker.
+			const next = child?.isInlineNode ? child.childNodes.find((entry) => entry.isConnected) : child?.element;
+			node.element.insertBefore(marker, next?.parentNode === node.element ? next : null);
+			this.#counterMarkers.push(marker);
+		}
+	}
+
+	/**
+	 * Take floats out of the way of the text. A handler is asked about its float
+	 * again, so each one keeps its box.
+	 *
+	 * @param {LayoutNode[]} floats
+	 * @returns {void}
+	 */
+	hideFloats(floats) {
+		const { contentRoot } = this.#measureElement;
+		const entries = [];
+		for (const { element, marginBlockStart, blockSize } of floats) {
+			if (this.#hiddenFloats.includes(element)) continue;
+			entries.push({ element, offset: -(marginBlockStart + blockSize) });
+		}
+		for (const { element, offset } of entries) {
+			this.#hiddenFloats.push(element);
+			element.setAttribute("data-measure-hidden", offset);
+		}
+		contentRoot.setAttribute("data-hides-floats", "");
+		this.#context.layoutEpoch++;
+	}
+
+	showFloats() {
+		if (this.#hiddenFloats.length === 0) return;
+		for (const element of this.#hiddenFloats) element.removeAttribute("data-measure-hidden");
+		this.#measureElement?.contentRoot.removeAttribute("data-hides-floats");
+		this.#hiddenFloats = [];
+		this.#context.layoutEpoch++;
+	}
+
+	#unmarkResumed() {
+		for (const element of this.#shiftedElements) {
+			element.removeAttribute("data-measure-margin");
+		}
+		for (const element of this.#resumedElements) {
+			element.removeAttribute("data-resumed");
+		}
+		for (const marker of this.#counterMarkers) marker.remove();
+		this.#shiftedElements = [];
+		this.#resumedElements = [];
+		this.#counterMarkers = [];
+	}
+
+	/** Put back the content taken out as finished. */
+	restore() {
+		this.showFloats();
+		this.#unmarkResumed();
+		while (this.#removed.length > 0) this.#removed.pop()();
+		this.#isStale = true;
+	}
+
+	/**
+	 * The break the measured content was last brought up to, or null while it
+	 * holds everything.
+	 */
+	get resumePoint() {
+		return this.#resumePoint;
+	}
+
+	/**
+	 * Bring the measured content back to an earlier break, for layout to start
+	 * over from there with the lines it had.
+	 *
+	 * @param {{ breakToken: import('../fragmentation/tokens.js').BlockBreakToken|null, counters: object|null }|null} point
+	 *   `resumePoint` of the earlier layout
+	 * @returns {void}
+	 */
+	rewind(point) {
+		this.restore();
+		this.#resumePoint = point;
+		if (!point) this.#hasResumed = false;
+		this.#isRearranged = false;
 	}
 
 	/**
@@ -750,7 +913,8 @@ export class Measurer {
 	}
 
 	#applyConstraintSpace(measurer, constraintSpace, { skipFlows = false } = {}) {
-		if (measurer.applyConstraintSpace(constraintSpace)) {
+		const isResized = measurer.applyConstraintSpace(constraintSpace);
+		if (isResized) {
 			// Container queries can change computed values as well as geometry.
 			this.#context.styleEpoch++;
 			this.#context.layoutEpoch++;
@@ -760,6 +924,7 @@ export class Measurer {
 				flow.prepareFragmentainer({ constraintSpace, constraints: null });
 			}
 		}
+		return isResized;
 	}
 
 	/** @returns {boolean} Whether a materialized pseudo can hold content only its own pseudo resolves. */
@@ -805,6 +970,7 @@ export class Measurer {
 	 * @returns {void}
 	 */
 	indexSource() {
+		this.restore();
 		this.#context.sourceOrder = new SourceOrder(this.sourceNodes);
 	}
 

@@ -325,6 +325,10 @@ export class LayoutNode {
 			inkBlockSizes: [],
 		};
 	}
+	/** @returns {object[]} Inline items still in the measured layout */
+	get measuredItems() {
+		return this.inlineItemsData?.items ?? [];
+	}
 	/** @returns {number[]} Block-start of each line in the viewport as it is now */
 	lineBlockStarts() {
 		return this.measureLines().blockStarts;

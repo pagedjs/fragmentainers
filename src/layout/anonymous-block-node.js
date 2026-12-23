@@ -8,6 +8,7 @@ import {
 import { LayoutNode } from "./layout-node-base.js";
 import { boxValue } from "../measurement/box-tree.js";
 import { HORIZONTAL_AXES } from "./flow-axes.js";
+import { INLINE_OPEN_TAG, INLINE_TEXT } from "../measurement/collect-inlines.js";
 
 /** @import { DOMLayoutNode } from "./layout-node.js" */
 
@@ -27,6 +28,8 @@ export class AnonymousBlockNode extends LayoutNode {
 	#box = null;
 
 	#parentNode;
+	/** Text offset the measured content starts at. */
+	#measuredFrom = 0;
 
 	/**
 	 * @param {Element} parentElement - the block container establishing the IFC
@@ -85,6 +88,54 @@ export class AnonymousBlockNode extends LayoutNode {
 		return this.#inlineItemsData;
 	}
 
+	/**
+	 * The items still in the measured layout. A text item cut short starts at
+	 * its first remaining character, so offsets into its node stay relative to
+	 * `startOffset`.
+	 *
+	 * @returns {object[]}
+	 */
+	get measuredItems() {
+		const { items } = this.inlineItemsData;
+		const from = this.#measuredFrom;
+		if (from === 0) return items;
+		return items
+			.filter((item) => item.endOffset > from)
+			.map((item) => (item.type === INLINE_TEXT && item.startOffset < from ? { ...item, startOffset: from } : item));
+	}
+
+	/** @returns {Node[]} The inline-level content, in the measured layout or not */
+	get childNodes() {
+		return this.#childNodes;
+	}
+
+	/**
+	 * Take the content before a text offset out of the measured layout. The
+	 * items and their text stay whole.
+	 *
+	 * @param {number} textOffset - Offset into `inlineItemsData.textContent`
+	 * @returns {(() => void)|null} Puts the content back
+	 */
+	removeBefore(textOffset) {
+		const previous = this.#measuredFrom;
+		const item = this.measuredItems.find(({ type, endOffset }) => type !== INLINE_OPEN_TAG && endOffset > textOffset);
+		if (!item || textOffset <= previous) return null;
+		const range = measurementRange();
+		range.setStartBefore(this.#measuredNodes[0]);
+		if (item.type === INLINE_TEXT) range.setEnd(item.domNode, textOffset - item.startOffset);
+		else range.setEndBefore(item.element ?? item.domNode);
+		const restore = removeRange(range);
+		this.#measuredFrom = textOffset;
+		return () => {
+			restore();
+			this.#measuredFrom = previous;
+		};
+	}
+
+	get #measuredNodes() {
+		return this.#measuredFrom > 0 ? this.#childNodes.filter((node) => node.isConnected) : this.#childNodes;
+	}
+
 	/** @returns {number} */
 	get lineHeight() {
 		// Composition uses the last measured strut after the segment detaches.
@@ -113,14 +164,14 @@ export class AnonymousBlockNode extends LayoutNode {
 	 * @returns {DOMRectReadOnly|{top: number, right: number, bottom: number, left: number, width: number, height: number}}
 	 */
 	get contentRect() {
-		const nodes = this.#childNodes;
+		const nodes = this.#measuredNodes;
 		if (nodes.length === 0) return { top: 0, right: 0, bottom: 0, left: 0, width: 0, height: 0 };
 		const sizes = (rect) => [this.#axes.blockSize(rect), this.#axes.inlineSize(rect)];
 		return boxValue(this, this.#currentBox(), "contentRect", () => this.#readContentRect(), sizes);
 	}
 
 	#readContentRect() {
-		const nodes = this.#childNodes;
+		const nodes = this.#measuredNodes;
 		const range = measurementRange();
 		range.setStartBefore(nodes[0]);
 		range.setEndAfter(nodes[nodes.length - 1]);
@@ -181,7 +232,7 @@ export class AnonymousBlockNode extends LayoutNode {
 	}
 
 	#readLines() {
-		return measureLinesAcrossNodes(this.#childNodes, this.#axes, this.inlineItemsData.items);
+		return measureLinesAcrossNodes(this.#measuredNodes, this.#axes, this.measuredItems);
 	}
 
 	#currentBox() {
@@ -191,4 +242,44 @@ export class AnonymousBlockNode extends LayoutNode {
 		}
 		return this.#box;
 	}
+}
+
+/**
+ * Take a range out of the document while preserving the identity of every node
+ * left in place, including those the range ends inside.
+ *
+ * @param {Range} range - Starts at a child boundary of an ancestor of its end
+ * @returns {() => void} Restores the removed content
+ */
+function removeRange(range) {
+	const { startContainer: parent, endContainer } = range;
+	// The nodes the range ends inside, outermost first. The extracted fragment
+	// holds a copy of each as the last child of the one before.
+	const split = [];
+	for (let node = endContainer; node !== parent; node = node.parentNode) split.unshift(node);
+	const following = split.length > 0 ? null : parent.childNodes[range.endOffset] ?? null;
+	const removed = range.extractContents();
+
+	return () => {
+		let from = removed;
+		let into = parent;
+		for (const node of split) {
+			const copy = from.lastChild;
+			copy.remove();
+			into.insertBefore(fragmentOf(from), node);
+			if (node.nodeType === Node.TEXT_NODE) {
+				node.insertData(0, copy.data);
+				return;
+			}
+			from = copy;
+			into = node;
+		}
+		into.insertBefore(fragmentOf(from), split.length > 0 ? into.firstChild : following);
+	};
+}
+
+function fragmentOf(parent) {
+	const fragment = document.createDocumentFragment();
+	fragment.append(...parent.childNodes);
+	return fragment;
 }

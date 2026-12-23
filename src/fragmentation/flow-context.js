@@ -59,6 +59,20 @@ export class FlowContext {
 	 */
 	layoutEpoch = 0;
 	/**
+	 * Floats that move whole to the next fragmentainer, hidden from measurement
+	 * until the current one is laid out.
+	 *
+	 * @type {Set<LayoutNode>}
+	 */
+	pushedFloats = new Set();
+	/**
+	 * Floats a handler took out of the current fragmentainer. The text beside them
+	 * is measured again without them.
+	 *
+	 * @type {Set<LayoutNode>}
+	 */
+	removedFloats = new Set();
+	/**
 	 * The flow's stylesheets after rule processing, injected sheet included.
 	 * Each rule processing assigns a new array, so compare identities to
 	 * detect a change. Null until rules are first processed.
@@ -197,6 +211,8 @@ export class FlowContext {
 		this.#styleSheets.length = 0;
 		this.#liveProperties.clear();
 		this.#privateCounters.clear();
+		this.pushedFloats.clear();
+		this.removedFloats.clear();
 		if (hadSheets) this.#onStyleSheetChange?.();
 	}
 

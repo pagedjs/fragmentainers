@@ -307,7 +307,7 @@ export class InlineContentAlgorithm {
 		if (this.#textOffset > 0) {
 			// Resume and break probes share one set of viewport coordinates.
 			liveStarts = this.#node.lineBlockStarts();
-			const loc = findItemAtOffset(inlineItems.items, this.#textOffset);
+			const loc = findItemAtOffset(this.#node.measuredItems, this.#textOffset);
 			if (loc) {
 				const charStart = measurer.charBlockStart(loc.item.domNode, loc.localOffset);
 				resumeLine = lineIndexAtBlockStart(liveStarts, charStart);
@@ -404,7 +404,7 @@ export class InlineContentAlgorithm {
 		}
 		const breakLineIndex = this.#consumedLines + linesToPlace;
 		let breakFlatOffset = measurer.offsetAtLine(
-			inlineItems.items,
+			this.#node.measuredItems,
 			liveStarts ?? this.#node.lineBlockStarts(),
 			breakLineIndex,
 		);

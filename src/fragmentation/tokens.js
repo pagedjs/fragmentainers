@@ -49,6 +49,11 @@ export class BreakToken {
 		 * `isAtBlockEnd`, the box's own block size still continues (§5.3).
 		 */
 		this.hasSeenAllChildren = false;
+		/**
+		 * The content before the break was laid out without a float that is
+		 * still in the measured content.
+		 */
+		this.followsRemovedFloat = false;
 	}
 
 	/**
@@ -84,7 +89,8 @@ export class BreakToken {
 			this.isDeferred === other.isDeferred &&
 			this.isRepeated === other.isRepeated &&
 			this.isAtBlockEnd === other.isAtBlockEnd &&
-			this.hasSeenAllChildren === other.hasSeenAllChildren
+			this.hasSeenAllChildren === other.hasSeenAllChildren &&
+			this.followsRemovedFloat === other.followsRemovedFloat
 		);
 	}
 }

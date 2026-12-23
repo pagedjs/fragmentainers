@@ -1,0 +1,140 @@
+import { test, expect } from "../browser-fixture.js";
+
+// Pages of ten 20px lines.
+const layout = (page, html) =>
+	page.evaluate(async (html) => {
+		const { Fragmenter, PageResolver } = await import("/src/index.js");
+		const template = document.createElement("template");
+		template.innerHTML = html;
+		const styles = new CSSStyleSheet();
+		styles.replaceSync(`
+			@page { size: 200px 200px; margin: 0 }
+			body { margin: 0 }
+			p { margin: 0; font: 16px/20px monospace; orphans: 1; widows: 1 }
+			.float { float: left; width: 60px }
+		`);
+		const flow = new Fragmenter(template.content, {
+			resolver: PageResolver.fromStyleSheets([styles]),
+			styles: [styles],
+		});
+		const pages = [];
+		for (const el of flow) {
+			el.style.cssText = "display: block; width: 200px";
+			document.body.append(el);
+			const { top } = el.getBoundingClientRect();
+			const range = document.createRange();
+			const box = el.querySelector("[data-block-slice]") ?? el.querySelector(".float");
+			const words = [...el.querySelectorAll("p")].flatMap((p) => p.textContent.match(/\w+/g) ?? []);
+			const lines = new Set();
+			for (const p of el.querySelectorAll("p")) {
+				range.selectNodeContents(p);
+				for (const rect of range.getClientRects()) if (rect.width > 1) lines.add(Math.round((rect.top - top) / 20));
+			}
+			const rect = box?.getBoundingClientRect();
+			pages.push({ float: rect ? [rect.top - top, rect.bottom - top] : null, words: words.length, lines: lines.size });
+			el.remove();
+		}
+		flow.destroy();
+		return pages;
+	}, html);
+
+const words = (count) => Array.from({ length: count }, () => "wwwwwwwwwwwwww").join(" ");
+
+test("text fills the page beside a float split across a break", async ({ page }) => {
+	const pages = await layout(page, `<div class="float" style="height: 300px"></div><p>${words(25)}</p>`);
+	expect(pages).toEqual([
+		{ float: [0, 200], words: 10, lines: 10 },
+		{ float: [0, 100], words: 10, lines: 10 },
+		{ float: null, words: 5, lines: 5 },
+	]);
+});
+
+test("a page is laid out again without a float that moves to the next one", async ({ page }) => {
+	const short = Array.from({ length: 40 }, () => "wwwwwwww").join(" ");
+	const pages = await layout(
+		page,
+		`<p>${words(8)}</p><div class="float" style="height: 100px; break-inside: avoid"></div><p>${short}</p>`,
+	);
+	// Two words to a line without the float, one beside it.
+	expect(pages[0]).toEqual({ float: null, words: 12, lines: 10 });
+	expect(pages[1]).toEqual({ float: [0, 100], words: 15, lines: 10 });
+});
+
+test("a table too wide for the space beside a float continues below it", async ({ page }) => {
+	const pages = await layout(
+		page,
+		`<p>${words(8)}</p>
+		<div class="float" style="height: 100px; break-inside: avoid"></div>
+		<table style="width: 180px; border-collapse: collapse"><tr><td style="padding: 0"><p>${words(12)}</p></td></tr></table>`,
+	);
+	expect(pages).toEqual([
+		{ float: null, words: 10, lines: 10 },
+		{ float: [0, 100], words: 5, lines: 5 },
+		{ float: null, words: 5, lines: 5 },
+	]);
+});
+
+test("text takes the full width once floats that end out of order are done", async ({ page }) => {
+	const pages = await layout(
+		page,
+		`<div class="float" style="width: 40px; height: 500px"></div>
+		<div style="float: right; width: 40px; height: 250px"></div>
+		<p>${Array.from({ length: 60 }, () => "wwwwwwww").join(" ")}</p>`,
+	);
+	expect(pages[3]).toEqual({ float: null, words: 20, lines: 10 });
+});
+
+test("a box that clears a float moved to the next page follows it", async ({ page }) => {
+	const pages = await layout(
+		page,
+		`<p>${words(5)}</p>
+		<div class="float" style="height: 180px; break-inside: avoid"></div>
+		<p style="clear: both">${words(3)}</p>`,
+	);
+	expect(pages.map(({ float, words }) => [float, words])).toEqual([[null, 5], [[0, 180], 1], [null, 2]]);
+});
+
+test("forced breaks on both sides of a float are both taken", async ({ page }) => {
+	const before = '<p>a</p><div class="float" style="height: 40px; break-before: page"></div>';
+	const after = '<p style="break-after: page">a</p><div class="float" style="height: 40px"></div>';
+	for (const start of [before, after]) {
+		const pages = await layout(page, `<section>${start}<p style="break-before: page">b</p></section>`);
+		expect(pages.map(({ float, words }) => [float, words])).toEqual([[null, 1], [[0, 40], 0], [null, 1]]);
+	}
+});
+
+test("a float after a named page starts the next page", async ({ page }) => {
+	const pages = await layout(
+		page,
+		'<section><p style="page: cover">a</p><div class="float" style="height: 40px"></div><p>b</p></section>',
+	);
+	expect(pages.map(({ float, words }) => [float, words])).toEqual([[null, 1], [[0, 40], 1]]);
+});
+
+test("text beside a resumed float stays aligned when body already has content", async ({ page }) => {
+	await page.evaluate(() => {
+		const banner = document.createElement("div");
+		banner.style.height = "150px";
+		document.body.prepend(banner);
+	});
+	const pages = await layout(page, `<div class="float" style="height: 300px"></div><p>${words(25)}</p>`);
+	expect(pages).toEqual([
+		{ float: [0, 200], words: 10, lines: 10 },
+		{ float: [0, 100], words: 10, lines: 10 },
+		{ float: null, words: 5, lines: 5 },
+	]);
+});
+
+test("a BFC root keeps its bottom padding below a taller float", async ({ page }) => {
+	const blockSize = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const template = document.createElement("template");
+		template.innerHTML = "<div style=\"display: flow-root; padding-bottom: 20px\"><div style=\"float: left; width: 60px; height: 100px\"></div></div>";
+		const flow = new Fragmenter(template.content, { width: 200, height: 200 });
+		[...flow];
+		const size = flow.fragments[0].childFragments[0].blockSize;
+		flow.destroy();
+		return size;
+	});
+	expect(blockSize).toBe(120);
+});
