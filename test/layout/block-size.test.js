@@ -639,3 +639,24 @@ test.describe("Specified block-size under fragmentation", () => {
 		expect(result.text).toBe("Hello world");
 	});
 });
+
+test("transforms leave the size a box takes in the flow alone", async ({ page }) => {
+	const result = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync(`@page { size: 300px; margin: 0 }
+			canvas { display: block; transform: rotate(90deg) }
+			p { margin: 0; font: 16px/20px serif; scale: 2 }`);
+		const content = document.createRange().createContextualFragment(
+			"<canvas width=200 height=100></canvas><canvas width=200 height=100></canvas><p>a<br>b</p>",
+		);
+		const flow = new Fragmenter(content, { styles: [sheet] });
+		document.body.append(...flow);
+		const pages = flow.fragments.length;
+		const { transform } = getComputedStyle(document.querySelector("fragment-container canvas"));
+		const [{ childFragments }] = flow.fragments;
+		flow.destroy();
+		return { pages, sizes: childFragments.map(({ blockSize }) => blockSize), isRotated: transform !== "none" };
+	});
+	expect(result).toEqual({ pages: 1, sizes: [100, 100, 40], isRotated: true });
+});

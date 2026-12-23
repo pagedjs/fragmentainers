@@ -19,6 +19,14 @@ const MEASURE_HOST_STYLES = `
     html, body, page-ancestors {
       display: contents !important;
     }
+    /* CSS Transforms 1 §3: transforms do not affect layout, but client rects
+       include them. */
+    * {
+      transform: none !important;
+      rotate: none !important;
+      scale: none !important;
+      translate: none !important;
+    }
   }
   /* With no block-size to fill, column-fill: auto puts everything in the first
      column. A spanner would balance the content before it. */
