@@ -16,6 +16,8 @@ export class ConstraintSpace {
 	 * @param {number} [options.availableBlockSize] - Remaining block space for this layout pass.
 	 * @param {number} [options.fragmentainerBlockSize] - Full block size before subtracting the offset.
 	 * @param {number} [options.blockOffsetInFragmentainer] - Block space already consumed.
+	 * @param {number} [options.containingBlockOffset] - Block offset in the fragmentainer where the
+	 *   nearest containing block for absolutely positioned descendants begins.
 	 * @param {number} [options.collapsedMarginStart] - Child margin above the box, collapsed through its block-start.
 	 * @param {"none"|"page"|"column"|"region"} [options.fragmentationType]
 	 * @param {boolean} [options.isNewFormattingContext]
@@ -38,6 +40,7 @@ export class ConstraintSpace {
 		availableInlineSize = 0,
 		fragmentainerBlockSize = 0,
 		blockOffsetInFragmentainer = 0,
+		containingBlockOffset = 0,
 		collapsedMarginStart = 0,
 		// Zero can mean ancestor insets consumed the remaining space.
 		availableBlockSize = Math.max(0, fragmentainerBlockSize - blockOffsetInFragmentainer),
@@ -60,6 +63,7 @@ export class ConstraintSpace {
 		this.availableBlockSize = availableBlockSize;
 		this.fragmentainerBlockSize = fragmentainerBlockSize;
 		this.blockOffsetInFragmentainer = blockOffsetInFragmentainer;
+		this.containingBlockOffset = containingBlockOffset;
 		this.collapsedMarginStart = collapsedMarginStart;
 		this.fragmentationType = fragmentationType; // "none" | "page" | "column"
 		this.isNewFormattingContext = isNewFormattingContext;

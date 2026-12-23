@@ -276,6 +276,43 @@ export class DOMLayoutNode extends LayoutNode {
 		return cssKeyword(this.#style("position"), "static");
 	}
 
+	#hasAutoInset(side) {
+		return cssKeyword(this.#style(side), "auto") === "auto";
+	}
+
+	get establishesAbsoluteContainingBlock() {
+		if (this.position !== "static") return true;
+		const contain = cssKeyword(this.#style("contain"), "none");
+		if (contain !== "none" && /\b(layout|content|strict|paint)\b/.test(contain)) return true;
+		return cssKeyword(this.#style("transform"), "none") !== "none";
+	}
+
+	get hasAutoBlockStartInset() {
+		return this.#hasAutoInset(this.#axes.blockStartSide);
+	}
+
+	get insetBlockStart() {
+		return typedLengthToPx(this.#style(this.#axes.blockStartSide));
+	}
+
+	get hasStaticBlockPosition() {
+		return this.hasAutoBlockStartInset && this.#hasAutoInset(this.#axes.blockEndSide);
+	}
+
+	get isSizedByContainingBlock() {
+		const { blockStartSide, blockEndSide, isVertical } = this.#axes;
+		const property = isVertical ? "width" : "height";
+		const sizes = [this.#style(property), this.#style(`min-${property}`)];
+		if (sizes.some((size) => size?.unit === "percent" || cssKeyword(size, "").includes("%"))) {
+			return true;
+		}
+		return (
+			cssKeyword(sizes[0], "auto") === "auto" &&
+			!this.#hasAutoInset(blockStartSide) &&
+			!this.#hasAutoInset(blockEndSide)
+		);
+	}
+
 	get isFloating() {
 		const f = cssKeyword(this.#style("float"), "none");
 		return f === "left" || f === "right" || f === "inline-start" || f === "inline-end";

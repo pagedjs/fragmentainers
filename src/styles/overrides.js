@@ -35,6 +35,10 @@ function orthogonalRules(writingMode) {
 	return `${box}[data-truncate-margin] { margin-${start}: unset !important; }
 ${box}[data-truncate-margin-end] { margin-${end}: unset !important; }
 ${box}[data-slice-offset] { margin-${start}: calc(attr(data-slice-offset px) * -1) !important; }
+${box}[data-auto-inset] {
+  ${start}: auto !important;
+  ${end}: auto !important;
+}
 ${box}[data-past-block-end] {
   ${size}: 0 !important;
   min-${size}: 0 !important;
@@ -46,6 +50,25 @@ ${box}[data-past-block-end] {
   border-${end}: none !important;
   box-shadow: none !important;
 }`;
+}
+
+/**
+ * Clip rule for a slice of an absolutely positioned box, which has no wrapper.
+ * `rect()` takes physical edges measured from the top left corner.
+ *
+ * @param {string} writingMode
+ * @returns {string}
+ */
+function clipRule(writingMode) {
+	const { blockFlow, blockStartSide } = flowAxes(writingMode);
+	const start = "attr(data-slice-offset px, 0px)";
+	const end = `(${start} + attr(data-clip-size px))`;
+	const edges = {
+		top: `${start} auto calc${end} auto`,
+		left: `auto calc${end} auto ${start}`,
+		right: `auto calc(100% - ${start}) auto calc(100% - ${end})`,
+	}[blockStartSide];
+	return `:scope[data-block-flow="${blockFlow}"] [data-clip-size] { clip-path: rect(${edges}) !important; }`;
 }
 
 const OVERRIDES_TEXT = `
@@ -232,6 +255,14 @@ ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
 
 [data-slice-offset]:where(:not([data-orthogonal])) {
   margin-block-start: calc(attr(data-slice-offset px) * -1) !important;
+}
+
+${FLOW_WRITING_MODES.map(clipRule).join("\n")}
+
+/* An absolutely positioned box continues from the start of the fragmentainer,
+   not from its insets again. */
+[data-auto-inset]:where(:not([data-orthogonal])) {
+  inset-block: auto !important;
 }
 
 /* Multicol: native columns off, each column a fixed-size flex item. */

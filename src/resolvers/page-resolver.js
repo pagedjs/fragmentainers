@@ -893,7 +893,7 @@ export function findForcedBreakToken(breakToken) {
  */
 export function resolveNextPageBreakBefore(rootNode, breakToken) {
 	if (!breakToken) {
-		return propagatedBreakBefore(rootNode.children[0]);
+		return propagatedBreakBefore(rootNode.children.find((child) => !child.isOutOfFlow));
 	}
 	let current = breakToken;
 	while (current.childBreakTokens && current.childBreakTokens.length > 0) {
@@ -996,13 +996,14 @@ function findNextUnvisited(rootNode, breakToken) {
 	let parentNode = rootNode;
 	while (current.childBreakTokens && current.childBreakTokens.length > 0) {
 		const lastChild = current.childBreakTokens[current.childBreakTokens.length - 1];
-		path.push({ parentNode, childToken: lastChild });
+		path.push({ parentNode, parentToken: current, childToken: lastChild });
 		parentNode = lastChild.node;
 		current = lastChild;
 	}
 
 	for (let i = path.length - 1; i >= 0; i--) {
-		const { parentNode: parent, childToken } = path[i];
+		const { parentNode: parent, parentToken, childToken } = path[i];
+		if (parentToken.hasSeenAllChildren || parentToken.isAtBlockEnd) continue;
 		const children = parent.children;
 		const idx = children.indexOf(childToken.node);
 		if (idx !== -1 && idx + 1 < children.length) {

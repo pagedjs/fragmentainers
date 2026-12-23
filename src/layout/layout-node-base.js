@@ -160,8 +160,50 @@ export class LayoutNode {
 	get isFloating() {
 		return false;
 	}
+	/** @returns {boolean} */
+	get isAbsolutelyPositioned() {
+		return this.position === "absolute";
+	}
+	/**
+	 * Whether this box establishes a containing block for absolutely positioned
+	 * descendants (CSS Positioned Layout L3 §2.1).
+	 * @returns {boolean}
+	 */
+	get establishesAbsoluteContainingBlock() {
+		return this.position !== "static";
+	}
+	/**
+	 * Whether the block-start inset is auto.
+	 * @returns {boolean}
+	 */
+	get hasAutoBlockStartInset() {
+		return true;
+	}
+	/**
+	 * Resolved block-start inset in CSS pixels, or null when auto or unresolved.
+	 * @returns {number|null}
+	 */
+	get insetBlockStart() {
+		return null;
+	}
+	/**
+	 * Whether both block-axis insets are auto, which leaves the box where it
+	 * would be in flow (CSS2 §10.6.4).
+	 * @returns {boolean}
+	 */
+	get hasStaticBlockPosition() {
+		return true;
+	}
+	/**
+	 * Whether the block size of an absolutely positioned box comes from its
+	 * containing block instead of its content or a fixed length.
+	 * @returns {boolean}
+	 */
+	get isSizedByContainingBlock() {
+		return false;
+	}
 	get isOutOfFlow() {
-		return this.isFloating || this.position === "absolute" || this.position === "fixed";
+		return this.isFloating || this.isAbsolutelyPositioned || this.position === "fixed";
 	}
 	// Block-size is "auto" (does not block last-child margin collapse) unless an
 	// explicit non-auto block-size is set.

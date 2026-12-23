@@ -5,7 +5,7 @@ const HTML_NS = "http://www.w3.org/1999/xhtml";
 // These HTML elements have no UA overrides for the non-inherited properties below.
 const BOXES = new Set(["p", "div", "span", "li", "section", "article", "ul", "ol"]);
 const INITIAL_PROPERTIES = [
-	"column-count", "column-width", "contain", "float", "position",
+	"column-count", "column-width", "contain", "float", "position", "transform",
 	"break-before", "break-after", "break-inside", "page",
 ];
 

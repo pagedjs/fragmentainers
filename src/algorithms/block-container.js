@@ -36,6 +36,16 @@ import { MarginState, firstThroughCollapseChild, isSelfCollapsing } from "../lay
 const SCORING_SKIP_THRESHOLD = 0.75;
 const FLOAT_FIT_TOLERANCE = 0.5;
 
+/** The space for a box that is placed whole wherever it lands. */
+function unfragmentedSpace(availableInlineSize) {
+	return new ConstraintSpace({
+		availableInlineSize,
+		availableBlockSize: Infinity,
+		fragmentainerBlockSize: Infinity,
+		fragmentationType: FRAGMENTATION_NONE,
+	});
+}
+
 /**
  * Core block container layout algorithm.
  *
@@ -270,7 +280,9 @@ export class BlockContainerAlgorithm {
 	 * earlier one.
 	 */
 	#hasPlacedContent() {
-		return this.#childFragments.some((f) => f.blockSize > 0 || f.breakToken?.isAtBlockEnd);
+		return this.#childFragments.some(
+			(f) => !f.isAbsolute && (f.blockSize > 0 || f.breakToken?.isAtBlockEnd),
+		);
 	}
 
 	/**
@@ -396,12 +408,9 @@ export class BlockContainerAlgorithm {
 		// Mark the last child fragment when its margin-block-end was truncated
 		// at a break boundary (CSS Fragmentation L3 §5.2). Forced breaks preserve
 		// margins on both sides, so truncation only applies to unforced breaks.
-		if (
-			this.#margins.shouldTruncateLastChildMarginEnd(hasInFlowBreak, pendingIsForcedBreak) &&
-			this.#childFragments.length > 0
-		) {
-			const lastChildFrag = this.#childFragments[this.#childFragments.length - 1];
-			if (!lastChildFrag.breakToken) {
+		if (this.#margins.shouldTruncateLastChildMarginEnd(hasInFlowBreak, pendingIsForcedBreak)) {
+			const lastChildFrag = this.#childFragments.findLast((child) => !child.isAbsolute);
+			if (lastChildFrag && !lastChildFrag.breakToken) {
 				lastChildFrag.truncateMarginBlockEnd = true;
 			}
 		}
@@ -433,8 +442,9 @@ export class BlockContainerAlgorithm {
 		// Covers both the case where no children were placed at all and the
 		// case where children were placed but all have zero blockSize (e.g.
 		// an <li> whose inline content had no room for even one line of text).
-		if (this.#childBreakTokens.length > 0 && !this.#hasPlacedContent()) {
+		if (this.#childBreakTokens.some((token) => !token.isAbsolute) && !this.#hasPlacedContent()) {
 			this.#blockOffset = 0;
+			this.#pushAbsoluteChildren();
 		}
 
 		const fragment = new Fragment(node, this.#blockOffset, this.#childFragments);
@@ -488,6 +498,24 @@ export class BlockContainerAlgorithm {
 			breakToken: fragment.breakToken || null,
 			breakScore: fragment.breakToken ? breakScore : BreakScore.PERFECT,
 		};
+	}
+
+	/** Move the absolutely positioned children on with the content they are beside. */
+	#pushAbsoluteChildren() {
+		const pushed = this.#childFragments.filter((child) => child.isAbsolute);
+		if (pushed.length === 0) return;
+		this.#childFragments = this.#childFragments.filter((child) => !child.isAbsolute);
+		const waiting = this.#childBreakTokens.filter(
+			(token) => !pushed.some(({ node }) => node === token.node),
+		);
+		const tokens = pushed.map(({ node }) => {
+			this.#node.context.handlers.discardLayout(node);
+			return findChildBreakToken(this.#breakToken, node) ?? this.#absoluteTokenBefore(node);
+		});
+		const { children } = this.#node;
+		this.#childBreakTokens = [...tokens, ...waiting].sort(
+			(a, b) => children.indexOf(a.node) - children.indexOf(b.node),
+		);
 	}
 
 	/**
@@ -726,6 +754,7 @@ export class BlockContainerAlgorithm {
 			availableBlockSize: Math.max(0, room),
 			fragmentainerBlockSize: pageSize,
 			blockOffsetInFragmentainer: start + marginStart,
+			containingBlockOffset: this.#containingBlockOffset(),
 			fragmentationType: this.#constraintSpace.fragmentationType,
 			fragmentainerContentStart: isFirst ? start + marginStart : this.#constraintSpace.fragmentainerContentStart,
 			isAtFragmentainerStart: isFirst,
@@ -843,13 +872,7 @@ export class BlockContainerAlgorithm {
 
 		for (const descriptor of descriptors) {
 			const cs =
-				descriptor.constraintSpace ??
-				new ConstraintSpace({
-					availableInlineSize: this.#constraintSpace.availableInlineSize,
-					availableBlockSize: Infinity,
-					fragmentainerBlockSize: Infinity,
-					fragmentationType: FRAGMENTATION_NONE,
-				});
+				descriptor.constraintSpace ?? unfragmentedSpace(this.#constraintSpace.availableInlineSize);
 			const result = yield new LayoutRequest(descriptor.child, cs, null);
 			if (descriptor.isRepeated) result.fragment.isRepeated = true;
 			if (descriptor.child.blockSize > result.fragment.blockSize) {
@@ -873,7 +896,7 @@ export class BlockContainerAlgorithm {
 		return (
 			this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE &&
 			this.#blockOffset >= this.#constraintSpace.availableBlockSize &&
-			this.#childFragments.length > 0
+			this.#childFragments.some((child) => !child.isAbsolute)
 		);
 	}
 
@@ -950,11 +973,27 @@ export class BlockContainerAlgorithm {
 			availableBlockSize: Math.max(0, remainingSpace + collapseAdj),
 			fragmentainerBlockSize: this.#constraintSpace.fragmentainerBlockSize,
 			blockOffsetInFragmentainer: childOffset,
+			containingBlockOffset: this.#containingBlockOffset(),
 			collapsedMarginStart: collapseAdj,
 			fragmentationType,
 			fragmentainerContentStart: contentStart,
 			isAtFragmentainerStart: fragmentationType === FRAGMENTATION_NONE || !hasContentAbove,
 		});
+	}
+
+	/**
+	 * Block offset in the fragmentainer where the containing block for
+	 * absolutely positioned descendants begins (CSS2 §10.1: padding edge of
+	 * the nearest containing ancestor, or 0 for the fragmentainer).
+	 */
+	#containingBlockOffset() {
+		if (!this.#node.establishesAbsoluteContainingBlock) {
+			return this.#constraintSpace.containingBlockOffset;
+		}
+		if (this.#isAtBlockEnd) return this.#containerOffsetInFragmentainer;
+		const borderStart =
+			this.#isClone || !this.#hasConsumedExtent() ? this.#node.borderBlockStart || 0 : 0;
+		return this.#containerOffsetInFragmentainer + borderStart;
 	}
 
 	/**
@@ -1055,10 +1094,20 @@ export class BlockContainerAlgorithm {
 		);
 	}
 
+	/** The child before `children[index]` that this fragment has in flow. */
+	#previousChild(index) {
+		const { children } = this.#node;
+		for (let i = index - 1; i >= this.#startIndex; i--) {
+			if (!children[i].isAbsolutelyPositioned) return children[i];
+		}
+		return null;
+	}
+
 	#updateBestEarlyBreak(i) {
+		const prevChild = this.#previousChild(i);
 		if (
 			this.#constraintSpace.fragmentationType === FRAGMENTATION_NONE ||
-			i <= this.#startIndex ||
+			!prevChild ||
 			!this.#hasPlacedContent()
 		) {
 			return;
@@ -1076,7 +1125,7 @@ export class BlockContainerAlgorithm {
 
 		const children = this.#node.children;
 		const child = children[i];
-		const score = this.#scoreBreakBetween(children[i - 1], child);
+		const score = this.#scoreBreakBetween(prevChild, child);
 		const candidate = new EarlyBreak(child, score, EARLY_BREAK_BEFORE);
 		if (isBetterBreak(candidate, this.#bestEarlyBreak)) {
 			this.#bestEarlyBreak = candidate;
@@ -1163,6 +1212,107 @@ export class BlockContainerAlgorithm {
 		return isMonolithic(child) && getMonolithicBlockSize(child, this.#constraintSpace) > remainingSpace;
 	}
 
+	#absoluteTokenBefore(child) {
+		const token = BlockBreakToken.createBreakBefore(child);
+		token.isAbsolute = true;
+		return token;
+	}
+
+	/**
+	 * Lay out an absolutely positioned child. It takes no space and no part in
+	 * margin collapsing (CSS2 §9.6), and one that breaks continues in a flow
+	 * parallel to its siblings (CSS Fragmentation §2.1).
+	 *
+	 * @param {LayoutNode} child
+	 * @param {BlockBreakToken|null} token
+	 */
+	*#layoutAbsoluteChild(child, token) {
+		const { handlers } = this.#node.context;
+		const { fragmentationType, isFullyReserved } = this.#constraintSpace;
+		const started = token?.isBreakBefore ? null : token;
+		const isWhole = fragmentationType === FRAGMENTATION_NONE || (!started && child.isSizedByContainingBlock);
+		const isStatic = !!started || child.hasStaticBlockPosition;
+		const canPush = !started && !isWhole && isStatic && this.#hasContentAbove();
+		const constraintSpace = isWhole
+			? unfragmentedSpace(this.#constraintSpace.availableInlineSize)
+			: this.#absoluteConstraint(child, isStatic, canPush, !!started);
+		const isPushed = (space) => {
+			if (isFullyReserved) return true;
+			if (!canPush) return false;
+			const room = space.availableBlockSize;
+			return room <= 0 || (isMonolithic(child) && getMonolithicBlockSize(child, space) > room);
+		};
+
+		const target = this.#earlyBreakTargetForChild();
+		const offered = yield new LayoutOffer(child, constraintSpace, started, target, isPushed);
+		if (offered && !offered.fragment && !offered.isPushed) {
+			this.#leaveOut(child, offered.breakToken);
+			return;
+		}
+		if (offered?.isPushed || isPushed(constraintSpace)) {
+			if (offered?.fragment) handlers.discardLayout(child);
+			this.#childBreakTokens.push(started ?? this.#absoluteTokenBefore(child));
+			return;
+		}
+
+		const result = offered ?? (yield new LayoutRequest(child, constraintSpace, started, target));
+		const { fragment, breakToken } = result;
+		if (canPush && breakToken?.continuesOwnBox) {
+			const score = applyBreakInsideAvoid(child, result.breakScore ?? BreakScore.PERFECT, fragmentationType);
+			if (fragment.blockSize === 0 || score > BreakScore.PERFECT) {
+				handlers.discardLayout(child);
+				this.#childBreakTokens.push(this.#absoluteTokenBefore(child));
+				return;
+			}
+		}
+		fragment.isAbsolute = true;
+		fragment.blockOffset = this.#blockOffset;
+		this.#childFragments.push(fragment);
+		if (breakToken) {
+			breakToken.isAbsolute = true;
+			this.#childBreakTokens.push(breakToken);
+		}
+	}
+
+	/**
+	 * The space for an absolutely positioned child that can break.
+	 */
+	#absoluteConstraint(child, isStatic, hasContentAbove, isContinuation = false) {
+		const { availableInlineSize, availableBlockSize, fragmentainerBlockSize, fragmentationType } =
+			this.#constraintSpace;
+		const marginStart = isContinuation ? 0 : child.marginBlockStart || 0;
+		let start;
+		let available;
+		if (isStatic) {
+			const offset = this.#blockOffset + marginStart;
+			start = this.#containerOffsetInFragmentainer + offset;
+			available = Math.max(0, availableBlockSize - offset);
+		} else {
+			const insetStart = child.insetBlockStart;
+			if (insetStart != null) {
+				start = this.#containingBlockOffset() + insetStart + marginStart;
+				available = Math.max(0, fragmentainerBlockSize - start);
+			} else if (child.hasAutoBlockStartInset) {
+				// Bottom-anchored: stays unfragmented unless taller than the fragmentainer.
+				start = 0;
+				available = fragmentainerBlockSize;
+			} else {
+				start = this.#containingBlockOffset() + marginStart;
+				available = Math.max(0, fragmentainerBlockSize - start);
+			}
+		}
+		return new ConstraintSpace({
+			availableInlineSize,
+			availableBlockSize: available,
+			fragmentainerBlockSize,
+			blockOffsetInFragmentainer: start,
+			containingBlockOffset: start + (isContinuation ? 0 : child.borderBlockStart || 0),
+			fragmentationType,
+			fragmentainerContentStart: hasContentAbove ? 0 : start,
+			isAtFragmentainerStart: !hasContentAbove,
+		});
+	}
+
 	*layoutChildren() {
 		const node = this.#node;
 		const breakToken = this.#breakToken;
@@ -1202,13 +1352,18 @@ export class BlockContainerAlgorithm {
 				continue;
 			}
 
+			if (child.isAbsolutelyPositioned) {
+				yield* this.#layoutAbsoluteChild(child, childBreakToken);
+				continue;
+			}
+
 			if (child.isFloating && this.#margins.collapses && this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE) {
 				const forced = this.#forcedBreakBefore(child, {
 					token: childBreakToken,
 					isStarted: !!childBreakToken,
 					isFirstInFlow: !placedInFlow && !this.#hasPlacedContent(),
 					blockOffsetBeforeMargin: this.#blockOffset,
-					prevChild: i > this.#startIndex ? children[i - 1] : null,
+					prevChild: this.#previousChild(i),
 				});
 				if (forced) {
 					this.#childBreakTokens.push(forced);
@@ -1283,7 +1438,7 @@ export class BlockContainerAlgorithm {
 			if (marginOverflowed) childConstraint.availableBlockSize = 0;
 			const isWaiting = !!childBreakToken?.isDeferred;
 			const { isFullyReserved } = this.#constraintSpace;
-			const prevChild = i > this.#startIndex ? children[i - 1] : null;
+			const prevChild = this.#previousChild(i);
 
 			const target = this.#earlyBreakTargetForChild();
 			const isTaken = this.#constraintSpace.isBreakBeforeTaken && child === edgeChild(node);
@@ -1465,12 +1620,18 @@ export class BlockContainerAlgorithm {
 			const forcedBreak = isForcedBreakValue(breakAfter);
 			// Siblings that carried on past a deferred child are past its break.
 			if (nextChild && forcedBreak && i >= resumedThrough && !breakToken?.hasSeenAllChildren) {
-				// Fixed boxes are out of flow: a break needs a following content box.
+				// A break needs a following content box. Absolutely positioned boxes
+				// ahead of it have their static position after the break.
 				let nextIndex = i + 1;
-				while (children[nextIndex]?.position === "fixed") nextIndex++;
+				const absolute = [];
+				while (children[nextIndex]?.position === "fixed" || children[nextIndex]?.isAbsolutelyPositioned) {
+					if (children[nextIndex].isAbsolutelyPositioned) absolute.push(children[nextIndex]);
+					nextIndex++;
+				}
 				const breakChild = children[nextIndex];
 				if (!breakChild) continue;
 
+				for (const box of absolute) this.#childBreakTokens.push(this.#absoluteTokenBefore(box));
 				this.#childBreakTokens.push(
 					BlockBreakToken.createBreakBefore(breakChild, true, breakAfter),
 				);

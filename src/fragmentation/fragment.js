@@ -109,6 +109,8 @@ export class Fragment {
 		this.isLast = false;
 		this.isFloat = false;
 		this.needsBlockClip = false;
+		/** Whether the box is absolutely positioned and takes no space in its container. */
+		this.isAbsolute = false;
 		/** CSS Fragmentation §5.3: each fragment occupies a slice of the specified block size. */
 		this.hasFixedBlockSize = false;
 		/** The part of `blockSize` that is a child's margin above the box. */
@@ -225,7 +227,8 @@ export class Fragment {
 		} else if (
 			this.hasBlockChildren ||
 			this.removedChildren.length > 0 ||
-			this.spanningCells.length > 0
+			this.spanningCells.length > 0 ||
+			this.breakToken?.isAtBlockEnd
 		) {
 			const el = cloneSource(node.element, false);
 			this.#applySplitAttributes(el, inputBreakToken, cloneMap);
@@ -429,6 +432,14 @@ export class Fragment {
 
 	#appendWithBlockSlice(el, parentEl, inputBreakToken) {
 		const consumed = consumedBlockSize(inputBreakToken);
+		if (this.isAbsolute) {
+			// A wrapper would take space in the flow, and does not clip the box
+			// unless it is its containing block.
+			if (consumed > 0) el.setAttribute("data-slice-offset", consumed);
+			el.setAttribute("data-clip-size", this.blockSize);
+			parentEl.appendChild(el);
+			return;
+		}
 		const wrapper = document.createElement("div");
 		wrapper.setAttribute("data-block-slice", this.blockSize);
 		if (consumed > 0) {
@@ -543,6 +554,7 @@ export class Fragment {
 		this.#recordSplit(el, inputBreakToken, cloneMap);
 		if (isResumed) {
 			el.setAttribute("data-split-from", "");
+			if (this.isAbsolute) el.setAttribute("data-auto-inset", "");
 		}
 		if (this.breakToken) {
 			// A box at its block-end is complete, decorations included; only
@@ -969,7 +981,7 @@ export function rendersNothing(fragment, inputBreakToken) {
 	}
 
 	if (fragment.hasBlockChildren) {
-		if (!fragment.breakToken || fragment.needsBlockClip) return false;
+		if (!fragment.breakToken?.continuesOwnBox || fragment.needsBlockClip) return false;
 		const taken = new Set();
 		for (const child of fragment.childFragments) {
 			if (!child.node) continue;
@@ -989,7 +1001,7 @@ export function rendersNothing(fragment, inputBreakToken) {
 	// whose content was all placed.
 	return (
 		fragment.childFragments.length === 0 &&
-		!!fragment.breakToken &&
+		!!fragment.breakToken?.continuesOwnBox &&
 		node.children?.length > 0 &&
 		!fragment.needsBlockClip
 	);
