@@ -569,17 +569,18 @@ export class HandlerRegistry {
 
 	/**
 	 * Inspect a main-flow attempt with each handler's `beforeLayout()`
-	 * data. Returns the summed reservations and the placements to keep if the
-	 * attempt settles.
+	 * data. Returns the summed reservations, the placements to keep if the
+	 * attempt settles, and whether a handler asked for another layout.
 	 *
 	 * @param {{ fragment: Fragment, constraintSpace: ConstraintSpace, constraints: PageConstraints|RegionConstraints|null, breakToken: BreakToken|null }} input
 	 * @param {Map<LayoutHandler, HandlerPlacement>|null} [beforeResults]
-	 * @returns {{ reserved: ReservedBlockEdges, hasPending: boolean, placements: Map<LayoutHandler, HandlerPlacement> }}
+	 * @returns {{ reserved: ReservedBlockEdges, hasPending: boolean, placements: Map<LayoutHandler, HandlerPlacement>, relayout: boolean }}
 	 */
 	afterLayout({ fragment, constraintSpace, constraints, breakToken }, beforeResults = null) {
 		this.#ensureReady();
 		const reserved = { blockStart: 0, blockEnd: 0 };
 		let hasPending = false;
+		let relayout = false;
 		const placements = new Map();
 		for (const handler of this.#handlers) {
 			const before = beforeResults?.get(handler);
@@ -593,6 +594,7 @@ export class HandlerRegistry {
 			};
 			const result = handler.afterLayout(input);
 			addReserved(reserved, handler, "afterLayout", result?.reserved);
+			if (result?.relayout) relayout = true;
 			const data = result?.data !== undefined ? result.data : before?.data;
 			const breakData = result?.breakData !== undefined ? result.breakData : before?.breakData;
 			const pending = typeof result?.hasPending === "boolean"
@@ -603,7 +605,7 @@ export class HandlerRegistry {
 				placements.set(handler, { data, breakData, hasPending: pending, placed: result?.placed ?? before?.placed });
 			}
 		}
-		return { reserved, hasPending, placements };
+		return { reserved, hasPending, placements, relayout };
 	}
 
 	/**

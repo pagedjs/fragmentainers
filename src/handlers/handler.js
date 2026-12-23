@@ -301,6 +301,9 @@ export class LayoutHandler {
 	 * `placed` keeps the value from `beforeLayout()`. When neither hook returns `breakData`,
 	 * the next fragmentainer receives none.
 	 *
+	 * Return `{ relayout: true }` to have this fragmentainer measured and laid out
+	 * again, up to three times.
+	 *
 	 * @param {object} input
 	 * @param {Fragment} input.fragment
 	 * @param {unknown} input.data - This handler's `data` from `beforeLayout()`.
@@ -308,7 +311,7 @@ export class LayoutHandler {
 	 * @param {PageConstraints|RegionConstraints|null} input.constraints - See `beforeLayout()`.
 	 * @param {BreakToken|null} input.breakToken - See `beforeLayout()`.
 	 * @param {LayoutChildFunction} input.layoutChild
-	 * @returns {FragmentLayoutResult|null}
+	 * @returns {FragmentLayoutResult|{ relayout: true }|null}
 	 */
 	afterLayout() {
 		return null;

@@ -753,17 +753,18 @@ export class Measurer {
 	 * @param {import('../fragmentation/constraint-space.js').ConstraintSpace} constraintSpace
 	 * @param {object} [options]
 	 * @param {boolean} [options.skipFlows]
+	 * @param {boolean} [options.isChanged] - Whether the content changed since it was measured
 	 * @param {import('../fragmentation/tokens.js').BlockBreakToken|null} [options.breakToken]
 	 *   Where the next fragment resumes
 	 * @param {import('../fragmentation/counter-state.js').CounterSnapshot|null} [options.counters]
 	 *   Counter values at that break
 	 * @returns {void}
 	 */
-	applyConstraintSpace(constraintSpace, { skipFlows = false, breakToken = null, counters = null } = {}) {
+	applyConstraintSpace(constraintSpace, { skipFlows = false, isChanged = false, breakToken = null, counters = null } = {}) {
 		if (!this.#measureElement) return;
 		const point = breakToken ? { breakToken, counters } : null;
 		const isResized = this.#applyConstraintSpace(this.#measureElement, constraintSpace, { skipFlows });
-		const isResumed = isResized || breakToken?.followsRemovedFloat || hasFloat(breakToken);
+		const isResumed = isResized || isChanged || breakToken?.followsRemovedFloat || hasFloat(breakToken);
 		if (isResumed && breakToken) this.#hasResumed = true;
 		if (isResumed || (this.#isRearranged && this.#hasResumed)) this.#resumePoint = point;
 		else if (!this.#isStale) return void this.#settle();
@@ -771,6 +772,8 @@ export class Measurer {
 		this.#isStale = false;
 		if (this.#resumePoint) {
 			this.#removeUsedContent();
+			this.#context.layoutEpoch++;
+		} else if (isChanged) {
 			this.#context.layoutEpoch++;
 		}
 		this.#settle();

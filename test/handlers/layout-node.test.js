@@ -328,6 +328,59 @@ test.describe("changing a box's layout", () => {
 		});
 	}
 
+	test("lays a page out again when afterLayout() asks", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter, LayoutHandler, REMOVED } = await import("/src/index.js");
+			const words = (count) => "sixsix ".repeat(count);
+			const run = (html, handler) => {
+				const template = document.createElement("template");
+				template.innerHTML = html;
+				const styles = new CSSStyleSheet();
+				styles.replaceSync("body, p { margin: 0; font: 16px/20px monospace; orphans: 1; widows: 1 } .wide { letter-spacing: 9.6px }");
+				const flow = new Fragmenter(template.content, { width: 280, height: 200, styles: [styles], handlers: [handler] });
+				const counts = [...flow].map((el) => el.textContent.match(/sixsix/g).length);
+				flow.destroy();
+				return counts;
+			};
+			class DropFigure extends LayoutHandler {
+				dropped = false;
+				layoutNode({ node }) {
+					if (this.dropped && node.element?.matches("figure")) return REMOVED;
+				}
+				afterLayout() {
+					if (this.dropped) return null;
+					this.dropped = true;
+					return { relayout: true };
+				}
+			}
+			class WidenSecondPage extends LayoutHandler {
+				afterLayout({ fragment, breakToken }) {
+					const { element } = fragment.childFragments[0].node;
+					if (!breakToken || element.matches(".wide")) return null;
+					this.stamps.setAttribute(element, "class", "wide");
+					return { relayout: true };
+				}
+			}
+			let layouts = 0;
+			class AlwaysAsks extends LayoutHandler {
+				afterLayout() {
+					layouts++;
+					return { relayout: true };
+				}
+			}
+			return {
+				dropped: run(`<figure style="float: left; margin: 0; width: 100px; height: 100px"></figure><p>${words(60)}</p>`, DropFigure),
+				widened: run(`<p>${words(80)}</p>`, WidenSecondPage),
+				endless: run(`<p>${words(60)}</p>`, AlwaysAsks),
+				layouts,
+			};
+		});
+		expect(result.dropped).toEqual([40, 20]);
+		expect(result.widened).toEqual([40, 20, 20]);
+		expect(result.endless).toEqual([40, 20]);
+		expect(result.layouts).toBe(8);
+	});
+
 	test("removes and moves flex, grid and table items", async ({ page }) => {
 		const cases = ["display: flex", "display: grid"].map((style) =>
 			`<div style="${style}">${["remove", "move", ""].map((to, i) => `<b data-to="${to}" style="grid-row: 1">${"abc"[i]}</b>`).join("")}</div>`,
