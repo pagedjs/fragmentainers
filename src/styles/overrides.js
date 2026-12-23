@@ -278,6 +278,11 @@ ${FLOW_WRITING_MODES.map(clipRule).join("\n")}
   align-items: flex-start !important;
 }
 
+[data-multicol-rows] {
+  flex-wrap: wrap !important;
+  align-content: flex-start !important;
+}
+
 [data-column-block-size] {
   columns: auto !important;
   margin: 0 !important;

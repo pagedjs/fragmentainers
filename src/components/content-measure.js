@@ -38,6 +38,10 @@ const MEASURE_HOST_STYLES = `
   [data-one-column] * {
     column-span: none !important;
   }
+  [data-column-spanner] {
+    box-sizing: border-box !important;
+    inline-size: attr(data-column-spanner px) !important;
+  }
   [data-measure-margin] {
     margin-block-start: attr(data-measure-margin px) !important;
   }

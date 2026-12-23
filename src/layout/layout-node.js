@@ -568,8 +568,32 @@ export class DOMLayoutNode extends LayoutNode {
 	 */
 	measureAsOneColumn() {
 		if (this.element.hasAttribute("data-one-column")) return;
+		for (const child of this.element.children) {
+			if (getComputedStyle(child).columnSpan === "all") child.setAttribute("data-column-spanner", "");
+		}
 		this.element.setAttribute("data-one-column", this.columnFill);
 		this.context.layoutEpoch++;
+	}
+
+	/**
+	 * Measure the children that span all columns at the container's width.
+	 *
+	 * @param {number} contentInlineSize - The container's content box, in CSS pixels
+	 * @returns {void}
+	 */
+	measureSpanners(contentInlineSize) {
+		for (const { element } of this.children.filter((child) => child.isColumnSpanner)) {
+			const { marginInlineStart, marginInlineEnd } = getComputedStyle(element);
+			const size = String(contentInlineSize - parseFloat(marginInlineStart) - parseFloat(marginInlineEnd));
+			if (element.getAttribute("data-column-spanner") === size) continue;
+			element.setAttribute("data-column-spanner", size);
+			this.context.layoutEpoch++;
+		}
+	}
+
+	/** Whether this box is a child of a multicol container that spans its columns. */
+	get isColumnSpanner() {
+		return this.element.hasAttribute("data-column-spanner");
 	}
 
 	// Measured as one column, the computed value is no longer the author's.
@@ -705,6 +729,8 @@ export class DOMLayoutNode extends LayoutNode {
 
 	get breakBefore() {
 		if (this.#breakBeforeOverride !== null) return this.#breakBeforeOverride;
+		// CSS Multicol §6: a spanner ends the row of columns before it.
+		if (this.isColumnSpanner) return "column";
 		return cssKeyword(this.#style("break-before"), "auto");
 	}
 
@@ -713,6 +739,7 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	get breakAfter() {
+		if (this.isColumnSpanner) return "column";
 		return cssKeyword(this.#style("break-after"), "auto");
 	}
 

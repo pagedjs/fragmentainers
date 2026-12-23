@@ -46,7 +46,7 @@ export class Fragment {
 		this.breakToken = null;
 		/** @type {PageConstraints|RegionConstraints|{contentArea: {inlineSize: number, blockSize: number}}|null} */
 		this.constraints = null;
-		/** @type {{columnWidth: number, columnGap: number, columnCount: number, columnHeight: number}|null} */
+		/** @type {{columnWidth: number, columnGap: number, columnCount: number, columnHeight: number, rowStarts: number[]}|null} */
 		this.multicolData = null;
 		/**
 		 * Table broken across fragmentainers only: its used inline size and
@@ -497,7 +497,7 @@ export class Fragment {
 	 */
 	#buildMulticol(inputBreakToken, parentEl, cloneMap) {
 		const node = this.node;
-		const { columnWidth, columnGap, columnHeight } = this.multicolData;
+		const { columnGap, columnHeight, rowStarts } = this.multicolData;
 		const columnBlockSize = columnHeight ?? this.blockSize;
 
 		const el = cloneSource(node.element, false);
@@ -510,18 +510,21 @@ export class Fragment {
 		// nothing to. The multicol keeps that used size.
 		el.setAttribute("data-multicol-block-size", this.#cssBlockSize(inputBreakToken));
 
+		const hasRows = rowStarts.length > 1;
+		if (hasRows) el.setAttribute("data-multicol-rows", "");
+
 		for (let i = 0; i < this.childFragments.length; i++) {
 			const colFragment = this.childFragments[i];
 
-			if (i > 0 && columnGap > 0) {
+			if (!rowStarts.includes(i) && columnGap > 0) {
 				const gapEl = document.createElement("div");
 				gapEl.setAttribute("data-column-gap", columnGap);
 				el.appendChild(gapEl);
 			}
 
 			const colEl = document.createElement("div");
-			colEl.setAttribute("data-column-inline-size", columnWidth);
-			colEl.setAttribute("data-column-block-size", columnBlockSize);
+			colEl.setAttribute("data-column-inline-size", colFragment.inlineSize);
+			colEl.setAttribute("data-column-block-size", hasRows ? colFragment.blockSize : columnBlockSize);
 
 			// Thread break tokens: col 0 uses inputBreakToken, col N uses col N-1's breakToken
 			const colInputBT =

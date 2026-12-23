@@ -602,6 +602,47 @@ test("balances the columns of the last fragment only", async ({ page }) => {
 	expect(filled.heights).toEqual([110, 110, 100]);
 });
 
+test("lays out a spanner between balanced rows of columns", async ({ page }) => {
+	const place = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+		const css = `
+			p, h2 { margin: 0; font: 14px/20px monospace; }
+			.cols { columns: 2; column-gap: 0; }
+			h2 { column-span: all; margin: 10px 0; }`;
+		const lines = (count) => Array(count).fill("line").join("<br>");
+		const html = `<div class="cols"><p>${lines(6)}</p><h2>a heading as wide as the page</h2><p>${lines(8)}</p></div>`;
+		const read = (root) => {
+			const { left, top } = root.getBoundingClientRect();
+			const range = document.createRange();
+			const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+			const places = [];
+			while (walker.nextNode()) {
+				range.selectNodeContents(walker.currentNode);
+				for (const rect of range.getClientRects()) places.push([rect.left - left, rect.top - top].map(Math.round));
+			}
+			return places;
+		};
+		const native = document.createElement("div");
+		native.style.width = "300px";
+		native.innerHTML = `<style>${css}</style>${html}`;
+		document.body.append(native);
+		const expected = read(native.querySelector(".cols"));
+
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync(css);
+		const source = document.createElement("template");
+		source.innerHTML = html;
+		const flow = new Fragmenter(source.content, { width: 300, height: 400, styles: [sheet] });
+		const [fragment] = flow;
+		document.body.append(fragment);
+		const actual = read(fragment.querySelector(".cols"));
+		flow.destroy();
+		return { expected, actual };
+	});
+	expect(place.expected).toHaveLength(15);
+	expect(place.actual).toEqual(place.expected);
+});
+
 test("an early break between columns leaves the box as tall as its columns", async ({ page }) => {
 	const result = await page.evaluate(async () => {
 		const { Fragmenter } = await import("/src/index.js");

@@ -698,6 +698,7 @@ export class DOMMeasurer extends Measurer {
 		}
 
 		for (const el of frag.querySelectorAll("[data-one-column]")) el.removeAttribute("data-one-column");
+		for (const el of frag.querySelectorAll("[data-column-spanner]")) el.removeAttribute("data-column-spanner");
 
 		this.#measureElement.remove();
 		this.#measureElement = null;

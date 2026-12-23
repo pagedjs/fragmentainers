@@ -65,9 +65,11 @@ export class MulticolAlgorithm {
 	#count;
 	#width;
 	#gap;
+	#contentInlineSize;
 	#boxStart;
 	#boxEnd;
 	#isClone;
+	#contentHeight;
 	#columnHeight;
 	#columnCS;
 	#flowThread;
@@ -76,6 +78,7 @@ export class MulticolAlgorithm {
 	#columnFragments = [];
 	#contentToken;
 	#rowsHeight = 0;
+	#rowStarts = [];
 
 	/**
 	 * @param {LayoutNode} node - Multicol container to lay out
@@ -102,6 +105,8 @@ export class MulticolAlgorithm {
 		this.#node.measureAsOneColumn();
 		const { inlineStart, inlineEnd, blockStart, blockEnd } = this.#node.edges;
 		const containerInlineSize = this.#node.inlineSize - inlineStart - inlineEnd;
+		this.#node.measureSpanners(containerInlineSize);
+		this.#contentInlineSize = containerInlineSize;
 		const { styleMap } = this.#node;
 		// CSS Align 3 §8.1: `normal` is 1em in a multicol container.
 		this.#gap =
@@ -124,14 +129,14 @@ export class MulticolAlgorithm {
 		this.#boxEnd = blockEnd;
 		const { availableBlockSize, blockOffsetInFragmentainer, isAtFragmentainerStart } =
 			this.#constraintSpace;
-		this.#columnHeight = Math.max(0, availableBlockSize - this.#boxStart - this.#boxEnd);
+		this.#contentHeight = Math.max(0, availableBlockSize - this.#boxStart - this.#boxEnd);
 
 		// Build column constraint space
 		const columnOffset = isAtFragmentainerStart ? 0 : blockOffsetInFragmentainer;
 		this.#columnCS = new ConstraintSpace({
 			availableInlineSize: this.#width,
-			availableBlockSize: this.#columnHeight,
-			fragmentainerBlockSize: columnOffset + this.#columnHeight,
+			availableBlockSize: this.#contentHeight,
+			fragmentainerBlockSize: columnOffset + this.#contentHeight,
 			blockOffsetInFragmentainer: columnOffset,
 			fragmentationType: FRAGMENTATION_COLUMN,
 			isNewFormattingContext: true,
@@ -145,18 +150,60 @@ export class MulticolAlgorithm {
 	}
 
 	*layoutColumnLoop() {
-		let columns = yield* this.#fillColumns(this.#columnHeight);
-		// CSS Multicol §7.1: only the last fragment is balanced.
-		if (this.#count > 1 && columns.breakToken === null && this.#node.columnFill === "balance") {
-			columns = yield* this.#balanceColumns(columns);
-		} else if (columns.fragments.length > 1 && columns.tallest > 0) {
-			// Columns that are filled one after the other take the full height as
-			// soon as one is full.
+		const { blockOffsetInFragmentainer } = this.#columnCS;
+		let spanner;
+		do {
+			spanner = this.#spannerAt(this.#contentToken);
+			const lastColumnHeight = this.#columnHeight;
+			this.#columnHeight = this.#contentHeight - this.#rowsHeight;
+			this.#columnCS.blockOffsetInFragmentainer = blockOffsetInFragmentainer + this.#rowsHeight;
+			this.#columnCS.isAtFragmentainerStart &&= this.#rowsHeight === 0;
+			// CSS Fragmentation §5.2: margins at the start of a row are only
+			// truncated when it starts a fragmentainer.
+			const rowBreak = this.#rowsHeight > 0 ? this.#contentToken.childBreakTokens.at(-1) : null;
+			if (rowBreak) rowBreak.isForcedBreak = true;
+			const row = spanner ? yield* this.#layoutSpanner() : yield* this.#layoutColumns();
+			if (rowBreak && row.tallest === 0 && !this.#isRowDone(row, spanner)) {
+				rowBreak.isForcedBreak = false;
+				this.#columnHeight = lastColumnHeight;
+				break;
+			}
+			for (const fragment of row.fragments) fragment.blockSize = row.tallest;
+			this.#rowStarts.push(this.#columnFragments.length);
+			this.#columnFragments.push(...row.fragments);
+			this.#contentToken = row.breakToken;
+			this.#rowsHeight += row.tallest;
+		} while (this.#contentToken !== null && this.#spannerAt(this.#contentToken) !== spanner);
+	}
+
+	/** Whether a row holds its spanner, or all the content up to the next one. */
+	#isRowDone({ breakToken }, spanner = null) {
+		return breakToken === null || this.#spannerAt(breakToken) !== spanner;
+	}
+
+	/** The spanner that content resumes at, or null when it resumes in columns. */
+	#spannerAt(breakToken) {
+		const node = breakToken ? breakToken.childBreakTokens.at(-1)?.node : this.#flowThread.children[0];
+		return node?.isColumnSpanner ? node : null;
+	}
+
+	*#layoutColumns() {
+		const columns = yield* this.#fillColumns(this.#columnHeight);
+		// CSS Multicol §7.1: only the last fragment is balanced, and what is
+		// before a spanner always is.
+		const isBalanced = this.#isRowDone(columns) &&
+			(columns.breakToken !== null || this.#node.columnFill === "balance");
+		if (this.#count > 1 && isBalanced) return yield* this.#balanceColumns(columns);
+		// Columns that are filled one after the other take the full height as soon
+		// as one is full.
+		if (columns.fragments.length > 1 && columns.tallest > 0) {
 			columns.tallest = Math.max(columns.tallest, this.#columnHeight);
 		}
-		this.#columnFragments = columns.fragments;
-		this.#contentToken = columns.breakToken;
-		this.#rowsHeight = columns.tallest;
+		return columns;
+	}
+
+	#layoutSpanner() {
+		return this.#fillColumns(this.#columnHeight, 1, this.#contentInlineSize);
 	}
 
 	/**
@@ -164,12 +211,15 @@ export class MulticolAlgorithm {
 	 * next outer fragmentainer.
 	 *
 	 * @param {number} columnHeight
+	 * @param {number} [count]
+	 * @param {number} [columnWidth]
 	 * @returns {Generator<LayoutRequest, { fragments: Fragment[], breakToken: BlockBreakToken|null, tallest: number, breakScore: number }>}
 	 */
-	*#fillColumns(columnHeight) {
+	*#fillColumns(columnHeight, count = this.#count, columnWidth = this.#width) {
 		const { blockOffsetInFragmentainer } = this.#columnCS;
 		const space = new ConstraintSpace({
 			...this.#columnCS,
+			availableInlineSize: columnWidth,
 			availableBlockSize: columnHeight,
 			fragmentainerBlockSize: blockOffsetInFragmentainer + columnHeight,
 		});
@@ -181,7 +231,7 @@ export class MulticolAlgorithm {
 			fragments.push(result.fragment);
 			breakToken = result.breakToken;
 			breakScore = Math.max(breakScore, result.breakScore);
-		} while (breakToken !== null && fragments.length < this.#count);
+		} while (breakToken !== null && fragments.length < count && !this.#spannerAt(breakToken));
 		// Chromium drops the margin of the last box where it leaves the column.
 		const tallest = Math.max(...fragments.map(({ blockSize, childFragments }) => {
 			const contentEnds = childFragments.map((child) => child.blockOffset + child.blockSize);
@@ -197,7 +247,7 @@ export class MulticolAlgorithm {
 	 * @param {{ fragments: Fragment[], tallest: number, breakScore: number }} filled - The columns at full height
 	 */
 	*#balanceColumns(filled) {
-		const { handlers, pushedFloats } = this.#node.context;
+		const { pushedFloats } = this.#node.context;
 		const floatsPushed = [...pushedFloats];
 		// As in Chromium, no lower than an even share of the content.
 		let low = filled.fragments.reduce((sum, { blockSize }) => sum + blockSize, 0) / this.#count;
@@ -205,10 +255,10 @@ export class MulticolAlgorithm {
 		let columnHeight = low;
 		let columns, fits;
 		do {
-			handlers.discardLayout(this.#node);
+			this.#discardRow();
 			columns = yield* this.#fillColumns(columnHeight);
 			fits =
-				columns.breakToken === null &&
+				this.#isRowDone(columns) &&
 				columns.tallest <= columnHeight &&
 				columns.breakScore <= filled.breakScore &&
 				pushedFloats.size === floatsPushed.length;
@@ -223,8 +273,14 @@ export class MulticolAlgorithm {
 			columnHeight = (low + high) / 2;
 		} while (high - low > 1);
 		if (fits) return columns;
-		handlers.discardLayout(this.#node);
+		this.#discardRow();
 		return yield* this.#fillColumns(this.#columnHeight);
+	}
+
+	#discardRow() {
+		const { children } = this.#flowThread;
+		const first = this.#contentToken ? children.indexOf(this.#contentToken.childBreakTokens[0]?.node) : 0;
+		for (const child of children.slice(first)) this.#node.context.handlers.discardLayout(child);
 	}
 
 	#buildMulticolBreakToken(multicolBlockSize) {
@@ -244,7 +300,7 @@ export class MulticolAlgorithm {
 
 	#buildOutput() {
 		const isFull = this.#contentToken !== null && this.#rowsHeight > 0;
-		let multicolBlockSize = isFull ? Math.max(this.#rowsHeight, this.#columnHeight) : this.#rowsHeight;
+		let multicolBlockSize = isFull ? Math.max(this.#rowsHeight, this.#contentHeight) : this.#rowsHeight;
 		// With nothing placed, the whole box moves on to the next fragmentainer.
 		if (multicolBlockSize > 0 || this.#contentToken === null) {
 			multicolBlockSize += this.#boxStart;
@@ -264,6 +320,7 @@ export class MulticolAlgorithm {
 			columnGap: this.#gap,
 			columnCount: this.#count,
 			columnHeight: this.#columnHeight,
+			rowStarts: this.#rowStarts,
 		};
 
 		// Break token if content remains and we're in an outer fragmentation context
