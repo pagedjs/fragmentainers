@@ -53,6 +53,17 @@ export function isMonolithic(node) {
 }
 
 /**
+ * Whether a box that continues on another fragmentainer is still measured
+ * with all of its content. Every row sizes a table's columns, and a monolithic
+ * box's token has seen all children while part of the box is still to come.
+ * @param {LayoutNode} node
+ * @returns {boolean}
+ */
+export function isMeasuredWhole(node) {
+	return node.isTable || isMonolithic(node);
+}
+
+/**
  * Get the block size of a monolithic element without full layout.
  * @param {LayoutNode} node
  * @param {ConstraintSpace} constraintSpace

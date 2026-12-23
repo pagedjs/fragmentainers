@@ -1,6 +1,7 @@
 import { findChildBreakToken } from "./tokens.js";
 import { rendersNothing } from "./fragment.js";
 import { ensureFlowContext } from "./flow-context.js";
+import { isMeasuredWhole } from "../layout/layout-helpers.js";
 import { isPseudoElement } from "../measurement/passes/pseudo-elements.js";
 import { generatedText } from "../styles/counter-style.js";
 import { walkSheets } from "../styles/walk-rules.js";
@@ -114,8 +115,9 @@ export class CounterSnapshot {
 	 *   stacks. Frames are copied and frozen so later counter operations
 	 *   cannot reach an already-recorded snapshot.
 	 * @param {Map<Element, Map<string, CounterFrame[]>>} [suspended]
+	 * @param {Map<Element, CounterSnapshot>} [starts]
 	 */
-	constructor(counters, suspended = new Map()) {
+	constructor(counters, suspended = new Map(), starts = new Map()) {
 		const values = {};
 		const freeze = (stacks) => new Map([...stacks].map(([name, stack]) =>
 			[name, Object.freeze(stack.map((frame) => Object.freeze({ ...frame })))]));
@@ -124,6 +126,8 @@ export class CounterSnapshot {
 		this.values = Object.freeze(values);
 		this.frames = frames;
 		this.suspended = new Map([...suspended].map(([box, stacks]) => [box, freeze(stacks)]));
+		/** @type {Map<Element, CounterSnapshot>} The counters before each continuing box measured whole */
+		this.starts = new Map(starts);
 		Object.freeze(this);
 	}
 
@@ -168,6 +172,8 @@ export class CounterState {
 	#counters = new Map();
 	/** @type {Map<Element, Map<string, CounterFrame[]>>} */
 	#suspended = new Map();
+	/** @type {Map<Element, CounterSnapshot>} */
+	#starts = new Map();
 
 	/**
 	 * Drop counter instances whose DOM scope does not contain `element`.
@@ -317,7 +323,25 @@ export class CounterState {
 	 * @returns {CounterSnapshot}
 	 */
 	snapshot() {
-		return new CounterSnapshot(this.#counters, this.#suspended);
+		return new CounterSnapshot(this.#counters, this.#suspended, this.#starts);
+	}
+
+	/**
+	 * Keep the counters as they are before a box, until it ends.
+	 *
+	 * @param {Element} box
+	 * @returns {void}
+	 */
+	markStart(box) {
+		this.#starts.set(box, new CounterSnapshot(this.#counters, this.#suspended));
+	}
+
+	/**
+	 * @param {Element} box
+	 * @returns {void}
+	 */
+	clearStart(box) {
+		this.#starts.delete(box);
 	}
 
 	/**
@@ -330,6 +354,7 @@ export class CounterState {
 	restore(snapshot) {
 		this.#counters.clear();
 		this.#suspended.clear();
+		this.#starts.clear();
 		if (!snapshot) return;
 		if (!(snapshot instanceof CounterSnapshot)) {
 			throw new TypeError("CounterState.restore expects a CounterSnapshot");
@@ -339,6 +364,7 @@ export class CounterState {
 			new Map([...stacks].map(([name, stack]) => [name, stack.map((frame) => ({ ...frame }))]));
 		this.#counters = thaw(snapshot.frames);
 		for (const [box, stacks] of snapshot.suspended) this.#suspended.set(box, thaw(stacks));
+		for (const [box, start] of snapshot.starts) this.#starts.set(box, start);
 	}
 
 	/** @returns {boolean} True if no counters have been tracked. */
@@ -451,6 +477,10 @@ function walkFragment(fragment, inputBreakToken, walk, parentScope, depth) {
 	const isContinuation = inputBreakToken !== null && !inputBreakToken.isBreakBefore &&
 		(inputBreakToken.consumedBlockSize > 0 || inputBreakToken.textOffset > 0 || inputBreakToken.isAtBlockEnd);
 
+	if (walk.counterState && node.element) {
+		if (!fragment.breakToken) walk.counterState.clearStart(node.element);
+		else if (!isContinuation && isMeasuredWhole(node)) walk.counterState.markStart(node.element);
+	}
 	if (!isContinuation) {
 		applyOperations(walk, node.element ?? node, node, scopeFor(node, parentScope, depth, walk.contentRoot));
 	}

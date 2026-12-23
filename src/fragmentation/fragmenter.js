@@ -859,6 +859,8 @@ export class Fragmenter extends Iterator {
 	// `#restartLayout` truncates `#fragments` in place, so a hook holding the
 	// live array would watch it shrink mid-pass.
 	#passContext(pass, fromIndex) {
+		// Handlers look for elements on every fragmentainer.
+		this.#measurer?.restore();
 		const fragments = [...this.#fragments];
 		return {
 			pass,
@@ -1114,10 +1116,12 @@ export class Fragmenter extends Iterator {
 			node.breakBefore = breakBefore;
 		}
 		this.#pushedBreaks.length = pushedBreakMark;
+		const resumePoint = this.#fragments[position]?.resumePoint ?? prev?.resumePoint ?? null;
 		this.#fragments.length = position;
 
 		this.#resumeFrom(prev);
 		if (this.#measurer.arrange(this.#breakToken, this.#tree)) this.#compositeDirty = true;
+		this.#measurer.rewind(resumePoint);
 		this.#context = null;
 		return { position, previous: prev };
 	}
@@ -1711,7 +1715,11 @@ export class Fragmenter extends Iterator {
 		}
 
 		// Sync DOM measurement container
-		this.#measurer.applyConstraintSpace(constraintSpace, { skipFlows: true });
+		this.#measurer.applyConstraintSpace(constraintSpace, {
+			skipFlows: true,
+			breakToken: this.#breakToken,
+			counters: this.#prevFragment?.counterState ?? null,
+		});
 
 		// Layout this fragmentainer (with two-pass earlyBreak support)
 		const result = this.#layoutFragmentainer(this.#tree, constraintSpace, constraints, this.#breakToken);
@@ -1751,6 +1759,7 @@ export class Fragmenter extends Iterator {
 		}
 
 		// Advance state
+		result.fragment.resumePoint = this.#measurer.resumePoint;
 		this.#breakToken = result.breakToken;
 		this.#prevFragment = result.fragment;
 		this.#fragmentainerIndex++;

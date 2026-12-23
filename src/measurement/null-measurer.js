@@ -52,6 +52,14 @@ export class NullMeasurer {
 		return true;
 	}
 
+	get resumePoint() {
+		return null;
+	}
+
+	restore() {}
+
+	rewind() {}
+
 	/** A pre-built tree has no source DOM to index. */
 	indexSource() {}
 

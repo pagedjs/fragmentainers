@@ -87,6 +87,12 @@ export class Fragment {
 		this.flowSnapshots = [];
 		this.pushedBreakMark = 0;
 		/**
+		 * Fragmentainer root only: measurement resume point used when laying out
+		 * this fragmentainer, or null while measurement held everything.
+		 * @type {{ breakToken: BreakToken|null, counters: CounterSnapshot|null }|null}
+		 */
+		this.resumePoint = null;
+		/**
 		 * Fragmentainer root only: what each handler removed and returned for
 		 * this fragmentainer.
 		 * @type {Map<import("../handlers/handler.js").LayoutHandler, import("../handlers/registry.js").HandlerPlacement>|null}

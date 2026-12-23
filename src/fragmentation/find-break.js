@@ -15,7 +15,7 @@ import { findChildBreakToken } from "./tokens.js";
  */
 function extentBeforeLine(fragment, breakToken, item) {
 	const node = fragment.node;
-	const items = node.inlineItemsData.items;
+	const items = node.measuredItems;
 	const blockStarts = node.lineBlockStarts();
 	const starts = blockStarts.map((_, index) =>
 		index === 0 ? 0 : node.measurer.offsetAtLine(items, blockStarts, index),
