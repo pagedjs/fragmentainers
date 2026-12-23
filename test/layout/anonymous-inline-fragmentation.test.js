@@ -96,6 +96,76 @@ test.describe("Anonymous inline fragmentation", () => {
 			expect(pages).toEqual(["First", "Second"]);
 		});
 	}
+	test("splits a block inside nested inlines, with the text around it", async ({ page }) => {
+		const pages = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const root = document.createElement("div");
+			root.style.font = "16px/20px monospace";
+			root.innerHTML = `<b><i>before<div><p>1</p><p>2</p><p>3</p><p>4</p>
+				<p style="break-before:page">5</p></div>after</i></b>`;
+			root.querySelectorAll("p").forEach((p) => (p.style.margin = 0));
+			const flow = new Fragmenter(root, { width: 160, height: 60, type: "page" });
+			const text = Array.from(flow, (el) => el.querySelector("b > i").textContent.replace(/\s+/g, ""));
+			flow.destroy();
+			return text;
+		});
+
+		expect(pages).toEqual(["before12", "34", "5after"]);
+	});
+
+	test("ignores vertical padding on a broken inline", async ({ page }) => {
+		const pages = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const root = document.createElement("div");
+			root.style.font = "16px/20px monospace";
+			root.innerHTML =
+				"<span style=\"padding-top:40px;padding-bottom:40px\"><div><p>1</p><p>2</p><p>3</p><p>4</p></div></span>";
+			root.querySelectorAll("p").forEach((p) => (p.style.margin = 0));
+			const flow = new Fragmenter(root, { width: 160, height: 60, type: "page" });
+			const text = Array.from(flow, (el) => el.textContent.replace(/\s+/g, ""));
+			flow.destroy();
+			return text;
+		});
+
+		expect(pages).toEqual(["123", "4"]);
+	});
+
+	test("does not double-count lines when a broken inline shares a line with sibling text", async ({
+		page,
+	}) => {
+		const pages = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const root = document.createElement("div");
+			root.style.font = "16px/20px monospace";
+			root.innerHTML =
+				"<div>prefix <b>before<div><p>1</p><p>2</p></div>after</b> suffix</div><div>next</div>";
+			root.querySelectorAll("p").forEach((p) => (p.style.margin = 0));
+			const flow = new Fragmenter(root, { width: 240, height: 80, type: "page" });
+			const text = Array.from(flow, (el) => el.textContent.trim().replace(/\s+/g, " "));
+			flow.destroy();
+			return text;
+		});
+
+		expect(pages).toEqual(["prefix before12after suffix", "next"]);
+	});
+
+	test("splits a broken inline with sibling text when it has no leading or trailing inline text", async ({
+		page,
+	}) => {
+		const pages = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const root = document.createElement("div");
+			root.style.font = "16px/20px monospace";
+			root.innerHTML = "<div>prefix <b><div><p>1</p><p>2</p><p>3</p></div></b> suffix</div>";
+			root.querySelectorAll("p").forEach((p) => (p.style.margin = 0));
+			const flow = new Fragmenter(root, { width: 240, height: 60, type: "page" });
+			const text = Array.from(flow, (el) => el.textContent.replace(/\s+/g, ""));
+			flow.destroy();
+			return text;
+		});
+
+		expect(pages).toEqual(["prefix12", "3suffix"]);
+	});
 
 	test("counts nested and mixed-metric inline runs as visual lines", async ({ page }) => {
 		const result = await page.evaluate(async () => {

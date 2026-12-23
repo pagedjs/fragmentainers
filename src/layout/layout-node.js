@@ -39,6 +39,9 @@ const TABLE_TRACK_DISPLAYS = new Set([
 	"table-column",
 ]);
 
+const NOT_ON_INLINES =
+	/^(?:margin|padding|border|overflow|column|break|page$|contain$|(?:min-|max-)?block-size)/;
+
 const HAS_LOGICAL_OVERFLOW =
 	typeof window !== "undefined" && window.CSS.supports("overflow-block", "hidden");
 // Browsers without overflow-block/overflow-inline use overflow-y/overflow-x,
@@ -168,17 +171,25 @@ export class DOMLayoutNode extends LayoutNode {
 		snapshot.writingModeDiffers = snapshot.writingMode !== parentMode;
 		snapshot.hasOrthogonalFlow =
 			flowAxes(snapshot.writingMode).blockFlow !== flowAxes(parentMode).blockFlow;
-		// An orthogonal box's logical sides lie across the flow, so these are
-		// read from the flow's physical sides.
-		const { blockStartSide: start, blockEndSide: end } = axes;
-		snapshot.marginBlockStart = cssPx(map.get(`margin-${start}`));
-		snapshot.marginBlockEnd = cssPx(map.get(`margin-${end}`));
-		snapshot.paddingBlock = [
-			typedLengthToPx(map.get(`padding-${start}`)),
-			typedLengthToPx(map.get(`padding-${end}`)),
-		];
-		snapshot.borderBlockStart = cssBorderWidth(map, start);
-		snapshot.borderBlockEnd = cssBorderWidth(map, end);
+		if (snapshot.display === "inline") {
+			snapshot.marginBlockStart = 0;
+			snapshot.marginBlockEnd = 0;
+			snapshot.paddingBlock = [0, 0];
+			snapshot.borderBlockStart = 0;
+			snapshot.borderBlockEnd = 0;
+		} else {
+			// An orthogonal box's logical sides lie across the flow, so these are
+			// read from the flow's physical sides.
+			const { blockStartSide: start, blockEndSide: end } = axes;
+			snapshot.marginBlockStart = cssPx(map.get(`margin-${start}`));
+			snapshot.marginBlockEnd = cssPx(map.get(`margin-${end}`));
+			snapshot.paddingBlock = [
+				typedLengthToPx(map.get(`padding-${start}`)),
+				typedLengthToPx(map.get(`padding-${end}`)),
+			];
+			snapshot.borderBlockStart = cssBorderWidth(map, start);
+			snapshot.borderBlockEnd = cssBorderWidth(map, end);
+		}
 		return snapshot;
 	}
 
@@ -193,6 +204,7 @@ export class DOMLayoutNode extends LayoutNode {
 	 * @returns {CSSStyleValue|null|undefined}
 	 */
 	#style(property) {
+		if (this.display === "inline" && NOT_ON_INLINES.test(property)) return null;
 		const map = this.#getStyleMap();
 		if (!this.hasContext) return map.get(property);
 		if (!this.element.isConnected) {
@@ -289,7 +301,7 @@ export class DOMLayoutNode extends LayoutNode {
 			d === "inline-table" ||
 			d === "table-cell" ||
 			d === "table-caption" ||
-			INLINE_DISPLAYS.has(d)
+			(INLINE_DISPLAYS.has(d) && d !== "inline")
 		) {
 			return true;
 		}
@@ -1194,13 +1206,135 @@ function classifyNode(node, display) {
  * @param {{ nodes: Node[], displays: Array<string|null> }} flow - Receives each node and, for an element, its computed display
  */
 function collectFlowChildNodes(childNodes, flow) {
-	for (const node of childNodes) {
-		const display = node.nodeType === Node.ELEMENT_NODE ? getComputedStyle(node).display : null;
-		if (display === "contents") {
-			collectFlowChildNodes(node.childNodes, flow);
-		} else {
-			flow.nodes.push(node);
-			flow.displays.push(display);
+	collectFlow(childNodes, flow, []);
+}
+
+/**
+ * Flatten `childNodes` into `flow`, promoting inline elements broken by an
+ * in-flow block (CSS2 §9.2.1.1) when they do not share a line with a sibling.
+ * Returns the inline-edge summary of each promoted child index, or null.
+ *
+ * @param {Iterable<Node>} childNodes
+ * @param {{ nodes: Node[], displays: Array<string|null> }} flow
+ * @param {Array<CSSStyleDeclaration|null>} styles - Parallel computed styles
+ * @returns {Map<number, { leadingInline: boolean, trailingInline: boolean }>|null}
+ */
+function collectFlow(childNodes, flow, styles) {
+	const candidates = [];
+	flattenFlowChildNodes(childNodes, flow, styles, candidates);
+	if (candidates.length === 0) return null;
+
+	const edges = new Map();
+	for (const index of candidates) {
+		const info = brokenInlineEdges(flow.nodes[index]);
+		if (info) edges.set(index, info);
+	}
+	if (edges.size === 0) return null;
+
+	const promoted = new Map();
+	for (const [index, info] of edges) {
+		const sharesBefore = info.leadingInline && adjacentInlineEdge(flow, styles, edges, index, -1);
+		const sharesAfter = info.trailingInline && adjacentInlineEdge(flow, styles, edges, index, 1);
+		if (!sharesBefore && !sharesAfter) {
+			flow.displays[index] = "block";
+			promoted.set(index, info);
 		}
 	}
+	return promoted.size > 0 ? promoted : null;
+}
+
+function flattenFlowChildNodes(childNodes, flow, styles, candidates) {
+	for (const node of childNodes) {
+		const style = node.nodeType === Node.ELEMENT_NODE ? getComputedStyle(node) : null;
+		const display = style?.display ?? null;
+		if (display === "contents") {
+			flattenFlowChildNodes(node.childNodes, flow, styles, candidates);
+		} else {
+			const index = flow.nodes.length;
+			flow.nodes.push(node);
+			flow.displays.push(display);
+			styles.push(style);
+			if (display === "inline" && isBrokenByBlock(node, style)) {
+				candidates.push(index);
+			}
+		}
+	}
+}
+
+function isOutOfFlowStyle(style) {
+	return style.float !== "none" || style.position === "absolute" || style.position === "fixed";
+}
+
+function isInFlowBlock(display, style) {
+	return BLOCK_DISPLAYS.has(display) && !display.startsWith("table-") && !isOutOfFlowStyle(style);
+}
+
+function isBrokenByBlock(element, style) {
+	if (element.childElementCount === 0) return false;
+	if (
+		style.whiteSpaceCollapse !== "collapse" ||
+		style.marginInline !== "0px" ||
+		style.paddingInline !== "0px" ||
+		style.borderInlineWidth !== "0px"
+	) {
+		return false;
+	}
+	return hasBrokenBlockChild(element);
+}
+
+function hasBrokenBlockChild(element) {
+	for (const child of element.children) {
+		const style = getComputedStyle(child);
+		const { display } = style;
+		if (display === "contents") {
+			if (child.childElementCount > 0 && hasBrokenBlockChild(child)) return true;
+		} else if (display === "inline") {
+			if (isBrokenByBlock(child, style)) return true;
+		} else if (isInFlowBlock(display, style)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+function brokenInlineEdges(element) {
+	const flow = { nodes: [], displays: [] };
+	const styles = [];
+	const promoted = collectFlow(element.childNodes, flow, styles);
+	let firstBlock = -1;
+	let lastBlock = -1;
+	for (let i = 0; i < flow.nodes.length; i++) {
+		if (promoted?.has(i) || (styles[i] && isInFlowBlock(flow.displays[i], styles[i]))) {
+			if (firstBlock === -1) firstBlock = i;
+			lastBlock = i;
+		}
+	}
+	if (firstBlock === -1) return null;
+
+	const hasInlineIn = (start, end) => {
+		for (let i = start; i < end; i++) {
+			const kind = classifyNode(flow.nodes[i], flow.displays[i]);
+			if (kind === INLINE_LEVEL && !(styles[i] && isOutOfFlowStyle(styles[i]))) return true;
+		}
+		return false;
+	};
+
+	return {
+		leadingInline: hasInlineIn(0, firstBlock) || Boolean(promoted?.get(firstBlock)?.leadingInline),
+		trailingInline:
+			hasInlineIn(lastBlock + 1, flow.nodes.length) ||
+			Boolean(promoted?.get(lastBlock)?.trailingInline),
+	};
+}
+
+function adjacentInlineEdge(flow, styles, edges, index, step) {
+	for (let i = index + step; i >= 0 && i < flow.nodes.length; i += step) {
+		const kind = classifyNode(flow.nodes[i], flow.displays[i]);
+		if (kind === SKIPPED) continue;
+		if (styles[i] && isOutOfFlowStyle(styles[i])) continue;
+		const info = edges.get(i);
+		if (info) return step < 0 ? info.trailingInline : info.leadingInline;
+		return kind === INLINE_LEVEL;
+	}
+	return false;
 }
