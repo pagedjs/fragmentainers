@@ -491,7 +491,7 @@ export class DOMLayoutNode extends LayoutNode {
 		const axes = this.#axes;
 		const { blockStart, blockEnd } = this.edges;
 		const contentSize = this.blockSize - blockStart - blockEnd;
-		const gap = (parseFloat(style.rowGap) || 0) * (style.rowGap.endsWith("%") ? contentSize / 100 : 1);
+		const gap = parseFloat(style.rowGap) || 0;
 		let start = blockStart;
 		const rows = sizes.map((size) => {
 			const row = { start, end: start + size };
@@ -499,11 +499,14 @@ export class DOMLayoutNode extends LayoutNode {
 			return row;
 		});
 		const free = blockStart + contentSize - rows.at(-1).end;
-		if (Math.abs(free) > EXTENT_TOLERANCE && /center|end|space/.test(style.alignContent)) return null;
+		if (free < -EXTENT_TOLERANCE || style.rowGap.endsWith("%")) return null;
+		if (free > EXTENT_TOLERANCE && /center|end|space/.test(style.alignContent)) return null;
+		if (this.children.some(spansRows)) return null;
 
-		const origin = axes.blockStart(this.#rect);
+		// Cached rects can date from another fragmentainer's layout.
+		const origin = axes.blockStart(this.element.getBoundingClientRect());
 		const childRows = this.children.map((child) => {
-			const rect = child.isInlineNode ? child.contentRect : child.#rect;
+			const rect = child.isInlineNode ? child.contentRect : child.element.getBoundingClientRect();
 			return startingRow(rows, axes.blockStart(rect) - origin, axes.blockEnd(rect) - origin);
 		});
 		return { rows, childRows };
@@ -617,6 +620,8 @@ export class DOMLayoutNode extends LayoutNode {
 			(child) => !child.isOutOfFlow && child.inlineItemsData?.textContent !== "",
 		);
 		if (!first?.element) return 0;
+		// A float before the child sits on the marker's line and is laid out in flow.
+		if (this.children.slice(0, this.children.indexOf(first)).some((child) => child.isFloating)) return 0;
 		return boxValue(
 			this,
 			this.#currentBox(),
@@ -1106,6 +1111,14 @@ export class DOMLayoutNode extends LayoutNode {
 		if (!group?.isTable && !group?.isTableSection) return new Set();
 		return group.#cellPlacement.joiningCells.get(this) ?? new Set();
 	}
+}
+
+/** Whether a grid item is placed over more than one row. */
+function spansRows(item) {
+	if (item.isInlineNode) return false;
+	const { gridRowStart, gridRowEnd } = getComputedStyle(item.element);
+	const span = /span (\d+)/.exec(`${gridRowStart} ${gridRowEnd}`);
+	return span ? span[1] > 1 : Math.abs(gridRowEnd - gridRowStart) > 1;
 }
 
 /**

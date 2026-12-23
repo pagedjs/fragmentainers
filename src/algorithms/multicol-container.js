@@ -198,6 +198,12 @@ export class MulticolAlgorithm {
 			if (this.#isClone || this.#contentToken === null) multicolBlockSize += this.#boxEnd;
 		}
 
+		if (this.#contentToken === null) {
+			const min = this.#node.blockSizeLimits().min - (this.#breakToken?.consumedBlockSize ?? 0);
+			const { availableBlockSize } = this.#constraintSpace;
+			multicolBlockSize = Math.max(multicolBlockSize, Math.min(min, availableBlockSize));
+		}
+
 		const fragment = new Fragment(this.#node, multicolBlockSize, this.#columnFragments);
 		fragment.inlineSize = this.#constraintSpace.availableInlineSize;
 		fragment.multicolData = {

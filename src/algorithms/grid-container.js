@@ -115,7 +115,7 @@ export class GridAlgorithm {
 
 			// A track can be larger than the items in it.
 			const { fragment } = rowResult;
-			if (hasHandlerLayout(fragment)) {
+			if (hasHandlerLayout(fragment) || (this.#breakToken && rowItems.some(holdsMulticol))) {
 				origin = rowEnd - this.#blockOffset - fragment.blockSize;
 			} else if (!rowResult.anyBroke) {
 				fragment.blockSize = Math.max(fragment.blockSize, rowEnd - origin - this.#blockOffset);
@@ -293,6 +293,11 @@ export class GridAlgorithm {
 		const breakScore = applyBreakInsideAvoid(this.#node, this.#breakScore, fragmentationType);
 		return { fragment, breakToken: fragment.breakToken || null, breakScore };
 	}
+}
+
+/** Whether an item is measured in one column, taller than it is laid out. */
+function holdsMulticol({ element }) {
+	return element?.matches("[data-one-column], :has([data-one-column])") ?? false;
 }
 
 /**
