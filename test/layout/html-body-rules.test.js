@@ -47,3 +47,49 @@ test("a relative font size on body applies once", async ({ page }) => {
 	expect(laid).toEqual(["20px", "40px"]);
 	expect(painted).toEqual(laid);
 });
+
+test("html and body rules leave the block size of a page alone", async ({ page }) => {
+	const sizes = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const vertical = "html { writing-mode: vertical-rl }";
+		return [
+			"html { height: auto }",
+			"body { height: 20px }",
+			"body { width: 200px }",
+			`${vertical} body { width: auto }`,
+			`${vertical} body { height: 200px }`,
+			"body { height: 20px !important }",
+			"html { min-height: 500px !important }",
+			"body { max-height: 50px !important }",
+			"body { height: 20px !important; width: 200px !important }",
+			`${vertical} body { width: auto !important }`,
+			"@layer base { body { height: 20px !important } }",
+		].map((css) => {
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync(`@page { size: 300px; margin: 0 } body { margin: 0 } ${css}`);
+			const content = document.createRange().createContextualFragment("<p>text</p>");
+			const flow = new Fragmenter(content, { styles: [sheet] });
+			const area = document.createElement("div");
+			area.style.cssText = "width: 300px; height: 300px";
+			document.body.append(area);
+			area.append(...flow);
+			const { offsetWidth, offsetHeight } = area.firstElementChild;
+			area.remove();
+			flow.destroy();
+			return [offsetWidth, offsetHeight];
+		});
+	});
+	expect(sizes).toEqual([
+		[300, 300],
+		[300, 300],
+		[200, 300],
+		[300, 300],
+		[300, 200],
+		[300, 300],
+		[300, 300],
+		[300, 300],
+		[200, 300],
+		[300, 300],
+		[300, 300],
+	]);
+});

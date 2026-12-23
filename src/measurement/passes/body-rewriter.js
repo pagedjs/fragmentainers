@@ -23,9 +23,30 @@ function wrap(ruleText, wrappers) {
 	return css;
 }
 
+const SIZING_PROPS = new Set([
+	"block-size", "min-block-size", "max-block-size",
+	"height", "min-height", "max-height",
+	"width", "min-width", "max-width",
+]);
 const SCOPE_RE = /:scope\b/;
+const LAYER_RE = /^@layer\b/i;
 const MEASURE_SLOT_SELECTOR = ":host(content-measure) slot";
 const MEASURE_HOST_SELECTOR = ":host(content-measure)";
+const BLOCK_SIZE_RESET =
+	":scope { block-size: revert-layer; min-block-size: revert-layer; max-block-size: revert-layer; }";
+const BLOCK_SIZE_RESET_IMPORTANT =
+	":scope { block-size: revert-layer !important; min-block-size: revert-layer !important; max-block-size: revert-layer !important; }";
+
+function sizingResetPriority(style) {
+	let priority = 0;
+	for (let i = 0; i < style.length; i++) {
+		const prop = style[i];
+		if (!SIZING_PROPS.has(prop)) continue;
+		if (style.getPropertyPriority(prop) === "important") return 2;
+		priority = 1;
+	}
+	return priority;
+}
 
 /**
  * Rewrites `body` and `html` selectors for `<content-measure>`'s shadow DOM
@@ -84,6 +105,7 @@ export class BodyRewriter {
 		const matches = this.#matches.filter((match) => match.fromHandler === fromHandler);
 		const resolvesFontSize = !fromHandler && matches.some(({ rule }) => rule.style.fontSize);
 		const isCopied = (p) => p !== "font-size" || !resolvesFontSize;
+		let unlayeredReset = 0;
 		for (const { rule, matchesBody, matchesHtml, wrappers } of matches) {
 			if (matchesBody) {
 				const measureSlot = buildRule(
@@ -92,17 +114,33 @@ export class BodyRewriter {
 					(p) => !BACKGROUND_PROPS.has(p) && isCopied(p),
 				);
 				if (measureSlot) rules.push(wrap(measureSlot, wrappers));
-
-				const scopeAll = buildRule(":scope", rule.style, isCopied);
-				if (scopeAll) rules.push(wrap(scopeAll, wrappers));
-			}
-			if (matchesHtml && !matchesBody) {
+			} else if (matchesHtml) {
 				const measureHost = buildRule(MEASURE_HOST_SELECTOR, rule.style, isCopied);
 				if (measureHost) rules.push(wrap(measureHost, wrappers));
-
-				const scopeAll = buildRule(":scope", rule.style, isCopied);
-				if (scopeAll) rules.push(wrap(scopeAll, wrappers));
 			}
+
+			const scopeAll = buildRule(":scope", rule.style, isCopied);
+			if (scopeAll) {
+				const resetPriority = fromHandler ? 0 : sizingResetPriority(rule.style);
+				if (wrappers.some((w) => LAYER_RE.test(w))) {
+					const reset =
+						resetPriority === 2
+							? ` ${BLOCK_SIZE_RESET_IMPORTANT}`
+							: resetPriority === 1
+								? ` ${BLOCK_SIZE_RESET}`
+								: "";
+					rules.push(wrap(`${scopeAll}${reset}`, wrappers));
+				} else {
+					if (resetPriority > unlayeredReset) unlayeredReset = resetPriority;
+					rules.push(wrap(scopeAll, wrappers));
+				}
+			}
+		}
+		if (unlayeredReset > 0) {
+			// CSS Cascade 5 §7.3.5: revert-layer clears block-size declarations in
+			// this layer, falling back to `:host`; `!important` is used only when
+			// an author rule used it, so normal handler rules still win after it.
+			rules.push(unlayeredReset === 2 ? BLOCK_SIZE_RESET_IMPORTANT : BLOCK_SIZE_RESET);
 		}
 		if (resolvesFontSize) {
 			// CSS Fonts 4 §2.5: a relative font size resolves against the parent's,
