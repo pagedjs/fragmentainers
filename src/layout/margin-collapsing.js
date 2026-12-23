@@ -91,36 +91,41 @@ function lastInFlowChild(node) {
 }
 
 /**
+ * The first in-flow child whose block-start margin collapses through `node`
+ * (CSS2 §8.3.1), or null when `node` establishes a BFC or separates its
+ * block-start margin with padding, border, or a list marker line.
+ *
+ * @param {Object} node - LayoutNode to inspect
+ * @returns {Object|null} The first through-collapsing child, or null
+ */
+export function firstThroughCollapseChild(node) {
+	if (
+		node.establishesBlockFormattingContext ||
+		(node.paddingBlockStart || 0) !== 0 ||
+		(node.borderBlockStart || 0) !== 0 ||
+		(node.markerLineBlockSize || 0) !== 0
+	) {
+		return null;
+	}
+	return firstInFlowChild(node);
+}
+
+/**
  * Walk the through-collapse chain starting from `node`, collecting margins
  * from first children that escape through nodes with no border/padding.
- *
- * CSS2 §8.3.1 / §3.2: a parent's margin-block-start collapses with its
- * first child's margin-block-start when the parent has no border-block-start,
- * no padding-block-start and no list marker line above the child. This
- * repeats recursively.
  *
  * @param {Object} node - LayoutNode to walk
  * @returns {number[]} Margins from the through-collapse chain (may be empty)
  */
 export function collectThroughMargins(node) {
-	// A BFC root does not margin-collapse with its in-flow children, so nothing
-	// collapses up through it (CSS2 §8.3.1, §4.2).
-	if (node.establishesBlockFormattingContext) return [];
 	const margins = [];
-	let current = node;
-	while (
-		(current.paddingBlockStart || 0) === 0 &&
-		(current.borderBlockStart || 0) === 0 &&
-		(current.markerLineBlockSize || 0) === 0
+	for (
+		let first = firstThroughCollapseChild(node);
+		first;
+		first = firstThroughCollapseChild(first)
 	) {
-		const first = firstInFlowChild(current);
-		if (!first) break;
 		const m = first.marginBlockStart || 0;
 		if (m !== 0) margins.push(m);
-		// The first child's own margin collapses up, but if it establishes a
-		// BFC we must not descend into its subtree.
-		if (first.establishesBlockFormattingContext) break;
-		current = first;
 	}
 	return margins;
 }

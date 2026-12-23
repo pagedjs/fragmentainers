@@ -151,6 +151,70 @@ test.describe("Margin truncation at break boundaries (CSS Fragmentation L3 §5.2
 		expect(result.p1FirstChildTruncated).toBe(true);
 	});
 
+	test("a margin collapsed through its parents is truncated at a page top", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const root = document.createElement("div");
+			root.innerHTML = `<div style="height:90px"></div>
+				<section><div><h2 style="margin:20px 0 0;height:30px">x</h2></div></section>`;
+			const flow = new Fragmenter(root, { width: 200, height: 100, type: "page" });
+			const second = [...flow][1];
+			document.body.append(second);
+			const h2 = second.querySelector("h2");
+			const out = {
+				top: h2.getBoundingClientRect().top - second.getBoundingClientRect().top,
+				sectionTruncated: second.querySelector("section").hasAttribute("data-truncate-margin"),
+				divTruncated: second.querySelector("div").hasAttribute("data-truncate-margin"),
+				h2Truncated: h2.hasAttribute("data-truncate-margin"),
+			};
+			second.remove();
+			flow.destroy();
+			return out;
+		});
+
+		expect(result).toEqual({
+			top: 0,
+			sectionTruncated: false,
+			divTruncated: false,
+			h2Truncated: true,
+		});
+	});
+
+	test("through-margin truncation zeros mixed margins and stops at a BFC", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const root = document.createElement("div");
+			root.innerHTML =
+				'<div style="height:90px"></div><section><div class="pos" style="margin:25px 0 0"><div class="bfc" style="display:flow-root;margin:-10px 0 0"><h2 style="margin:15px 0 0;height:30px">x</h2></div></div></section>';
+			const flow = new Fragmenter(root, { width: 200, height: 100, type: "page" });
+			const second = [...flow][1];
+			document.body.append(second);
+			const pageTop = second.getBoundingClientRect().top;
+			const bfc = second.querySelector(".bfc");
+			const h2 = second.querySelector("h2");
+			const out = {
+				bfcTop: bfc.getBoundingClientRect().top - pageTop,
+				h2Top: h2.getBoundingClientRect().top - pageTop,
+				sectionTruncated: second.querySelector("section").hasAttribute("data-truncate-margin"),
+				posTruncated: second.querySelector(".pos").hasAttribute("data-truncate-margin"),
+				bfcTruncated: bfc.hasAttribute("data-truncate-margin"),
+				h2Truncated: h2.hasAttribute("data-truncate-margin"),
+			};
+			second.remove();
+			flow.destroy();
+			return out;
+		});
+
+		expect(result).toEqual({
+			bfcTop: 0,
+			h2Top: 15,
+			sectionTruncated: false,
+			posTruncated: true,
+			bfcTruncated: true,
+			h2Truncated: false,
+		});
+	});
+
 	test("truncateMarginBlockStart is NOT set on first child of the first fragment", async ({
 		page,
 	}) => {

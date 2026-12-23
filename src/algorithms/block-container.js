@@ -27,7 +27,7 @@ import {
 	EARLY_BREAK_INSIDE,
 } from "../fragmentation/break-scoring.js";
 import { BOX_DECORATION_CLONE } from "../layout/layout-node.js";
-import { MarginState, isSelfCollapsing } from "../layout/margin-collapsing.js";
+import { MarginState, firstThroughCollapseChild, isSelfCollapsing } from "../layout/margin-collapsing.js";
 
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 /** @import { NodeLayout } from "../handlers/registry.js" */
@@ -1216,15 +1216,28 @@ export class BlockContainerAlgorithm {
 				return this.#breakBetween(prevChild, child);
 			}
 
-			if (
+			const truncatesMargin = (childMarginBefore) =>
 				this.#margins.shouldTruncateChildMarginStart({
 					isFirstChild: isFirstInFlow,
 					hasBreakToken: !!breakToken,
-					childMarginBefore: child.marginBlockStart || 0,
+					childMarginBefore,
 					isForcedBreak: !!childBreakToken?.isForcedBreak,
-				})
-			) {
+				});
+			if (truncatesMargin(child.marginBlockStart || 0)) {
 				result.fragment.truncateMarginBlockStart = true;
+			}
+			if (truncatesMargin(collapseAdj)) {
+				let inner = result.fragment;
+				while (inner) {
+					const first = firstThroughCollapseChild(inner.node);
+					if (!first) break;
+					inner = inner.childFragments.find(({ node }) => node === first);
+					if (!inner) break;
+					if ((inner.node.marginBlockStart || 0) !== 0) {
+						inner.truncateMarginBlockStart = true;
+					}
+					if (inner.node.establishesBlockFormattingContext) break;
+				}
 			}
 
 			result.fragment.blockOffset = this.#blockOffset;
