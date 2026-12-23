@@ -60,6 +60,10 @@ export class NullMeasurer {
 
 	rewind() {}
 
+	hideFloats() {}
+
+	showFloats() {}
+
 	/** A pre-built tree has no source DOM to index. */
 	indexSource() {}
 

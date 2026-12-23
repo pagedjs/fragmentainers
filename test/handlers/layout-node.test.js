@@ -282,6 +282,52 @@ test.describe("changing a box's layout", () => {
 		expect(pages).toEqual([[[300, 20, 0]], [[300, 20, 0]]]);
 	});
 
+	test("removes a float", async ({ page }) => {
+		const pages = await page.evaluate(async () => {
+			const { Fragmenter, LayoutHandler, REMOVED } = await import("/src/index.js");
+			class RemoveNotes extends LayoutHandler {
+				layoutNode({ node }) {
+					if (node.element?.matches(".note")) return REMOVED;
+				}
+			}
+			const template = document.createElement("template");
+			template.innerHTML = "<p>a <span class=\"note\" style=\"float: left\">note</span>b</p>";
+			const flow = new Fragmenter(template.content, { width: 300, height: 400, handlers: [RemoveNotes] });
+			const text = [...flow].map((el) => el.textContent);
+			flow.destroy();
+			return text;
+		});
+		expect(pages).toEqual(["a b"]);
+	});
+
+	for (const [name, moves, expected] of [
+		["removes a float and gives its room to the text", false, [40, 40]],
+		["moves a float to the next page once", true, [40, 34, 6]],
+	]) {
+		test(name, async ({ page }) => {
+			const pages = await page.evaluate(async (moves) => {
+				const { Fragmenter, LayoutHandler, REMOVED } = await import("/src/index.js");
+				const { BlockBreakToken } = await import("/src/fragmentation/tokens.js");
+				class TakeOut extends LayoutHandler {
+					layoutNode({ node, breakToken }) {
+						if (!node.element?.matches(".note") || breakToken) return;
+						return moves ? { fragment: null, breakToken: BlockBreakToken.createBreakBefore(node) } : REMOVED;
+					}
+				}
+				const words = (count) => "sixsix ".repeat(count);
+				const template = document.createElement("template");
+				template.innerHTML = `<p>${words(12)}</p><div class="note" style="float: left; width: 100px; height: 60px"></div><p>${words(68)}</p>`;
+				const styles = new CSSStyleSheet();
+				styles.replaceSync("body, p { margin: 0; font: 16px/20px monospace; orphans: 1; widows: 1 }");
+				const flow = new Fragmenter(template.content, { width: 280, height: 200, styles: [styles], handlers: [TakeOut] });
+				const counts = [...flow].map((el) => el.textContent.match(/sixsix/g).length);
+				flow.destroy();
+				return counts;
+			}, moves);
+			expect(pages).toEqual(expected);
+		});
+	}
+
 	test("removes and moves flex, grid and table items", async ({ page }) => {
 		const cases = ["display: flex", "display: grid"].map((style) =>
 			`<div style="${style}">${["remove", "move", ""].map((to, i) => `<b data-to="${to}" style="grid-row: 1">${"abc"[i]}</b>`).join("")}</div>`,

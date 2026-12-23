@@ -1397,8 +1397,18 @@ export class Fragmenter extends Iterator {
 				const root = { node: rootNode, constraintSpace: adjustedSpace, breakToken: hookToken, isRoot: true };
 				result = handlers.layoutNode(root, () => empty) ?? empty;
 			} else {
-				result = layoutRoot();
-				if (result.earlyBreak) result = layoutRoot(result.earlyBreak);
+				const { pushedFloats, removedFloats } = this.#flowContext;
+				pushedFloats.clear();
+				removedFloats.clear();
+				// Retry if text on this page was measured beside a float that is not on it.
+				for (let hidden = -1; hidden !== pushedFloats.size + removedFloats.size;) {
+					hidden = pushedFloats.size + removedFloats.size;
+					if (hidden > 0) this.#measurer.hideFloats([...pushedFloats, ...removedFloats]);
+					result = layoutRoot();
+					if (result.earlyBreak) result = layoutRoot(result.earlyBreak);
+				}
+				this.#measurer.showFloats();
+				if (result.breakToken) result.breakToken.followsRemovedFloat = removedFloats.size > 0;
 				if (this.#measurer.extendPastLookahead(result.fragment, breakToken, rootNode)) {
 					this.#compositeDirty = true;
 					return this.#layoutFragmentainer(rootNode, constraintSpace, constraints, breakToken);

@@ -13,7 +13,7 @@ const INITIAL_PROPERTIES = [
 // above: they change a computed value only through a selector or `attr()`.
 const INERT_ATTRIBUTE = /^(?:id|title|role|(?:data|aria)-.+)$/;
 // Styled by content-measure's host sheet, which StyleCache does not scan.
-const MEASURE_ATTRIBUTES = new Set(["data-resumed"]);
+const MEASURE_ATTRIBUTES = new Set(["data-resumed", "data-measure-margin", "data-measure-hidden"]);
 // `[name`, `[ns|name`, `[*|name`, `[|name`; in `[lang|=x]` the bar is an operator.
 const ATTRIBUTE_SELECTOR = /\[\s*(?:(?:[\w-]*|\*)\|(?!=))?((?:[\w-]|[\u0080-\uffff])+)/g;
 const ATTR_FUNCTION = /attr\(\s*([^\s,)]+)/gi;

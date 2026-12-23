@@ -30,6 +30,14 @@ const MEASURE_HOST_STYLES = `
   [data-one-column] * {
     column-span: none !important;
   }
+  [data-measure-margin] {
+    margin-block-start: attr(data-measure-margin px) !important;
+  }
+  /* CSS2 §9.5: no line box is beside a float with no height. A handler's own
+     measurer can hold a copy of the float. */
+  [data-hides-floats] [data-measure-hidden] {
+    margin-block-end: attr(data-measure-hidden px) !important;
+  }
   /* As the override sheet has it on a continuation. */
   [data-resumed] {
     text-indent: unset !important;

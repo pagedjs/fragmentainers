@@ -15,31 +15,56 @@ import { isMeasuredWhole } from "../layout/layout-helpers.js";
  */
 
 /**
+ * A measurement-only `margin-block-start` override for a continuing float or
+ * an unforced break beside one.
+ *
+ * @typedef {object} MarginShift
+ * @property {LayoutNode} node
+ * @property {number} margin - CSS px value
+ */
+
+/**
  * What a break token says of the content before it: the boxes it resumes, the
- * children of those that are finished, and the text it resumes partway through.
+ * children of those that are finished, the text it resumes partway through,
+ * and any measurement margin shifts needed when a float crosses the break.
  *
  * A table or a monolithic box keeps all of its content. Flex and grid
  * containers keep their items, which share out the space.
  *
  * @param {BreakToken|null} breakToken
- * @returns {{ boxes: ResumedBox[], finished: Node[], texts: InlineBreakToken[], whole: Element|null }}
+ * @returns {{ boxes: ResumedBox[], finished: Node[], texts: InlineBreakToken[], shifts: MarginShift[], whole: Element|null }}
  *   `whole`: the first box resumed with all of its content
  */
 export function usedContent(breakToken) {
 	const boxes = [];
 	const finished = [];
 	const texts = [];
+	const shifts = [];
+	const collectShifts = hasFloat(breakToken);
 	let whole = null;
 	const visit = (token) => {
 		const { node } = token;
-		if (token.isRepeated || token.isBreakBefore) return;
+		if (token.isRepeated) return;
+		if (
+			collectShifts &&
+			node.element &&
+			!token.isForcedBreak &&
+			!(node.isFloating && token.isBreakBefore)
+		) {
+			const isWhole = node.isFloating && token.childBreakTokens.length === 0;
+			shifts.push({ node, margin: isWhole ? -token.consumedBlockSize : 0 });
+		}
+		if (token.isBreakBefore) return;
 		if (token.type === BREAK_TOKEN_INLINE) {
 			if (token.textOffset > 0) texts.push(token);
 			return;
 		}
 		const child = token.childBreakTokens[0]?.node ?? null;
 		// A box moved whole to the next fragmentainer has yet to start.
-		if (token.consumedBlockSize === 0 && !token.isAtBlockEnd) return;
+		if (token.consumedBlockSize === 0 && !token.isAtBlockEnd) {
+			if (collectShifts) token.childBreakTokens.forEach(visit);
+			return;
+		}
 		if (isMeasuredWhole(node)) {
 			whole ??= node.element;
 			return;
@@ -57,7 +82,18 @@ export function usedContent(breakToken) {
 		token.childBreakTokens.forEach(visit);
 	};
 	if (breakToken) visit(breakToken);
-	return { boxes, finished, texts, whole };
+	return { boxes, finished, texts, shifts, whole };
+}
+
+/**
+ * Whether a break splits a float or moves one past it. The text after the
+ * break was measured beside that float where it no longer is.
+ *
+ * @param {BreakToken|null} breakToken
+ * @returns {boolean}
+ */
+export function hasFloat(breakToken) {
+	return !!breakToken && (!!breakToken.node.isFloating || (breakToken.childBreakTokens ?? []).some(hasFloat));
 }
 
 /**
@@ -69,13 +105,10 @@ function* finishedChildren({ node, childBreakTokens, hasSeenAllChildren }) {
 	const { children } = node;
 	const resumed = new Set(childBreakTokens.map((token) => token.node));
 	const last = children.indexOf(childBreakTokens.at(-1).node);
-	const first = children.indexOf(childBreakTokens[0].node);
 	for (let i = hasSeenAllChildren ? children.length - 1 : last; i >= 0; i--) {
 		const child = children[i];
 		if (resumed.has(child)) continue;
 		const nodes = child.isInlineNode ? child.childNodes : [child.element];
-		// Everything before a child removed earlier has gone too.
-		if (i < first && !nodes.at(-1).isConnected) return;
 		for (const entry of nodes) if (entry.isConnected) yield entry;
 	}
 }

@@ -1,4 +1,4 @@
-import { removeNode, resumedCounters, usedContent } from "./used-content.js";
+import { hasFloat, removeNode, resumedCounters, usedContent } from "./used-content.js";
 import { StyleCache } from "../styles/style-cache.js";
 import { DOMLayoutNode } from "../layout/layout-node.js";
 import { flowAxes } from "../layout/flow-axes.js";
@@ -226,8 +226,12 @@ export class Measurer {
 	#resumedElements = [];
 	/** @type {Element[]} */
 	#counterMarkers = [];
-	// Whether the inline size has changed partway through the content.
-	#hasResized = false;
+	/** @type {Element[]} */
+	#shiftedElements = [];
+	/** @type {Element[]} */
+	#hiddenFloats = [];
+	// Whether measurement has resumed partway through the content.
+	#hasResumed = false;
 	// Pending input for afterMeasure().
 	#unsettled = null;
 	#onResourceLoad = () => {
@@ -743,7 +747,8 @@ export class Measurer {
 
 	/**
 	 * Apply all size changes before measuring the pending arrangement. A new
-	 * inline size also takes out the content finished before `breakToken`.
+	 * inline size, or a float the break splits or moves, also takes out the
+	 * content finished before `breakToken`.
 	 *
 	 * @param {import('../fragmentation/constraint-space.js').ConstraintSpace} constraintSpace
 	 * @param {object} [options]
@@ -758,8 +763,9 @@ export class Measurer {
 		if (!this.#measureElement) return;
 		const point = breakToken ? { breakToken, counters } : null;
 		const isResized = this.#applyConstraintSpace(this.#measureElement, constraintSpace, { skipFlows });
-		if (isResized && breakToken) this.#hasResized = true;
-		if (isResized || (this.#isRearranged && this.#hasResized)) this.#resumePoint = point;
+		const isResumed = isResized || breakToken?.followsRemovedFloat || hasFloat(breakToken);
+		if (isResumed && breakToken) this.#hasResumed = true;
+		if (isResumed || (this.#isRearranged && this.#hasResumed)) this.#resumePoint = point;
 		else if (!this.#isStale) return void this.#settle();
 		this.#isRearranged = false;
 		this.#isStale = false;
@@ -782,7 +788,9 @@ export class Measurer {
 		if (!this.#resumePoint) return;
 		this.#unmarkResumed();
 		const { breakToken, counters } = this.#resumePoint;
-		const { boxes, finished, texts, whole } = usedContent(breakToken);
+		const { boxes, finished, texts, shifts, whole } = usedContent(breakToken);
+		// Cache author margins and counter directives before any measurement DOM writes.
+		for (const { node } of shifts) void node.marginBlockStart;
 		// A box with all of its content counts it again.
 		const before = counters?.starts.get(whole) ?? counters;
 		const counterEntries = resumedCounters(boxes, before);
@@ -798,6 +806,10 @@ export class Measurer {
 		}
 		for (const { node } of boxes) node.element.setAttribute("data-resumed", "");
 		this.#resumedElements = boxes.map(({ node }) => node.element);
+		for (const { node, margin } of shifts) {
+			node.element.setAttribute("data-measure-margin", margin);
+			this.#shiftedElements.push(node.element);
+		}
 		for (const [{ node, child }, values] of counterEntries) {
 			const marker = document.createElement(values.listItem ? "li" : "used-content");
 			marker.setAttribute("data-counter-marker", "");
@@ -810,17 +822,52 @@ export class Measurer {
 		}
 	}
 
+	/**
+	 * Take floats out of the way of the text. A handler is asked about its float
+	 * again, so each one keeps its box.
+	 *
+	 * @param {LayoutNode[]} floats
+	 * @returns {void}
+	 */
+	hideFloats(floats) {
+		const { contentRoot } = this.#measureElement;
+		const entries = [];
+		for (const { element, marginBlockStart, blockSize } of floats) {
+			if (this.#hiddenFloats.includes(element)) continue;
+			entries.push({ element, offset: -(marginBlockStart + blockSize) });
+		}
+		for (const { element, offset } of entries) {
+			this.#hiddenFloats.push(element);
+			element.setAttribute("data-measure-hidden", offset);
+		}
+		contentRoot.setAttribute("data-hides-floats", "");
+		this.#context.layoutEpoch++;
+	}
+
+	showFloats() {
+		if (this.#hiddenFloats.length === 0) return;
+		for (const element of this.#hiddenFloats) element.removeAttribute("data-measure-hidden");
+		this.#measureElement?.contentRoot.removeAttribute("data-hides-floats");
+		this.#hiddenFloats = [];
+		this.#context.layoutEpoch++;
+	}
+
 	#unmarkResumed() {
+		for (const element of this.#shiftedElements) {
+			element.removeAttribute("data-measure-margin");
+		}
 		for (const element of this.#resumedElements) {
 			element.removeAttribute("data-resumed");
 		}
 		for (const marker of this.#counterMarkers) marker.remove();
+		this.#shiftedElements = [];
 		this.#resumedElements = [];
 		this.#counterMarkers = [];
 	}
 
 	/** Put back the content taken out as finished. */
 	restore() {
+		this.showFloats();
 		this.#unmarkResumed();
 		while (this.#removed.length > 0) this.#removed.pop()();
 		this.#isStale = true;
@@ -845,7 +892,7 @@ export class Measurer {
 	rewind(point) {
 		this.restore();
 		this.#resumePoint = point;
-		if (!point) this.#hasResized = false;
+		if (!point) this.#hasResumed = false;
 		this.#isRearranged = false;
 	}
 

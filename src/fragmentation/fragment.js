@@ -107,6 +107,7 @@ export class Fragment {
 		this.isFirst = false;
 		this.blockOffset = 0;
 		this.isLast = false;
+		this.isFloat = false;
 		this.needsBlockClip = false;
 		/** CSS Fragmentation §5.3: each fragment occupies a slice of the specified block size. */
 		this.hasFixedBlockSize = false;
@@ -194,7 +195,7 @@ export class Fragment {
 		// siblings that do continue. Overflowing content still continuing is
 		// built into it as overflow of a box with no extent of its own.
 		if (inputBreakToken?.type === BREAK_TOKEN_BLOCK && inputBreakToken.isAtBlockEnd) {
-			const emptied = this.node.element.cloneNode(false);
+			const emptied = cloneSource(this.node.element, false);
 			this.#applySplitAttributes(emptied, inputBreakToken, cloneMap);
 			if (this.node.hasOrthogonalFlow) emptied.setAttribute("data-orthogonal", "");
 			if (emptied.tagName === "OL") this.#applyListContinuation(emptied, inputBreakToken);
@@ -226,7 +227,7 @@ export class Fragment {
 			this.removedChildren.length > 0 ||
 			this.spanningCells.length > 0
 		) {
-			const el = node.element.cloneNode(false);
+			const el = cloneSource(node.element, false);
 			this.#applySplitAttributes(el, inputBreakToken, cloneMap);
 			this.#applyHandlerSize(el, inputBreakToken);
 			if (this.truncateMarginBlockStart) el.setAttribute("data-truncate-margin", "");
@@ -263,7 +264,7 @@ export class Fragment {
 			// The rest of a box whose block-size outran the fragmentainer after
 			// all its content was placed (CSS Fragmentation §5.3): an empty box
 			// showing only this fragment's slice of the decorations.
-			const el = node.element.cloneNode(false);
+			const el = cloneSource(node.element, false);
 			this.#applySplitAttributes(el, inputBreakToken, cloneMap);
 			cloneMap.track(el, node.element);
 			if (node.boxDecorationBreak === "clone") {
@@ -272,7 +273,7 @@ export class Fragment {
 				this.#appendWithBlockSlice(el, parentEl, inputBreakToken);
 			}
 		} else {
-			const el = node.element.cloneNode(true);
+			const el = cloneSource(node.element, true);
 			if (node.hasOrthogonalFlow) el.setAttribute("data-orthogonal", "");
 			this.#applySplitAttributes(el, inputBreakToken, cloneMap);
 			this.#applyHandlerSize(el, inputBreakToken);
@@ -349,7 +350,7 @@ export class Fragment {
 		for (const spanning of this.spanningCells) {
 			if (spanning.before !== before) continue;
 			const { node, rowSpan } = spanning;
-			const el = node.element.cloneNode(false);
+			const el = cloneSource(node.element, false);
 			el.setAttribute("rowspan", rowSpan);
 			el.setAttribute("data-split-from", "");
 			el.setAttribute("data-past-block-end", "");
@@ -433,6 +434,11 @@ export class Fragment {
 		if (consumed > 0) {
 			el.setAttribute("data-slice-offset", consumed);
 		}
+		// Text wraps beside a slice as it does beside the whole float.
+		if (this.isFloat) {
+			const floatSide = this.node.styleMap.get("float")?.value;
+			if (floatSide && floatSide !== "none") wrapper.setAttribute("data-slice-float", floatSide);
+		}
 		wrapper.appendChild(el);
 		parentEl.appendChild(wrapper);
 	}
@@ -483,7 +489,7 @@ export class Fragment {
 		const { columnWidth, columnGap, columnHeight } = this.multicolData;
 		const columnBlockSize = columnHeight ?? this.blockSize;
 
-		const el = node.element.cloneNode(false);
+		const el = cloneSource(node.element, false);
 		cloneMap.track(el, node.element);
 		this.#applySplitAttributes(el, inputBreakToken, cloneMap);
 		if (this.truncateMarginBlockStart) el.setAttribute("data-truncate-margin", "");
@@ -686,7 +692,7 @@ export class Fragment {
 					current.appendChild(lastTextNode);
 				}
 			} else if (item.type === INLINE_OPEN_TAG) {
-				const el = item.element.cloneNode(false);
+				const el = cloneSource(item.element, false);
 				if (item.startOffset < startOffset) numberIds(el, blockNumber);
 				if (isPseudoElement(el)) cloneMap?.track(el, item.element);
 				current.appendChild(el);
@@ -697,7 +703,7 @@ export class Fragment {
 			} else if (item.type === INLINE_CONTROL) {
 				current.appendChild(document.createElement("br"));
 			} else if (item.type === INLINE_ATOMIC) {
-				const el = item.element.cloneNode(true);
+				const el = cloneSource(item.element, true);
 				if (cloneMap) trackPseudos(el, item.element, cloneMap);
 				current.appendChild(el);
 			}
@@ -987,4 +993,19 @@ export function rendersNothing(fragment, inputBreakToken) {
 		node.children?.length > 0 &&
 		!fragment.needsBlockClip
 	);
+}
+
+/** Clone a source element without measurement attributes or counter markers. */
+function cloneSource(element, isDeep) {
+	const clone = element.cloneNode(isDeep);
+	clone.removeAttribute("data-measure-margin");
+	clone.removeAttribute("data-resumed");
+	if (isDeep) {
+		for (const el of clone.querySelectorAll("[data-measure-margin], [data-resumed]")) {
+			el.removeAttribute("data-measure-margin");
+			el.removeAttribute("data-resumed");
+		}
+		for (const marker of clone.querySelectorAll("[data-counter-marker]")) marker.remove();
+	}
+	return clone;
 }

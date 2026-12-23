@@ -9,9 +9,9 @@ const WIDTHS = `
 /**
  * Lay `html` out page by page.
  *
- * @returns {Promise<{ planned: number[], rendered: number[], text: string[], measured: string[], isRestored: boolean }>}
- *   `planned` and `rendered` are the block sizes of each page's content, and
- *   `measured` the text left in the measurement once the page is laid out
+ * @returns {Promise<{ planned: number[], rendered: number[], ends: number[], text: string[], measured: string[], isRestored: boolean }>}
+ *   `planned` and `rendered` are the block sizes of each page's content, `ends`
+ *   where its last box ends, and `measured` the text left in the measurement once the page is laid out
  */
 function paginate(page, html, css) {
 	return page.evaluate(({ html, css }) => import("/src/index.js").then(({ Fragmenter }) => {
@@ -22,14 +22,18 @@ function paginate(page, html, css) {
 		const root = document.createElement("div");
 		root.append(template.content);
 		const flow = new Fragmenter(root, { styles: [sheet] });
-		const result = { planned: [], rendered: [], text: [], measured: [] };
+		const result = { planned: [], rendered: [], ends: [], text: [], measured: [], leaked: false };
 		for (const element of flow) {
 			const fragment = flow.fragments.at(-1);
 			element.style.cssText = `display: block; width: ${fragment.constraints.contentArea.inlineSize}px`;
 			document.body.append(element);
+			if (element.querySelector("[data-resumed], [data-measure-margin], [data-counter-marker]")) {
+				result.leaked = true;
+			}
 			const boxes = [...element.querySelectorAll("p, li")];
 			result.planned.push(fragment.childFragments.reduce((sum, { blockSize }) => sum + blockSize, 0));
 			result.rendered.push(boxes.reduce((sum, box) => sum + box.getBoundingClientRect().height, 0));
+			result.ends.push((boxes.at(-1)?.getBoundingClientRect().bottom ?? 0) - element.getBoundingClientRect().top);
 			result.text.push(element.textContent);
 			result.measured.push(document.querySelector("content-measure")?.contentRoot.textContent ?? "");
 		}
@@ -44,12 +48,13 @@ const words = (from, count) => Array.from({ length: count }, (_, i) => `w${from 
 
 test.describe("used content", () => {
 	test("text resumed at another width is measured from the start of a line", async ({ page }) => {
-		const { planned, rendered, text, isRestored } = await paginate(page, `<p>${words(0, 200)}</p>`, WIDTHS);
+		const { planned, rendered, text, isRestored, leaked } = await paginate(page, `<p>${words(0, 200)}</p>`, WIDTHS);
 
 		expect(planned.length).toBeGreaterThan(5);
 		expect(planned).toEqual(rendered);
 		expect(text.join(" ").match(/w\d+/g)).toHaveLength(200);
 		expect(isRestored).toBe(true);
+		expect(leaked).toBe(false);
 	});
 
 	test("finished boxes leave the measurement when the width changes, and only then", async ({ page }) => {
@@ -60,6 +65,12 @@ test.describe("used content", () => {
 		expect(resized.measured[2]).not.toContain("P0.");
 		expect(resized.measured[2]).toContain("P11.");
 		expect(sameWidth.measured[2]).toContain("P0.");
+	});
+
+	test("a box moved whole to a page of another width loses its margin", async ({ page }) => {
+		const { ends } = await paginate(page, `<p style="height: 100px"></p><p style="margin: 20px 0">${words(0, 60)}</p>`, WIDTHS);
+
+		expect(ends[1]).toBe(100);
 	});
 
 	test("counters and list numbers go on from the removed content", async ({ page }) => {

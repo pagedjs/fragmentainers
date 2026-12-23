@@ -31,6 +31,8 @@ export class ConstraintSpace {
 	 *   which uses up the `break-before` and `page` values of its first in-flow child.
 	 * @param {number} [options.bodyMarginBlockStart]
 	 * @param {boolean} [options.isFullyReserved]
+	 * @param {{ delta: number|null, ends: number[], pushedSides: Set<string> }|null} [options.floatContext]
+	 * @param {number} [options.collapsedThrough] - Child's block-start margin already collapsed through to an ancestor.
 	 */
 	constructor({
 		availableInlineSize = 0,
@@ -51,6 +53,8 @@ export class ConstraintSpace {
 		isBreakBeforeTaken = false,
 		bodyMarginBlockStart = 0,
 		isFullyReserved = false,
+		floatContext = null,
+		collapsedThrough = 0,
 	} = {}) {
 		this.availableInlineSize = availableInlineSize;
 		this.availableBlockSize = availableBlockSize;
@@ -77,5 +81,9 @@ export class ConstraintSpace {
 		this.cssInlineSize = cssInlineSize;
 		/** Original CSS block size string (e.g. "181mm") for browser-native unit conversion. */
 		this.cssBlockSize = cssBlockSize;
+		/** Shared float state for the enclosing block formatting context on this fragmentainer. */
+		this.floatContext = floatContext;
+		/** Block-start margin collapsed through from this box into its parent. */
+		this.collapsedThrough = collapsedThrough;
 	}
 }
