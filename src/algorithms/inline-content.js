@@ -285,15 +285,14 @@ export class InlineContentAlgorithm {
 		const lineHeight = this.#node.lineHeight || DEFAULT_OVERFLOW_THRESHOLD;
 
 		const measured = this.#node.measureLines();
-		// Mixed content: the figure's height includes its caption, but the
-		// anonymous line's range covers only the image.
-		const loneAtomic =
-			inlineItems.items.length === 1 && inlineItems.items[0].type === INLINE_ATOMIC;
-		const boxExtent = this.#node.contentBoxExtent;
-		const needsRangeExtent = !measured.count || (loneAtomic && boxExtent == null);
+		// Mixed content: anonymous blocks lack a contentBoxExtent, so a lone atomic
+		// line falls back to its measured ink block size (which includes nested
+		// atomic elements) instead of collapsing to the strut.
+		const loneAtomic = measured.count === 1 && inlineItems.textContent.trim() === "\uFFFC";
 		const axes = this.#node.context?.axes ?? HORIZONTAL_AXES;
-		const contentBlockSize = needsRangeExtent ? axes.blockSize(this.#node.contentRect) : 0;
-		const extent = boxExtent ?? (loneAtomic ? contentBlockSize : null);
+		const contentBlockSize = measured.count ? 0 : axes.blockSize(this.#node.contentRect);
+		const extent =
+			this.#node.contentBoxExtent ?? (loneAtomic ? measured.inkBlockSizes[0] : null);
 		this.#lineExtents = computeLineExtents(measured, lineHeight, extent);
 		const accurateLineHeight = measured.lineHeight > 0 ? measured.lineHeight : lineHeight;
 		const totalLines =

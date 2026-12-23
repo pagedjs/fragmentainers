@@ -77,6 +77,26 @@ test.describe("Anonymous inline fragmentation", () => {
 		expect(pages).toEqual(["Caption", "After"]);
 	});
 
+	for (const { name, markup } of [
+		{ name: "alone in its block", markup: "<div><a>IMG</a></div><div>First</div>" },
+		{ name: "before a block sibling", markup: "<div><a>\n<em>IMG</em>\n</a><div>First</div></div>" },
+	]) {
+		test(`reserves the height of an image nested in inline elements, ${name}`, async ({ page }) => {
+			const pages = await page.evaluate(async (html) => {
+				const { Fragmenter } = await import("/src/index.js");
+				const root = document.createElement("div");
+				root.style.font = "16px/20px monospace";
+				root.innerHTML = `${html}<div>Second</div>`;
+				const flow = new Fragmenter(root, { width: 160, height: 110, type: "page" });
+				const text = Array.from(flow, el => el.textContent.trim());
+				flow.destroy();
+				return text;
+			}, markup.replace("IMG", '<img width="80" height="80" style="vertical-align:top">'));
+
+			expect(pages).toEqual(["First", "Second"]);
+		});
+	}
+
 	test("counts nested and mixed-metric inline runs as visual lines", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { measureLines } = await import("/src/measurement/line-box.js");

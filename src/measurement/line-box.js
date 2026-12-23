@@ -209,14 +209,21 @@ export function measureLines(element, axes = HORIZONTAL_AXES) {
  *
  * @param {Node[]} nodes - the anonymous block's inline child nodes
  * @param {FlowAxes} [axes] - Axes of the flow the nodes are laid out in
+ * @param {object[]} [items] - Inline items of the nodes
  * @returns {MeasuredLines}
  */
-export function measureLinesAcrossNodes(nodes, axes = HORIZONTAL_AXES) {
+export function measureLinesAcrossNodes(nodes, axes = HORIZONTAL_AXES, items = []) {
 	if (!nodes || nodes.length === 0) return emptyLines();
 	const range = measurementRange();
 	range.setStartBefore(nodes[0]);
 	range.setEndAfter(nodes[nodes.length - 1]);
-	return reduceRectsToLines(range.getClientRects(), axes);
+	const rects = [...range.getClientRects()];
+	for (const { type, element } of items) {
+		if (type === INLINE_ATOMIC && !nodes.includes(element) && !isOutOfFlow(element)) {
+			rects.push(...element.getClientRects());
+		}
+	}
+	return reduceRectsToLines(rects, axes);
 }
 
 // Sub-pixel slack. Layout snaps line positions to 1/64 px, and a computed

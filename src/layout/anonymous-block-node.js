@@ -157,7 +157,7 @@ export class AnonymousBlockNode extends LayoutNode {
 	}
 
 	measureLines() {
-		const read = () => measureLinesAcrossNodes(this.#childNodes, this.#axes);
+		const read = () => this.#readLines();
 		// Relative to the first line: scrolling or content inserted above the
 		// source moves every line without changing the box tree.
 		const flat = (lines) => [
@@ -177,7 +177,11 @@ export class AnonymousBlockNode extends LayoutNode {
 	 */
 	lineBlockStarts() {
 		if (!this.hasContext) return this.measureLines().blockStarts;
-		return measureLinesAcrossNodes(this.#childNodes, this.#axes).blockStarts;
+		return this.#readLines().blockStarts;
+	}
+
+	#readLines() {
+		return measureLinesAcrossNodes(this.#childNodes, this.#axes, this.inlineItemsData.items);
 	}
 
 	#currentBox() {
