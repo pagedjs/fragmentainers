@@ -369,11 +369,11 @@ export class DOMLayoutNode extends LayoutNode {
 		return false;
 	}
 
-	// A non-zero used min-block-size blocks last-child margin collapse
-	// (CSS2 §8.3.1 §3.3). Percent/auto resolve to null here → treated as 0.
+	// CSS2 §8.3.1: a last child's margin stays inside a box that its
+	// min-block-size makes taller than its content.
 	get hasMinBlockSize() {
-		const v = typedLengthToPx(this.#style("min-block-size"));
-		return v != null && v > 0;
+		const { min } = this.blockSizeLimits();
+		return min > 0 && this.blockSize <= min;
 	}
 
 	// Only a container of a limited height wraps its column (CSS Flexbox §9.3).

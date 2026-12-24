@@ -248,8 +248,10 @@ ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
    slice offset win over their margin-block-start. */
 
 /* A table's specified height is a minimum for the whole table, not for each
-   continuation fragment (CSS2 §17.5.3). */
-[data-table-continuation] {
+   continuation fragment (CSS2 §17.5.3). A minimum that earlier fragments used
+   up does not apply to the last one either. */
+[data-table-continuation],
+[data-past-minimum] {
   block-size: auto !important;
   min-block-size: 0 !important;
 }
@@ -289,6 +291,7 @@ ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
 /* A clipped slice: the wrapper shows this fragment's extent, and the clone
    is pulled up past what earlier fragments consumed. */
 [data-block-slice] {
+  min-block-size: 0 !important;
   block-size: attr(data-block-slice px) !important;
   overflow: hidden !important;
 }

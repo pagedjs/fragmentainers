@@ -85,6 +85,7 @@ export class BlockContainerAlgorithm {
 	#hasSeenAllChildren = false;
 	#isAtBlockEnd = false;
 	#hasFixedBlockSize = false;
+	#isPastMinimum = false;
 
 	// The box's own block insets (padding + border) and how breaks treat them
 	#containerBoxStart = 0;
@@ -475,7 +476,8 @@ export class BlockContainerAlgorithm {
 
 		const fragment = new Fragment(node, this.#blockOffset, this.#childFragments);
 		fragment.inlineSize = constraintSpace.availableInlineSize;
-		fragment.hasFixedBlockSize = this.#hasFixedBlockSize;
+		fragment.hasFixedBlockSize = this.#hasFixedBlockSize || this.#ownExtent() !== null;
+		fragment.isPastMinimum = this.#isPastMinimum;
 		fragment.collapsedMarginStart = constraintSpace.collapsedMarginStart;
 		fragment.removedChildren = this.#removedChildren;
 		fragment.bodyMarginOffset = this.#margins.bodyMarginOffset;
@@ -669,7 +671,10 @@ export class BlockContainerAlgorithm {
 		}
 
 		if (this.#blockOffset >= remaining) {
-			if (!this.#hasFixedBlockSize) return null;
+			if (!this.#hasFixedBlockSize) {
+				this.#isPastMinimum = contentDone && this.#blockOffset > remaining;
+				return null;
+			}
 			// A top-of-fragmentainer child can make progress beyond both the
 			// fragmentainer and this box's remaining extent. Break the box at
 			// the fragmentainer edge and carry the child token forward; never

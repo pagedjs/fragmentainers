@@ -127,6 +127,8 @@ export class Fragment {
 		this.isAbsolute = false;
 		/** CSS Fragmentation §5.3: each fragment occupies a slice of the specified block size. */
 		this.hasFixedBlockSize = false;
+		/** Whether the content of the box ends here, past the box's minimum block size. */
+		this.isPastMinimum = false;
 		/** The part of `blockSize` that is a child's margin above the box. */
 		this.collapsedMarginStart = 0;
 		/** @type {LayoutNode[]} Children handlers moved or removed, which have no child fragment. */
@@ -263,6 +265,11 @@ export class Fragment {
 				// for each reconstructed continuation fragment (CSS2 §17.5.3).
 				el.setAttribute("data-table-continuation", "");
 				this.#hideTableEdgeSpacing(el);
+				parentEl.appendChild(el);
+			} else if (this.isPastMinimum && consumedBlockSize(inputBreakToken) > 0) {
+				// With a fixed size the last child's margin would stay inside the
+				// box (CSS2 §8.3.1).
+				el.setAttribute("data-past-minimum", "");
 				parentEl.appendChild(el);
 			} else if (
 				this.hasFixedBlockSize &&

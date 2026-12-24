@@ -435,6 +435,51 @@ test.describe("Specified block-size under fragmentation", () => {
 		expect(metrics[0].sib.top - metrics[0].box.top).toBe(30);
 	});
 
+	test("content after a split box with a min-height follows its last line", async ({ page }) => {
+		const { metrics } = await layout(
+			page,
+			'<div data-test="box"><p></p><p></p></div><p data-test="sib">after</p>',
+			"body, div, p { margin: 0; } div { min-height: 100px; } div > p { height: 80px; }",
+			{ height: 100, margin: 0 },
+		);
+		expect(metrics[1].box.height).toBe(60);
+		expect(metrics[1].sib.top).toBe(60);
+	});
+
+	test("the last margin in a split box taller than its min-height collapses through it", async ({ page }) => {
+		const { metrics } = await layout(
+			page,
+			'<div data-test="box"><p>a<br>b<br>c</p><p>d<br>e<br>f</p></div><p data-test="sib">after</p>',
+			"body, p { margin: 0; line-height: 20px; } div { min-height: 20px; } div > p { margin-bottom: 20px; }",
+			{ height: 100, margin: 0 },
+		);
+		expect(metrics[1].box.height).toBe(60);
+		expect(metrics[1].sib.top).toBe(80);
+	});
+
+	test("a margin at the start of a continued box with a min-height counts once", async ({ page }) => {
+		const { metrics } = await layout(
+			page,
+			'<div><p></p><p style="break-before: page; margin-top: 30px"></p></div><p data-test="sib">after</p>',
+			"body, div, p { margin: 0; } div { min-height: 20px; } p { height: 20px; }",
+			{ height: 100, margin: 0 },
+		);
+		expect(metrics[1].sib.top).toBe(50);
+	});
+
+	for (const display of ["block", "flex"]) {
+		test(`content after a ${display} box that breaks at its max-height stays on the page`, async ({ page }) => {
+			const item = '<p style="width: 100%; height: 60px; break-inside: avoid">text</p>';
+			const { metrics } = await layout(
+				page,
+				`<section style="display: ${display}; flex-wrap: wrap; max-height: 80px">${item}${item}</section><p data-test="sib">after</p>`,
+				"body, p { margin: 0; }",
+				{ height: 100, margin: 0 },
+			);
+			expect(metrics.map(({ sib }) => sib?.top)).toEqual([80, undefined]);
+		});
+	}
+
 	test("min-height wins over max-height on an auto-height box", async ({ page }) => {
 		const { pages, metrics } = await layout(
 			page,
