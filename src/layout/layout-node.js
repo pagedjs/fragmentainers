@@ -568,12 +568,13 @@ export class DOMLayoutNode extends LayoutNode {
 	 */
 	measureAsOneColumn() {
 		if (this.element.hasAttribute("data-one-column")) return;
-		this.element.setAttribute("data-one-column", "");
+		this.element.setAttribute("data-one-column", this.columnFill);
 		this.context.layoutEpoch++;
 	}
 
+	// Measured as one column, the computed value is no longer the author's.
 	get columnFill() {
-		return cssKeyword(this.#style("column-fill"), "balance");
+		return this.element.getAttribute("data-one-column") ?? cssKeyword(this.#style("column-fill"), "balance");
 	}
 
 	get marginBlockStart() {

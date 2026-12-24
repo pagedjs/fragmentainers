@@ -93,7 +93,7 @@ test.describe("layoutMulticolContainer", () => {
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
-			container.innerHTML = `<div style="column-count:2;column-gap:0;margin:0;padding:0">
+			container.innerHTML = `<div style="column-count:2;column-gap:0;column-fill:auto;margin:0;padding:0">
         <div style="height:50px;margin:0;padding:0"></div>
         <div style="height:50px;margin:0;padding:0"></div>
       </div>`;
@@ -268,9 +268,9 @@ test.describe("layoutMulticolContainer", () => {
 			return out;
 		});
 
-		// 2 columns on page 1, the overflow column on page 2 — all six children placed.
+		// 2 columns on page 1, the overflow balanced on page 2 — all six children placed.
 		expect(result.pageCount).toBe(2);
-		expect(result.colCounts).toEqual([2, 1]);
+		expect(result.colCounts).toEqual([2, 2]);
 	});
 
 	test("sizes a short multicol to its tallest column, not the full height", async ({ page }) => {
@@ -284,7 +284,7 @@ test.describe("layoutMulticolContainer", () => {
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
 			// 60px of content in a column box with 200px available — the multicol
 			// should occupy 60px, not consume the whole 200px.
-			container.innerHTML = `<div style="column-count:2;column-gap:0;margin:0;padding:0">
+			container.innerHTML = `<div style="column-count:2;column-gap:0;column-fill:auto;margin:0;padding:0">
         <div style="height:30px;margin:0;padding:0"></div>
         <div style="height:30px;margin:0;padding:0"></div>
       </div>`;
@@ -472,7 +472,7 @@ test.describe("layoutMulticolContainer", () => {
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
-			container.innerHTML = `<div style="column-count:2;column-gap:0;margin:0;padding:0">
+			container.innerHTML = `<div style="column-count:2;column-gap:0;column-fill:auto;margin:0;padding:0">
         <div style="height:50px;margin:0;padding:0"></div>
       </div>`;
 			document.body.appendChild(container);
@@ -560,8 +560,10 @@ async function paginateColumns(page, css, html) {
 					return right > edge.right || bottom > edge.bottom;
 				});
 			});
+			const multicols = pages.flatMap((el) => [...el.querySelectorAll("[data-multicol-block-size]")]);
+			const heights = multicols.map((el) => el.offsetHeight);
 			flow.destroy();
-			return { words: text.match(/\d{3}/g).map(Number), clipped: clipped.length };
+			return { words: text.match(/\d{3}/g).map(Number), clipped: clipped.length, heights };
 		},
 		{ css, html },
 	);
@@ -589,6 +591,15 @@ test("breaks multicol containers nested in columns", async ({ page }) => {
 	);
 	expect(result.words).toEqual(numbers(100, 200));
 	expect(result.clipped).toBe(0);
+});
+
+test("balances the columns of the last fragment only", async ({ page }) => {
+	const css = ".cols { columns: 2; column-gap: 0; }";
+	const html = `<div class="cols">${paragraph(100, 200)}</div>`;
+	const balanced = await paginateColumns(page, css, html);
+	expect(balanced.heights).toEqual([110, 110, 60]);
+	const filled = await paginateColumns(page, `${css} .cols { column-fill: auto; }`, html);
+	expect(filled.heights).toEqual([110, 110, 100]);
 });
 
 test("an early break between columns leaves the box as tall as its columns", async ({ page }) => {

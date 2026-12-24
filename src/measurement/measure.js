@@ -163,6 +163,12 @@ function findSegmentBoundaries(props, elements) {
 	return boundaries;
 }
 
+// The content of a multicol root is in the token of its flow thread.
+function topLevelTokens({ childBreakTokens }) {
+	const [first] = childBreakTokens;
+	return first?.node?.isFlowThread ? first.childBreakTokens : childBreakTokens;
+}
+
 /**
  * The top-level elements a segment swap must keep measurable: those whose
  * box still has content to lay out — its own, or a parallel flow past its
@@ -172,7 +178,7 @@ function findSegmentBoundaries(props, elements) {
  */
 function unfinishedElements(breakToken) {
 	const elements = new Set();
-	for (const token of breakToken.childBreakTokens) {
+	for (const token of topLevelTokens(breakToken)) {
 		if ((token.isBreakBefore && !token.isDeferred && !token.isAbsolute) || token.isComplete) continue;
 		if (token.node?.element) elements.add(token.node.element);
 	}
@@ -606,7 +612,7 @@ export class DOMMeasurer extends Measurer {
 	#segmentForToken(breakToken) {
 		if (!breakToken) return 0;
 		let segIndex = -1;
-		for (const token of breakToken.childBreakTokens) {
+		for (const token of topLevelTokens(breakToken)) {
 			const element = token.node?.element;
 			const seg = element ? this.#segmentOf.get(element) : undefined;
 			if (seg !== undefined && seg > segIndex) segIndex = seg;
