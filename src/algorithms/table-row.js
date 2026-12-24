@@ -83,8 +83,8 @@ export class TableRowAlgorithm {
 	*layoutCells(cells) {
 		const cellCount = cells.length;
 		const { isBreakBeforeTaken, fragmentainerContentStart, isAtFragmentainerStart, floatContext } = this.#constraintSpace;
-		// The flow already broke before the row, so what is above it is not content.
-		const resumedStart = isBreakBeforeTaken ? { fragmentainerContentStart, isAtFragmentainerStart } : null;
+		// The flow already broke before the row or in it, so what is above it is not content.
+		const resumedStart = isBreakBeforeTaken || this.#breakToken ? { fragmentainerContentStart, isAtFragmentainerStart } : null;
 		// Other rows and repeated headers separate a cell from the start of the page.
 		const cellFloatContext = floatContext && { ...floatContext, delta: null };
 		for (let i = 0; i < cellCount; i++) {

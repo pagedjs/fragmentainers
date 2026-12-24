@@ -2,8 +2,9 @@ import { LayoutHandler } from "./handler.js";
 import { findChildBreakToken } from "../fragmentation/tokens.js";
 import { FRAGMENTATION_PAGE } from "../fragmentation/constraint-space.js";
 
-/** Whether a table goes on at a bottom caption, which is below its header, rows and footer. */
+/** Whether a table goes on below its rows, at a bottom caption or only with overflow. */
 function isPastRows({ children }, breakToken) {
+	if (breakToken?.isAtBlockEnd) return true;
 	const lastGroup = children.findLastIndex((child) => child.display !== "table-caption");
 	return children.indexOf(breakToken?.childBreakTokens[0]?.node) > lastGroup;
 }
@@ -38,6 +39,7 @@ class RepeatedTableFooter extends LayoutHandler {
 		// CSS Tables 3 §6.2: a footer repeats up to a quarter of the page height.
 		if (!tfoot || tfoot.blockSize > constraintSpace.fragmentainerBlockSize / 4) return null;
 		if (isPastRows(node, breakToken)) return null;
+		if (node.children.every((child) => child === tfoot || child.blockSize === 0)) return null;
 
 		return {
 			child: tfoot,

@@ -751,6 +751,7 @@ function drawnTables(page, table) {
 }
 
 const HEAD = "<thead><tr><th>head</th></tr></thead>";
+const FOOT = "<tfoot><tr><td>foot</td></tr></tfoot>";
 const TALL = '<tr><td><div style="height: 90px; overflow: hidden">tall</div></td></tr>';
 
 test.describe("Border-spacing on continuations", () => {
@@ -765,8 +766,7 @@ test.describe("Border-spacing on continuations", () => {
 
 	test("separates the rows from a repeated footer", async ({ page }) => {
 		const lines = Array.from({ length: 8 }, (_, i) => i + 1).join("<br>");
-		const foot = "<tfoot><tr><td>foot</td></tr></tfoot>";
-		expect(await drawnTables(page, `<table>${foot}<tr><td>${lines}</td></tr></table>`)).toEqual([
+		expect(await drawnTables(page, `<table>${FOOT}<tr><td>${lines}</td></tr></table>`)).toEqual([
 			{ text: "123 foot", end: 110 },
 			{ text: "456 foot", end: 110 },
 			{ text: "78 foot", end: 80 },
@@ -814,4 +814,17 @@ test("the room a split cell fills does not count as its content", async ({ page 
 	const cell = '<div><div style="height: 30px">1</div><div style="height: 40px; break-inside: avoid">2</div><div>3</div><div>4</div></div>';
 	const pages = await drawnTables(page, `<table>${HEAD}<tr><td style="padding-bottom: 30px">${cell}</td></tr></table>`);
 	expect(pages.map(({ text }) => text)).toEqual(["head 1", "head 23", "head 4"]);
+});
+
+test("a header and footer are not repeated beside what overflows the table", async ({ page }) => {
+	const cell = '<td style="position: relative">1<div style="position: absolute">2<br>3<br>4<br>5<br>6<br>7<br>8<br>9</div></td>';
+	const pages = await drawnTables(page, `<table>${HEAD}${FOOT}<tr>${cell}</tr></table>`);
+	expect(pages.map(({ text }) => text)).toEqual(["head 1 foot", "2345", "6789"]);
+});
+
+test("an unbreakable absolute box is placed below a repeated header", async ({ page }) => {
+	const cell = '<td style="position: relative">1<div style="position: absolute; break-inside: avoid">a<br>b<br>c<br>d</div></td>';
+	const rows = [2, 3, 4, 5].map((n) => `<tr><td>${n}</td></tr>`).join("");
+	const pages = await drawnTables(page, `<table>${HEAD}<tr>${cell}</tr>${rows}</table>`);
+	expect(pages.map(({ text }) => text)).toEqual(["head 1 2", "head ab 3 4", "head cd 5"]);
 });

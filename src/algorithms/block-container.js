@@ -471,7 +471,8 @@ export class BlockContainerAlgorithm {
 		// an <li> whose inline content had no room for even one line of text).
 		if (this.#childBreakTokens.some((token) => !token.isAbsolute) && !this.#hasPlacedContent()) {
 			this.#blockOffset = this.#mustPlaceInset() ? this.#containerBoxStart : 0;
-			if (this.#blockOffset === 0) this.#pushAbsoluteChildren();
+			const isForced = this.#childBreakTokens.some((token) => this.#hasOnlyForcedInFlowBreaks(token));
+			if (this.#blockOffset === 0 && !isForced) this.#pushAbsoluteChildren();
 		}
 
 		const fragment = new Fragment(node, this.#blockOffset, this.#childFragments);
@@ -990,7 +991,8 @@ export class BlockContainerAlgorithm {
 			this.#breakToken &&
 			(!this.#hasConsumedExtent() || this.#childFragments.some((fragment) => fragment.isRepeated));
 		const reservesEnd = this.#reservesEnd(child);
-		const tableEdgeEnd = this.#node.isTable && reservesEnd && !resumesBelowSpacing ? this.#tableSpacing : 0;
+		const keepsSpacing = (reservesEnd || this.#isAtBlockEnd) && !resumesBelowSpacing;
+		const tableEdgeEnd = this.#node.isTable && keepsSpacing ? this.#tableSpacing : 0;
 		return (
 			this.#constraintSpace.availableBlockSize - this.#blockOffset - (reservesEnd ? this.#reservedBoxEnd() : 0) -
 			tableEdgeEnd - this.#trailingSize()
@@ -1017,7 +1019,7 @@ export class BlockContainerAlgorithm {
 		if (
 			this.#constraintSpace.fragmentationType !== FRAGMENTATION_PAGE ||
 			!prevInFlow ||
-			!this.#hasPlacedContent()
+			!(this.#hasPlacedContent() || holdsAbsoluteBox(this.#childFragments))
 		) {
 			return false;
 		}
@@ -1727,6 +1729,12 @@ export class BlockContainerAlgorithm {
 			if (this.#fragmentainerExhausted()) lastFitting = child;
 		}
 	}
+}
+
+function holdsAbsoluteBox(fragments) {
+	return fragments.some(
+		(fragment) => (fragment.isAbsolute && fragment.blockSize > 0) || holdsAbsoluteBox(fragment.childFragments),
+	);
 }
 
 function measuredPageStart(element, axes) {

@@ -177,6 +177,27 @@ test.describe("Absolutely positioned boxes", () => {
 		expect(names).toEqual([[["a", "aa"], ["a", ""]], [["a", "aa"], ["a", ""]]]);
 	});
 
+	test("stay on their page when only empty boxes come before a forced break", async ({ page }) => {
+		const cover = '<div></div><div style="position:absolute">a</div>';
+		const pages = await page.evaluate(async (sources) => {
+			const { Fragmenter } = await import("/src/index.js");
+			return sources.map((html) => {
+				const template = document.createElement("template");
+				template.innerHTML = html;
+				const flow = new Fragmenter(template.content);
+				const pages = [...flow].map((el) => el.textContent);
+				flow.destroy();
+				return pages;
+			});
+		}, [
+			`<main>${cover}<p style="break-before:page">b</p></main>`,
+			`<main>${cover}<section><p style="break-before:page">b</p></section></main>`,
+			`<main>${cover}<p style="page:b">b</p></main>`,
+			`<main><div>${cover}</div><p style="page:b">b</p></main>`,
+		]);
+		expect(pages).toEqual(Array(4).fill(["a", "b"]));
+	});
+
 	test("do not re-trigger a finished sibling's side break while continuing", async ({ page }) => {
 		const pages = await page.evaluate(async () => {
 			const { Fragmenter, PageResolver } = await import("/src/index.js");
