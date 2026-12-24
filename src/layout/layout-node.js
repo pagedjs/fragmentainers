@@ -45,6 +45,10 @@ const TABLE_TRACK_DISPLAYS = new Set([
 const NOT_ON_INLINES =
 	/^(?:margin|padding|border|overflow|column|break|page$|contain$|(?:min-|max-)?block-size)/;
 
+// What [data-one-column] overrides in the measurement container. The attribute
+// holds the author's values.
+const ONE_COLUMN_PROPERTIES = ["column-fill", "block-size", "max-block-size"];
+
 const HAS_LOGICAL_OVERFLOW =
 	typeof window !== "undefined" && window.CSS.supports("overflow-block", "hidden");
 // Browsers without overflow-block/overflow-inline use overflow-y/overflow-x,
@@ -220,7 +224,10 @@ export class DOMLayoutNode extends LayoutNode {
 			return cached === undefined ? map.get(property) : cached;
 		}
 		const values = this.#styleValues;
-		if (values[property] === undefined) values[property] = map.get(property) ?? null;
+		if (values[property] === undefined) {
+			const authored = this.element.getAttribute("data-one-column")?.split(";");
+			values[property] = authored?.[ONE_COLUMN_PROPERTIES.indexOf(property)] ?? map.get(property) ?? null;
+		}
 		return values[property];
 	}
 
@@ -588,8 +595,10 @@ export class DOMLayoutNode extends LayoutNode {
 			return row;
 		});
 		const free = blockStart + contentSize - rows.at(-1).end;
-		if (free < -EXTENT_TOLERANCE || style.rowGap.endsWith("%")) return null;
-		if (free > EXTENT_TOLERANCE && /center|end|space/.test(style.alignContent)) return null;
+		const { specified, max } = this.blockSizeLimits();
+		const isAutoSized = specified === null && max === Infinity;
+		if ((free < -EXTENT_TOLERANCE && isAutoSized) || style.rowGap.endsWith("%")) return null;
+		if (Math.abs(free) > EXTENT_TOLERANCE && /center|end|space/.test(style.alignContent)) return null;
 
 		// Cached rects can date from another fragmentainer's layout.
 		const origin = axes.blockStart(this.element.getBoundingClientRect());
@@ -607,14 +616,15 @@ export class DOMLayoutNode extends LayoutNode {
 	 * @returns {void}
 	 */
 	measureAsOneColumn() {
-		const { children, columnFill } = this;
+		const { children } = this;
 		const isMeasured = this.element.hasAttribute("data-one-column");
 		if (isMeasured && this.#scannedChildren === children) return;
 		this.#scannedChildren = children;
 		this.#spanningInlineSize = null;
+		const authored = ONE_COLUMN_PROPERTIES.map((property) => this.#style(property)).join(";");
 		const spanners = children.filter((child) => !child.isColumnSpanner && child.columnSpan === "all");
 		for (const { element } of spanners) element.setAttribute("data-column-spanner", "");
-		if (!isMeasured) this.element.setAttribute("data-one-column", columnFill);
+		if (!isMeasured) this.element.setAttribute("data-one-column", authored);
 		if (!isMeasured || spanners.length > 0) this.context.layoutEpoch++;
 	}
 
@@ -669,9 +679,8 @@ export class DOMLayoutNode extends LayoutNode {
 		return this.element.hasAttribute("data-column-spanner");
 	}
 
-	// Measured as one column, the computed value is no longer the author's.
 	get columnFill() {
-		return this.element.getAttribute("data-one-column") ?? cssKeyword(this.#style("column-fill"), "balance");
+		return cssKeyword(this.#style("column-fill"), "balance");
 	}
 
 	get marginBlockStart() {

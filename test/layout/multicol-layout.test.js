@@ -602,6 +602,31 @@ test("balances the columns of the last fragment only", async ({ page }) => {
 	expect(filled.heights).toEqual([110, 110, 100]);
 });
 
+test("ends at height or max-height and continues its text on the next page", async ({ page }) => {
+	const css = (limit) => `.cols { columns: 2; column-gap: 0; ${limit}: 125px; }`;
+	const html = (to) => `<div class="cols">${paragraph(100, to)}</div><p>999</p>`;
+	for (const limit of ["height", "max-height"]) {
+		const { words, clipped, heights } = await paginateColumns(page, css(limit), html(200));
+		expect(heights).toEqual([110, 15, 0, 0]);
+		expect(clipped).toBe(0);
+		expect(words.at(-1)).toBe(199);
+		expect(words.filter((word) => word !== 999)).toEqual(numbers(100, 200));
+	}
+	const nested = `<div class="cols"><div style="columns: 2">${paragraph(100, 200)}</div></div>`;
+	expect((await paginateColumns(page, css("height"), nested)).clipped).toBe(0);
+	const short = await paginateColumns(page, css("height"), html(102));
+	expect(short.heights).toEqual([110, 15]);
+});
+
+test("moves a whole spanner that avoids breaks below the columns", async ({ page }) => {
+	const { heights } = await paginateColumns(
+		page,
+		".cols { columns: 2; } h2 { column-span: all; break-inside: avoid; }",
+		'<div class="cols"><p>100<br>101<br>102<br>103</p><h2>104<br>105<br>106<br>107</h2></div>',
+	);
+	expect(heights).toEqual([110, 80]);
+});
+
 test("lays out a spanner between balanced rows of columns", async ({ page }) => {
 	const place = await page.evaluate(async () => {
 		const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");

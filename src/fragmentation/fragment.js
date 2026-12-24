@@ -212,7 +212,7 @@ export class Fragment {
 		// to stay: dropping it would collapse the track it holds and shift the
 		// siblings that do continue. Overflowing content still continuing is
 		// built into it as overflow of a box with no extent of its own.
-		if (inputBreakToken?.type === BREAK_TOKEN_BLOCK && inputBreakToken.isAtBlockEnd) {
+		if (inputBreakToken?.type === BREAK_TOKEN_BLOCK && inputBreakToken.isAtBlockEnd && !this.multicolData) {
 			const emptied = cloneSource(this.node.element, false);
 			this.#applySplitAttributes(emptied, inputBreakToken, cloneMap);
 			if (this.node.hasOrthogonalFlow) emptied.setAttribute("data-orthogonal", "");
@@ -288,7 +288,7 @@ export class Fragment {
 			} else {
 				parentEl.appendChild(el);
 			}
-		} else if (this.childFragments.length === 0 && this.needsBlockClip && !isMonolithic(node)) {
+		} else if (this.childFragments.length === 0 && this.needsBlockClip && (node.isGridContainer || !isMonolithic(node))) {
 			// The rest of a box whose block-size outran the fragmentainer after
 			// all its content was placed (CSS Fragmentation §5.3): an empty box
 			// showing only this fragment's slice of the decorations.
@@ -504,7 +504,7 @@ export class Fragment {
 		const isClone = node.boxDecorationBreak === "clone";
 		const isResumed = consumedBlockSize(inputBreakToken) > 0;
 		const continuesOwnBox = !!this.breakToken?.continuesOwnBox;
-		let insets = 0;
+		let insets = this.blockEndFill;
 		if (isClone || !isResumed) {
 			insets += node.paddingBlockStart + node.borderBlockStart;
 		}
@@ -535,6 +535,7 @@ export class Fragment {
 		// the multicol's used block-size, which a parallel flow (§2.1) adds
 		// nothing to. The multicol keeps that used size.
 		el.setAttribute("data-multicol-block-size", this.#cssBlockSize(inputBreakToken));
+		if (inputBreakToken?.isAtBlockEnd) el.setAttribute("data-past-block-end", "");
 
 		const hasRows = rowStarts.length > 1;
 		if (hasRows) el.setAttribute("data-multicol-rows", "");

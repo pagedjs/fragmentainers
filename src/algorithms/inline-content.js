@@ -250,7 +250,8 @@ export class InlineContentAlgorithm {
 
 	/** Whether another break would give the lines no more room. */
 	#mustPlaceLine() {
-		return this.#constraintSpace.blockOffsetInFragmentainer <= 0 || this.#constraintSpace.isLastResort;
+		const { blockOffsetInFragmentainer, isAtFragmentainerStart, isLastResort } = this.#constraintSpace;
+		return (isAtFragmentainerStart && blockOffsetInFragmentainer <= 0) || isLastResort;
 	}
 
 	#insufficientSpace() {

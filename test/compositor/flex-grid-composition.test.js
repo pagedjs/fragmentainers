@@ -196,6 +196,28 @@ test.describe("Flex line and grid row composition", () => {
 		]);
 	});
 
+	test("a grid container ends at its height, counting the pages it fills", async ({ page }) => {
+		const items = Array.from(
+			{ length: 10 },
+			(_, i) => `<div class="i" id="r${i}" style="height:40px;break-inside:avoid"></div>`,
+		).join("");
+		const pagesOf = async (style) => {
+			const pages = await itemOffsets(
+				page,
+				`<div style="display:grid;grid-template-columns:1fr 1fr;${style}">${items}</div>
+				<div class="i" id="next" style="height:20px"></div>`,
+			);
+			return pages.map((shown) => shown.map(({ id, top }) => `${id} ${top}`));
+		};
+		const first = ["r0 0", "r1 0", "r2 40", "r3 40"];
+		const second = ["r4 0", "r5 0", "r6 40", "r7 40", "next 50"];
+
+		expect(await pagesOf("height:150px")).toEqual([first, second, ["r8 0", "r9 0"]]);
+		expect(await pagesOf("max-height:150px;overflow:hidden")).toEqual([first, second]);
+		// The rest of the rows is taller than the rest of the minimum.
+		expect((await pagesOf("min-height:150px"))[1].at(-1)).toBe("r7 40");
+	});
+
 	test("column flex item resumes where it broke", async ({ page }) => {
 		const result = await page.evaluate(async (lines) => {
 			const { Fragmenter } = await import("/src/index.js");

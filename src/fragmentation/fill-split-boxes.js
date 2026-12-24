@@ -1,6 +1,7 @@
 import { BOX_DECORATION_CLONE } from "../layout/layout-node.js";
 
 /** @import { Fragment } from "./fragment.js" */
+/** @import { LayoutNode } from "../layout/layout-node-base.js" */
 
 /**
  * Extend the pieces of split boxes to the end of the fragmentainer (CSS
@@ -73,16 +74,22 @@ function fillBox(fragment, blockEnd) {
 		breakToken.isAtBlockEnd = true;
 		fragment.hasFixedBlockSize = true;
 	}
-	const isSized = fragment.hasFixedBlockSize || fragment.needsBlockClip || fragment.multicolData !== null;
+	const isSizeFixed = fragment.hasFixedBlockSize && (isComplete || !node.isGridContainer);
+	const isSized = isSizeFixed || fragment.needsBlockClip || fragment.multicolData !== null;
 	if (!isSized) fragment.blockEndFill = Math.max(0, ownEnd + growth - composedEnd);
 	fragment.blockSize += growth;
-	// A grid resumes at the place in its measured layout that its token gives.
-	if (!node.isGridContainer && (rest < Infinity || hasOwnSize(node))) breakToken.consumedBlockSize += growth;
+	if (rest < Infinity || hasOwnSize(node)) breakToken.consumedBlockSize += growth;
 	return ownEnd + growth;
 }
 
-/** Whether the extent added to a piece counts towards a size of the box, not only its content. */
-function hasOwnSize(node) {
+/**
+ * Whether the box has a block size of its own. The extent added to its pieces
+ * then counts towards that size, and not only towards its content.
+ *
+ * @param {LayoutNode} node - Box to test
+ * @returns {boolean} Whether it has a `height`, or a `min-height` beyond its insets
+ */
+export function hasOwnSize(node) {
 	const { specified, min } = node.blockSizeLimits();
 	const insets = node.paddingBlockStart + node.paddingBlockEnd + node.borderBlockStart + node.borderBlockEnd;
 	return specified !== null || min > insets;
@@ -119,9 +126,8 @@ function isContentDone({ hasSeenAllChildren, childBreakTokens }) {
  * (§2.1). Layout closes most such boxes. It leaves the ones that only fit in
  * the room it reserves for the block-end insets of their ancestors.
  */
-function canClose({ node, breakToken, multicolData }) {
+function canClose({ breakToken, multicolData }) {
 	return (
-		!node.isGridContainer &&
 		!multicolData &&
 		breakToken.childBreakTokens.length > 0 &&
 		!isContentDone(breakToken)

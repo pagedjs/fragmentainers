@@ -368,6 +368,17 @@ test.describe("layoutGridContainer", () => {
 		expect(result.p1ShortSlice).toBe(0);
 	});
 
+	test("a grid taller than its rows breaks and keeps its height or min-height", async ({ page }) => {
+		for (const size of ["height:150px", "min-height:150px"]) {
+			const result = await layoutContainer(page, 100, `
+				<div style="display:grid;${size}"><div style="height:20px"></div></div>
+			`);
+
+			expect(result.blockSizes, size).toEqual([100, 50]);
+			expect(result.done, size).toBe(true);
+		}
+	});
+
 	test("item margins add to the row's block size", async ({ page }) => {
 		const result = await layoutContainer(page, 400, `
 			<div style="display:grid">
