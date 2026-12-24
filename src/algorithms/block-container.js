@@ -1186,7 +1186,7 @@ export class BlockContainerAlgorithm {
 	 * The token for a break before a child, or null to place the child here.
 	 *
 	 * @param {LayoutNode} child
-	 * @param {{ token: BlockBreakToken|null, isStarted: boolean, isTaken: boolean, isFirstInFlow: boolean, marginOverflowed: boolean, blockOffsetBeforeMargin: number, prevInFlow: LayoutNode|null }} position
+	 * @param {{ token: BlockBreakToken|null, isStarted: boolean, isTaken: boolean, isFirstInFlow: boolean, marginOverflowed: boolean, blockOffsetBeforeMargin: number, prevInFlow: LayoutNode|null }} position - `prevInFlow` is null for a float, which takes no part in page-name breaks
 	 * @param {boolean} isTooTall
 	 * @returns {BlockBreakToken|null}
 	 */
@@ -1393,7 +1393,7 @@ export class BlockContainerAlgorithm {
 					isStarted: !!childBreakToken,
 					isFirstInFlow: !placedInFlow && !this.#hasPlacedContent(),
 					blockOffsetBeforeMargin: this.#blockOffset,
-					prevInFlow,
+					prevInFlow: null,
 				});
 				if (forced) {
 					this.#childBreakTokens.push(forced);

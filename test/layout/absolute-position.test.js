@@ -158,6 +158,25 @@ test.describe("Absolutely positioned boxes", () => {
 		expect(result.sizes).toEqual([190, 0]);
 	});
 
+	test("take no part in page names", async ({ page }) => {
+		const absolute = '<div style="position:absolute;width:50px;height:300px;page:b"></div>';
+		const flow = `<p style="page:a">a</p>${absolute}<p style="page:a">a</p>`;
+		const names = await page.evaluate(async (sources) => {
+			const { Fragmenter } = await import("/src/index.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync("@page { size: 300px 200px; margin: 0; }");
+			return sources.map((html) => {
+				const template = document.createElement("template");
+				template.innerHTML = html;
+				const flow = new Fragmenter(template.content, { styles: [sheet] });
+				const pages = [...flow].map((el, i) => [flow.fragments[i].constraints.namedPage, el.textContent]);
+				flow.destroy();
+				return pages;
+			});
+		}, [flow, `<section>${flow}</section>`]);
+		expect(names).toEqual([[["a", "aa"], ["a", ""]], [["a", "aa"], ["a", ""]]]);
+	});
+
 	test("do not re-trigger a finished sibling's side break while continuing", async ({ page }) => {
 		const pages = await page.evaluate(async () => {
 			const { Fragmenter, PageResolver } = await import("/src/index.js");

@@ -22,11 +22,12 @@ export {
 // Layer identity of presentational hints, which sit below every author layer.
 const PRESENTATIONAL_HINT = Symbol("presentational-hint");
 
-const BREAK_PROPERTIES = ["break-before", "break-after", "page"];
+const BREAK_PROPERTIES = ["break-before", "break-after", "page", "float", "position"];
 
 /**
- * Resolve break-before, break-after, and page values for top-level
- * elements by walking CSSStyleSheet rules and matching selectors.
+ * Resolve break-before, break-after, and page values for top-level elements,
+ * and whether they are in flow, by walking CSSStyleSheet rules and matching
+ * selectors.
  * Works on elements in a DocumentFragment (no live DOM needed).
  *
  * A value that cannot be read off the document — `var()`, or a rule in a
@@ -36,12 +37,10 @@ const BREAK_PROPERTIES = ["break-before", "break-after", "page"];
  *
  * @param {Element[]} elements — top-level child elements
  * @param {CSSStyleSheet[]} styles — adopted stylesheets
- * @returns {{ breakBefore: string, breakAfter: string, page: string|null }[]}
+ * @returns {{ breakBefore: string, breakAfter: string, page: string|null, isInFlow: boolean }[]}
  */
 function resolveBreakProperties(elements, styles) {
 	const rules = collectDeclarations(styles, BREAK_PROPERTIES);
-	// CSS Fragmentation 3 §3.1, CSS Page 3 §8.1: none of the three inherits,
-	// and each is initially `auto`.
 	// Inherit: the parent is the flow root, whose own values are not read
 	// here, so it resolves as `auto`. For `page` that names the same page,
 	// because `auto` uses the parent's.
@@ -51,10 +50,13 @@ function resolveBreakProperties(elements, styles) {
 		const declared = elementDeclarations(el, rules);
 		const value = (property) => cascadedValue(declared(property), defaults);
 		const page = value("page");
+		const float = cascadedValue(declared("float"), { initial: "none", unresolved: "auto" });
+		const position = cascadedValue(declared("position"), { initial: "static", unresolved: "auto" });
 		return {
 			breakBefore: value("break-before"),
 			breakAfter: value("break-after"),
 			page: page === "auto" ? null : page,
+			isInFlow: float === "none" && ["static", "relative", "sticky"].includes(position),
 		};
 	});
 }
@@ -140,9 +142,9 @@ function cascadedGeneratesBox(el, rules) {
  * A segment boundary starts at index i (i > 0) when:
  * - child[i] has forced break-before
  * - child[i-1] has forced break-after
- * - adjacent leaf boxes have different page names
+ * - adjacent leaf boxes, both in flow, have different page names
  *
- * @param {{ breakBefore: string, breakAfter: string, page: string|null }[]} props
+ * @param {{ breakBefore: string, breakAfter: string, page: string|null, isInFlow: boolean }[]} props
  * @param {Element[]} elements - Top-level flow elements.
  * @returns {number[]} — start indices of each segment (always starts with 0)
  */
@@ -155,6 +157,7 @@ function findSegmentBoundaries(props, elements) {
 			// CSS Page §8.1: a descendant can override either edge name.
 			// Keep both boxes mounted until layout can compare their used names.
 			(props[i].page !== props[i - 1].page &&
+				props[i].isInFlow && props[i - 1].isInFlow &&
 				!elements[i].childElementCount && !elements[i - 1].childElementCount)
 		) {
 			boundaries.push(i);

@@ -984,6 +984,29 @@ function usedNamedPage(node, ancestors) {
 }
 
 /**
+ * The page name of the box a page starts with. Floats and absolutely
+ * positioned boxes take no part in page names. One that continues or was
+ * pushed keeps the name its siblings ended with, and one that a break precedes
+ * takes the name of the in-flow sibling after it.
+ *
+ * @param {{ node: LayoutNode, isDeferred?: boolean, isAbsolute?: boolean }} start
+ * @param {LayoutNode} parent
+ * @returns {string|null}
+ */
+function startPage({ node, isDeferred, isAbsolute }, parent) {
+	if (!isOutOfFlow(node, parent)) return edgePage(node);
+	const { children } = parent;
+	const isInFlow = (child) => !child.isOutOfFlow;
+	if (isDeferred || isAbsolute) return edgePage(children.findLast(isInFlow), true);
+	return edgePage(children.slice(children.indexOf(node)).find(isInFlow));
+}
+
+/** Whether a box is out of flow. `float` has no effect on flex and grid items. */
+function isOutOfFlow(node, parent) {
+	return node.isOutOfFlow && (!node.isFloating || parent.collapsesChildMargins !== false);
+}
+
+/**
  * Walk the break token tree to find the named page for the next page.
  *
  * Determines which element will be first on the next page and reads the
@@ -1005,8 +1028,8 @@ export function resolveNamedPageForBreakToken(rootNode, breakToken) {
 	let current = breakToken;
 	while (current.childBreakTokens && current.childBreakTokens.length > 0) {
 		const lastChild = current.childBreakTokens[current.childBreakTokens.length - 1];
-		if (lastChild.isBreakBefore) {
-			return edgePage(lastChild.node) ?? usedNamedPage(null, ancestors);
+		if (lastChild.isBreakBefore || isOutOfFlow(lastChild.node, ancestors.at(-1))) {
+			return startPage(lastChild, ancestors.at(-1)) ?? usedNamedPage(null, ancestors);
 		}
 		ancestors.push(lastChild.node);
 		current = lastChild;
@@ -1018,7 +1041,7 @@ export function resolveNamedPageForBreakToken(rootNode, breakToken) {
 	}
 
 	const next = findNextUnvisited(rootNode, breakToken);
-	if (next.node) return edgePage(next.node) ?? usedNamedPage(null, next.ancestors);
+	if (next.node) return startPage(next, next.ancestors.at(-1)) ?? usedNamedPage(null, next.ancestors);
 
 	// Nothing unvisited above: the next page resumes inside the deepest box
 	// the token names, which `ancestors` ends with.

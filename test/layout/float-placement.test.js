@@ -103,12 +103,14 @@ test("forced breaks on both sides of a float are both taken", async ({ page }) =
 	}
 });
 
-test("a float after a named page starts the next page", async ({ page }) => {
-	const pages = await layout(
-		page,
-		'<section><p style="page: cover">a</p><div class="float" style="height: 40px"></div><p>b</p></section>',
-	);
-	expect(pages.map(({ float, words }) => [float, words])).toEqual([[null, 1], [[0, 40], 1]]);
+test("a float after a named page stays on it, whatever its own page name", async ({ page }) => {
+	for (const name of ["auto", "b"]) {
+		const flow = `<p style="page: a">a</p><div class="float" style="height: 40px; page: ${name}"></div><p style="page: c">c</p>`;
+		for (const html of [flow, `<section>${flow}</section>`]) {
+			const pages = await layout(page, html);
+			expect(pages.map(({ float, words }) => [float, words])).toEqual([[[20, 60], 1], [null, 1]]);
+		}
+	}
 });
 
 test("a float that does not fit a table cell starts the next page", async ({ page }) => {
