@@ -216,7 +216,7 @@ export class Fragment {
 			const emptied = cloneSource(this.node.element, false);
 			this.#applySplitAttributes(emptied, inputBreakToken, cloneMap);
 			if (this.node.hasOrthogonalFlow) emptied.setAttribute("data-orthogonal", "");
-			if (emptied.tagName === "OL") this.#applyListStart(emptied, inputBreakToken);
+			this.#applyListStart(emptied, inputBreakToken);
 			cloneMap.track(emptied, this.node.element);
 			if (this.childFragments.length > 0) {
 				this.#buildChildren(emptied, inputBreakToken, cloneMap);
@@ -254,9 +254,7 @@ export class Fragment {
 			if (/^table-(header|footer)-group$/.test(node.display) && !node.isTableHeaderGroup && !node.isTableFooterGroup) {
 				el.setAttribute("data-table-body-group", "");
 			}
-			if (el.tagName === "OL" && (inputBreakToken || (el.reversed && this.breakToken))) {
-				this.#applyListStart(el, inputBreakToken);
-			}
+			this.#applyListStart(el, inputBreakToken);
 			this.#buildChildren(el, inputBreakToken, cloneMap, fragmentNumber(inputBreakToken), parentNumber);
 			cloneMap.track(el, node.element);
 			if (this.isRepeated) this.#markRepeated(el, parentNumber);
@@ -532,6 +530,7 @@ export class Fragment {
 		this.#applySplitAttributes(el, inputBreakToken, cloneMap);
 		if (this.truncateMarginBlockStart) el.setAttribute("data-truncate-margin", "");
 		if (this.truncateMarginBlockEnd) el.setAttribute("data-truncate-margin-end", "");
+		this.#applyListStart(el, inputBreakToken);
 		// Columns are fragmentainers: they clip at the column height, not at
 		// the multicol's used block-size, which a parallel flow (§2.1) adds
 		// nothing to. The multicol keeps that used size.
@@ -669,6 +668,7 @@ export class Fragment {
 	 * they have in the whole list.
 	 */
 	#applyListStart(el, inputBreakToken) {
+		if (el.tagName !== "OL" || (!inputBreakToken && !(el.reversed && this.breakToken))) return;
 		const items = [...shownListItems(this, inputBreakToken)];
 		if (items.length > 0) el.setAttribute("start", listStart(this.node, items));
 	}

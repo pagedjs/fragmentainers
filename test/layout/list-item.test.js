@@ -63,6 +63,7 @@ test("items keep their numbers after a break", async ({ page }) => {
 			`<ol><li value="5">A</li><li>B</li>${split}`,
 			`<ol reversed><li>A</li><li>B</li>${split}`,
 			"<ol><li>A</li><li>B</li><li>C</li><li>D</li><div><li>E</li></div>",
+			"<ol style='columns: 2'><li>A</li><li>B</li><li>C</li><li>D</li><li>E</li><li>F</li><li>G</li><li>H</li><li>I</li>",
 		].map((list) => {
 			const template = document.createElement("template");
 			template.innerHTML = `<div style="font: 16px/20px monospace">${list}</ol></div>`;
@@ -73,5 +74,5 @@ test("items keep their numbers after a break", async ({ page }) => {
 	});
 
 	// The rest of the third item comes before the fourth item on the second page.
-	expect(starts).toEqual([[null, "3"], [null, "7"], ["4", "2"], [null, "5"]]);
+	expect(starts).toEqual([[null, "3"], [null, "7"], ["4", "2"], [null, "5"], [null, "9"]]);
 });
