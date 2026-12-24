@@ -243,3 +243,113 @@ test.describe("Completed cell rendering across pages", () => {
 		expect(result.occurrences).toBe(1);
 	});
 });
+
+/**
+ * Break a document with collapsed table borders over pages.
+ *
+ * @param {import("@playwright/test").Page} page
+ * @param {{ css: string, html: string, pageSize: number }} content
+ * @returns {Promise<Array<{ rows: number, tableSize: number, text: string }>>}
+ */
+function collapsedPages(page, content) {
+	return page.evaluate(async ({ css, html, pageSize }) => {
+		const { Fragmenter, ConstraintSpace } = await import("/src/index.js");
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync(`
+			table { border-collapse: collapse; }
+			p { margin: 0; font: 10px/20px monospace; }
+			td { padding: 0; }
+			${css}
+		`);
+		const template = document.createElement("template");
+		template.innerHTML = html;
+		const constraintSpace = new ConstraintSpace({
+			availableInlineSize: 200,
+			availableBlockSize: pageSize,
+			fragmentainerBlockSize: pageSize,
+			fragmentationType: "page",
+		});
+		const flow = new Fragmenter(template.content, { constraintSpace, styles: [sheet] });
+		const pages = [...flow].map((el) => {
+			document.body.append(el);
+			return {
+				rows: el.querySelectorAll("tr").length,
+				tableSize: el.querySelector("table")?.getBoundingClientRect().height ?? 0,
+				text: el.textContent,
+			};
+		});
+		flow.destroy();
+		return pages;
+	}, content);
+}
+
+test.describe("Tables with collapsed borders", () => {
+	// Five rows of 20px and the borders between and around them.
+	for (const [label, css, tableSize, pageSize] of [
+		["rows share the borders of their cells", "td { border: 4px solid; }", 124, 128],
+		["rows make room for the borders between them", "tr { border-bottom: 4px solid; }", 120, 120],
+	]) {
+		test(label, async ({ page }) => {
+			const html = `<table>${"<tr><td><p>x</p></td></tr>".repeat(10)}</table>`;
+			const pages = await collapsedPages(page, { css, html, pageSize });
+			expect(pages.map(({ rows, tableSize }) => ({ rows, tableSize }))).toEqual([
+				{ rows: 5, tableSize },
+				{ rows: 5, tableSize },
+			]);
+		});
+	}
+
+	test("what follows starts below the outer halves of the borders", async ({ page }) => {
+		const row = "<tr><td><p>row </p></td></tr>";
+		const html = `<table><caption><p>caption </p></caption>${row}${row}</table><p>after</p>`;
+		const css = "td { border: 8px solid; }";
+		// The table takes 84px and the text 20px.
+		const fitting = await collapsedPages(page, { css, html, pageSize: 104 });
+		expect(fitting.map(({ text }) => text)).toEqual(["caption row row after"]);
+		const tooTall = await collapsedPages(page, { css, html, pageSize: 103 });
+		expect(tooTall.map(({ text }) => text)).toEqual(["caption row row ", "after"]);
+	});
+});
+
+test("aligns the cells of a split row to the top", async ({ page }) => {
+	const tops = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync("table { border-spacing: 0; } td { padding: 0; vertical-align: middle; } p { height: 20px; margin: 0; }");
+		const source = document.createElement("template");
+		source.innerHTML = `<table>
+			<tr><td><p></p></td><td><p></p><p></p><p></p></td></tr>
+			<tr><td><p></p></td><td><p></p><p></p><p></p></td></tr>
+		</table>`;
+		const flow = new Fragmenter(source.content, { width: 300, height: 100, styles: [sheet] });
+		const [first] = flow;
+		document.body.append(first);
+		const tops = [...first.querySelectorAll("td:first-child")].map(
+			(cell) => cell.firstElementChild.getBoundingClientRect().top - cell.getBoundingClientRect().top,
+		);
+		first.remove();
+		flow.destroy();
+		return tops;
+	});
+	expect(tops).toEqual([20, 0]);
+});
+
+test("rows are counted at their own height", async ({ page }) => {
+	const pages = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const styles = new CSSStyleSheet();
+		styles.replaceSync(`
+			table { border-spacing: 0; }
+			tr { height: 30px; }
+			td { padding: 0; }
+			p { margin: 0; line-height: 20px; }
+		`);
+		const template = document.createElement("template");
+		template.innerHTML = `<table>${"<tr><td><p>x</p></td></tr>".repeat(8)}</table>`;
+		const flow = new Fragmenter(template.content, { width: 300, height: 100, styles: [styles], type: "page" });
+		const texts = [...flow].map((el) => el.textContent);
+		flow.destroy();
+		return texts;
+	});
+	expect(pages).toEqual(["xxx", "xxx", "xx"]);
+});

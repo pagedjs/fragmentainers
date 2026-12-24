@@ -757,9 +757,9 @@ test.describe("Border-spacing on continuations", () => {
 	test("follows a repeated header but does not precede it", async ({ page }) => {
 		const lines = Array.from({ length: 8 }, (_, i) => i + 1).join("<br>");
 		expect(await drawnTables(page, `<table>${HEAD}<tr><td>${lines}</td></tr></table>`)).toEqual([
-			{ text: "head 12", end: 90 },
-			{ text: "head 345", end: 100 },
-			{ text: "head 678", end: 100 },
+			{ text: "head 123", end: 110 },
+			{ text: "head 456", end: 100 },
+			{ text: "head 78", end: 80 },
 		]);
 	});
 
@@ -767,9 +767,9 @@ test.describe("Border-spacing on continuations", () => {
 		const lines = Array.from({ length: 8 }, (_, i) => i + 1).join("<br>");
 		const foot = "<tfoot><tr><td>foot</td></tr></tfoot>";
 		expect(await drawnTables(page, `<table>${foot}<tr><td>${lines}</td></tr></table>`)).toEqual([
-			{ text: "12 foot", end: 90 },
-			{ text: "345 foot", end: 100 },
-			{ text: "678 foot", end: 100 },
+			{ text: "123 foot", end: 110 },
+			{ text: "456 foot", end: 100 },
+			{ text: "78 foot", end: 80 },
 		]);
 	});
 
@@ -792,7 +792,7 @@ test("a row too tall for the room under a repeated header is placed", async ({ p
 test("a float moved out of a cell starts where the cell resumes", async ({ page }) => {
 	const cell = '<div>1<br>2</div><div style="float: left; height: 40px">float </div>3';
 	const pages = await drawnTables(page, `<table>${HEAD}<tr><td>${cell}</td></tr><tr><td>4</td></tr></table>`);
-	expect(pages.map(({ text }) => text)).toEqual(["head 12", "head float 3 4"]);
+	expect(pages.map(({ text }) => text)).toEqual(["head 123", "head float 4"]);
 });
 
 test("text moved past a broken float starts where its cell resumes", async ({ page }) => {

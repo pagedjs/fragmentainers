@@ -375,3 +375,11 @@ test("cell padding cannot reclaim space reserved by an ancestor", async ({ page 
 	expectCompleted(result);
 	expect(result.pages.map((sheet) => sheet.text)).toEqual(["Intro", "AB"]);
 });
+
+test("a cell that breaks leaves no room for the end insets of its table", async ({ page }) => {
+	const result = await paginate(page, `<table style="${TABLE_STYLE};border-collapse:separate;border:30px solid"><tr>
+		<td data-cell="cell" style="${CELL_STYLE};padding:50px 0"><div style="height:150px">A</div></td>
+	</tr></table>`);
+	expect(result.completed).toBe(true);
+	expect(result.pages.map((sheet) => sheet.cells[0].height)).toEqual([170, 80]);
+});

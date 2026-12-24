@@ -470,6 +470,19 @@ export class DOMLayoutNode extends LayoutNode {
 		return this.#borderSpacingBlock;
 	}
 
+	/**
+	 * Block space the outer halves of collapsed borders take around the rows of
+	 * a table (CSS2 §17.6.2), beyond the borders of the table itself.
+	 */
+	get collapsedBorderOverhang() {
+		if (!this.isTable || this.#style("border-collapse")?.value !== "collapse") return 0;
+		const aroundRows = this.children.reduce((size, child) => {
+			const margins = child.display === "table-caption" ? child.marginBlockStart + child.marginBlockEnd : 0;
+			return size - child.blockSize - margins;
+		}, this.blockSize);
+		return Math.max(0, aroundRows - this.borderBlockStart - this.borderBlockEnd);
+	}
+
 	get isFlexContainer() {
 		const d = this.display;
 		return d === "flex" || d === "inline-flex";

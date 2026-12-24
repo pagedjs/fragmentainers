@@ -438,6 +438,7 @@ export class BlockContainerAlgorithm {
 		if (this.#tableSpacing > 0 && node.isTable && contentDone) {
 			this.#blockOffset += this.#tableSpacing;
 		}
+		if (contentDone) this.#blockOffset += node.collapsedBorderOverhang || 0;
 
 		// CSS2 §10.6.7: the root of a formatting context contains its floats.
 		if (this.#ownsFloats && this.#floatContext.ends.length > 0) {
@@ -940,21 +941,45 @@ export class BlockContainerAlgorithm {
 		);
 	}
 
+	#sizeLeft(child) {
+		const token = findChildBreakToken(this.#breakToken, child);
+		if (!child.isInlineNode) return child.blockSize - (token?.consumedBlockSize ?? 0);
+		const { count, blockStarts } = child.measureLines();
+		const placed = token ? this.#breakToken.consumedBlockSize - this.#containerBoxStart : 0;
+		return count > 0 ? blockStarts.at(-1) - blockStarts[0] + child.lineHeight - placed : 0;
+	}
+
 	/**
-	 * Block space left for the next child: the space the parent made
-	 * available to this box, less what is placed and the box's own
-	 * block-end inset, which every fragment but the last must leave room for.
+	 * Whether a child leaves room for the box's block-end inset. Under slice
+	 * only the last fragment has one (§5.4), so in a table, whose nested insets
+	 * can take up the whole fragmentainer, a child that breaks does not.
 	 */
-	#remainingSpace() {
+	#reservesEnd(child) {
+		const { isTable, isTableSection, isTableCell, children } = this.#node;
+		if (this.#isClone || !(isTable || isTableSection || isTableCell)) return true;
+		return child === children.findLast((item) => !item.isOutOfFlow && item !== this.#trailing?.child) &&
+			this.#blockOffset + this.#sizeLeft(child) + this.#trailingSize() <= this.#constraintSpace.availableBlockSize;
+	}
+
+	#trailingSize() {
+		return this.#trailing ? this.#trailing.child.blockSize + this.#tableSpacing : 0;
+	}
+
+	/**
+	 * Block space left for a child: the space the parent made available to
+	 * this box, less what is placed and the block-end inset it leaves room for.
+	 */
+	#remainingSpace(child) {
 		// Chromium truncates the spacing before a break. Rows that resume below
 		// spacing drawn on this page fit there only when this edge keeps no room.
 		const resumesBelowSpacing =
 			this.#breakToken &&
 			(!this.#hasConsumedExtent() || this.#childFragments.some((fragment) => fragment.isRepeated));
-		const tableEdgeEnd = this.#node.isTable && !resumesBelowSpacing ? this.#tableSpacing : 0;
-		const trailing = this.#trailing ? this.#trailing.child.blockSize + this.#tableSpacing : 0;
+		const reservesEnd = this.#reservesEnd(child);
+		const tableEdgeEnd = this.#node.isTable && reservesEnd && !resumesBelowSpacing ? this.#tableSpacing : 0;
 		return (
-			this.#constraintSpace.availableBlockSize - this.#blockOffset - this.#reservedBoxEnd() - tableEdgeEnd - trailing
+			this.#constraintSpace.availableBlockSize - this.#blockOffset - (reservesEnd ? this.#reservedBoxEnd() : 0) -
+			tableEdgeEnd - this.#trailingSize()
 		);
 	}
 
@@ -1440,7 +1465,7 @@ export class BlockContainerAlgorithm {
 			// parallel flow (§2.1): it takes no extent and no margins here, and
 			// the flow goes on to the next sibling.
 			if (effectiveChildBreakToken?.isAtBlockEnd) {
-				const constraintSpace = this.#buildChildConstraint(this.#remainingSpace(), 0);
+				const constraintSpace = this.#buildChildConstraint(this.#remainingSpace(child), 0);
 				const isPushed = lastFitting !== null || this.#constraintSpace.isFullyReserved;
 				const offered = yield new LayoutOffer(
 					child,
@@ -1483,7 +1508,7 @@ export class BlockContainerAlgorithm {
 			this.#blockOffset += marginDelta + (isFirstInFlow ? 0 : this.#childGap);
 
 			this.#placeBesideFloats(child);
-			const remainingSpace = this.#remainingSpace();
+			const remainingSpace = this.#remainingSpace(child);
 			const collapseAdj = this.#margins.collapseAdjustment(
 				collapsedThrough,
 				!!effectiveChildBreakToken,

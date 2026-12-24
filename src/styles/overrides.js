@@ -140,6 +140,12 @@ li[data-split-from] {
   border-block-end: none !important;
 }
 
+/* As in Chromium, the cells of a split row are not aligned within its pieces. */
+tr:is([data-split-from], [data-split-to]) > :is(td, th),
+:is(td, th):is([data-split-from], [data-split-to]) {
+  vertical-align: top !important;
+}
+
 [data-split-to]::after {
   content: unset !important;
 }
