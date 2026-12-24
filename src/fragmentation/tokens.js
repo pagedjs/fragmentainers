@@ -33,11 +33,6 @@ export class BreakToken {
 		 */
 		this.isDeferred = false;
 		/**
-		 * The node is absolutely positioned. It continues in a flow parallel to
-		 * the content after it (CSS Fragmentation §2.1).
-		 */
-		this.isAbsolute = false;
-		/**
 		 * CSS break value retained for page-side selection.
 		 * @type {string|null}
 		 */
@@ -69,6 +64,11 @@ export class BreakToken {
 		return !this.isAtBlockEnd;
 	}
 
+	/** An absolutely positioned node continues in a flow parallel to the content after it (§2.1). */
+	get isAbsolute() {
+		return !!this.node?.isAbsolutelyPositioned;
+	}
+
 	/**
 	 * The box continues, and the content after it waits for the rest of it.
 	 */
@@ -92,7 +92,6 @@ export class BreakToken {
 			this.isForcedBreak === other.isForcedBreak &&
 			this.forcedBreakValue === other.forcedBreakValue &&
 			this.isDeferred === other.isDeferred &&
-			this.isAbsolute === other.isAbsolute &&
 			this.isRepeated === other.isRepeated &&
 			this.isAtBlockEnd === other.isAtBlockEnd &&
 			this.hasSeenAllChildren === other.hasSeenAllChildren &&
@@ -379,6 +378,17 @@ export function isContinuation(inputBreakToken) {
 	if (!inputBreakToken || inputBreakToken.isBreakBefore) return false;
 	if (inputBreakToken.type === BREAK_TOKEN_INLINE) return inputBreakToken.textOffset > 0;
 	return inputBreakToken.consumedBlockSize > 0 || inputBreakToken.isAtBlockEnd;
+}
+
+/** Whether every in-flow branch of a token stops at a forced break. */
+export function hasOnlyForcedInFlowBreaks(token) {
+	if (!token?.continuesInFlow) return false;
+	if (token.isForcedBreak) return true;
+	// A row's items are as tall as the row, so one without content left only
+	// goes on because another does.
+	const children = token.childBreakTokens?.filter((child) =>
+		child.continuesInFlow && !(child.hasSeenAllChildren && child.childBreakTokens.length === 0)) || [];
+	return children.length > 0 && children.every(hasOnlyForcedInFlowBreaks);
 }
 
 /**

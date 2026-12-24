@@ -215,7 +215,6 @@ function fragmentTreesEqual(left, right) {
 		left.truncateMarginBlockStart !== right.truncateMarginBlockStart ||
 		left.truncateMarginBlockEnd !== right.truncateMarginBlockEnd ||
 		left.needsBlockClip !== right.needsBlockClip ||
-		left.isAbsolute !== right.isAbsolute ||
 		left.hasFixedBlockSize !== right.hasFixedBlockSize ||
 		left.collapsedMarginStart !== right.collapsedMarginStart ||
 		left.isBlockSizeSet !== right.isBlockSizeSet ||

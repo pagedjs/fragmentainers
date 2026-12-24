@@ -77,10 +77,6 @@ export class GridAlgorithm {
 	 */
 	#findStartRow(gridRows) {
 		const { algorithmData, childBreakTokens } = this.#breakToken;
-		if (this.#breakToken.isAtBlockEnd && algorithmData.rowIndex >= gridRows.length) {
-			this.#startRow = gridRows.length;
-			return;
-		}
 		const rowToken = childBreakTokens.find((token) => !token.isAbsolute);
 		const resumeItem = algorithmData.resumeItem ?? rowToken?.childBreakTokens?.[0]?.node;
 		if (!resumeItem) {
@@ -396,7 +392,6 @@ function groupGridRows(node, measured) {
 		if (!rows.has(line)) rows.set(line, []);
 		rows.get(line).push(child);
 	});
-	if (rows.size === 0) rows.set(1, []);
 	const lines = [...rows.keys()].sort((a, b) => a - b);
 	return lines.map((line, i) => ({
 		line,

@@ -123,8 +123,6 @@ export class Fragment {
 		this.isLast = false;
 		this.isFloat = false;
 		this.needsBlockClip = false;
-		/** Whether the box is absolutely positioned and takes no space in its container. */
-		this.isAbsolute = false;
 		/** CSS Fragmentation §5.3: each fragment occupies a slice of the specified block size. */
 		this.hasFixedBlockSize = false;
 		/** Whether the content of the box ends here, past the box's minimum block size. */
@@ -155,6 +153,11 @@ export class Fragment {
 		this.gridRowStart = null;
 		/** @type {number|null} */
 		this.gridRowEnd = null;
+	}
+
+	/** Whether the box is absolutely positioned and takes no space in its container. */
+	get isAbsolute() {
+		return !!this.node?.isAbsolutelyPositioned;
 	}
 
 	/**

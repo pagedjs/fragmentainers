@@ -17,7 +17,8 @@ import { layoutItem } from "../layout/layout-request.js";
  */
 export function containingBlockOffset(node, constraintSpace, breakToken) {
 	if (!node.establishesAbsoluteContainingBlock) return constraintSpace.containingBlockOffset;
-	const isResumed = breakToken?.isAtBlockEnd || breakToken?.consumedBlockSize > 0;
+	const isResumed = breakToken?.isAtBlockEnd ||
+		(node.boxDecorationBreak !== "clone" && breakToken?.consumedBlockSize > 0);
 	return constraintSpace.blockOffsetInFragmentainer + (isResumed ? 0 : node.borderBlockStart || 0);
 }
 
@@ -70,7 +71,6 @@ export function* layoutAbsoluteChildren(fragment, constraintSpace, breakToken, c
 		});
 		const result = yield* layoutItem(child, childSpace, token);
 		if (result.fragment) {
-			result.fragment.isAbsolute = true;
 			// Boxes of the same z-index paint in source order (CSS2 Appendix E).
 			const next = childFragments.findIndex(
 				({ childFragments: [item] }) => item && children.indexOf(item.node) > index,
@@ -82,6 +82,5 @@ export function* layoutAbsoluteChildren(fragment, constraintSpace, breakToken, c
 			if (result.breakToken) breakTokens.push(BlockBreakToken.createDeferred(result.breakToken));
 		}
 	}
-	for (const token of breakTokens) token.isAbsolute = true;
 	return breakTokens;
 }

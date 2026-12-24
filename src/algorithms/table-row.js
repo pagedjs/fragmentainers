@@ -2,7 +2,7 @@ import { BlockBreakToken } from "../fragmentation/tokens.js";
 import { ConstraintSpace } from "../fragmentation/constraint-space.js";
 import { Fragment, hasHandlerLayout } from "../fragmentation/fragment.js";
 import { layoutItem } from "../layout/layout-request.js";
-import { findChildBreakToken } from "../fragmentation/tokens.js";
+import { findChildBreakToken, hasOnlyForcedInFlowBreaks } from "../fragmentation/tokens.js";
 import { BreakScore, applyBreakInsideAvoid } from "../fragmentation/break-scoring.js";
 
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
@@ -147,7 +147,7 @@ export class TableRowAlgorithm {
 					this.#anyChildBrokeInFlow = true;
 					this.#breakScore = Math.max(
 						this.#breakScore,
-						this.#hasOnlyForcedInFlowBreaks(result.breakToken)
+						hasOnlyForcedInFlowBreaks(result.breakToken)
 							? BreakScore.PERFECT
 							: result.breakScore ?? BreakScore.PERFECT,
 					);
@@ -215,7 +215,7 @@ export class TableRowAlgorithm {
 			fragment.breakToken = rowToken;
 		}
 
-		const breakScore = this.#anyChildBrokeInFlow && !this.#hasOnlyForcedInFlowBreaks(fragment.breakToken)
+		const breakScore = this.#anyChildBrokeInFlow && !hasOnlyForcedInFlowBreaks(fragment.breakToken)
 			? applyBreakInsideAvoid(
 					this.#node,
 					this.#breakScore,
@@ -223,17 +223,6 @@ export class TableRowAlgorithm {
 				)
 			: BreakScore.PERFECT;
 		return { fragment, breakToken: fragment.breakToken || null, breakScore };
-	}
-
-	#hasOnlyForcedInFlowBreaks(token) {
-		if (!token?.continuesInFlow) return false;
-		if (token.isForcedBreak) return true;
-		// A row's items are as tall as the row, so one without content left only
-		// goes on because another does.
-		const children = token.childBreakTokens?.filter((child) =>
-			child.continuesInFlow && !(child.hasSeenAllChildren && child.childBreakTokens.length === 0)) || [];
-		return children.length > 0 &&
-			children.every((child) => this.#hasOnlyForcedInFlowBreaks(child));
 	}
 }
 

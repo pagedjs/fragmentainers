@@ -107,13 +107,9 @@ export function childBlockAdvance(children, index, tableSpacing) {
 	const child = children[index];
 	if (child.isAbsolutelyPositioned) return 0;
 	const start = child.marginBlockStart || 0;
-	let prev = null;
-	for (let i = index - 1; i >= 0; i--) {
-		if (!children[i].isAbsolutelyPositioned) {
-			prev = children[i];
-			break;
-		}
-	}
+	let i = index - 1;
+	while (children[i]?.isAbsolutelyPositioned) i--;
+	const prev = children[i];
 	const margin = prev ? collapseMargins(prev.marginBlockEnd || 0, start) : start;
 	const spacing = prev && tableSpacing > 0 ? tableSpacing : 0;
 	return margin + spacing + (child.blockSize || 0);

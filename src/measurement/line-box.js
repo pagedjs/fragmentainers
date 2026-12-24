@@ -452,17 +452,6 @@ export function computeLineExtents(measured, lineHeight, totalExtent = null) {
 }
 
 /**
- * Count the number of rendered line boxes in an element.
- *
- * @param {Element} element
- * @param {FlowAxes} [axes] - Axes of the flow the element is laid out in
- * @returns {number}
- */
-export function countLines(element, axes = HORIZONTAL_AXES) {
-	return measureLines(element, axes).count;
-}
-
-/**
  * Get the computed line height of an element in pixels.
  *
  * For line-height: normal, measures the actual rendered line gap
