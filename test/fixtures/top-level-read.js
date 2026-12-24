@@ -26,7 +26,7 @@ export async function readTopLevel(page, css, html = BLOCKS) {
 	return page.evaluate(
 		async ({ html, css }) => {
 			const { Fragmenter, PageResolver } = await import("/src/index.js");
-			const { Measurer } = await import("/src/measurement/measure.js");
+			const { DOMMeasurer } = await import("/src/measurement/measure.js");
 			const sheet = new CSSStyleSheet();
 			sheet.replaceSync(css);
 			const parse = () => {
@@ -47,7 +47,8 @@ export async function readTopLevel(page, css, html = BLOCKS) {
 			host.remove();
 			document.adoptedStyleSheets = [];
 
-			const measurer = new Measurer(parse(), [sheet]);
+			const measurer = new DOMMeasurer(parse(), [sheet]);
+			measurer.prepare();
 			measurer.setup();
 			const first = measurer.isSegmented
 				? [...measurer.contentRoot.children].map((el) => el.textContent).join("")

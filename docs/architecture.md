@@ -32,13 +32,13 @@ the available inline and block sizes. For horizontal text, these are
 the width and remaining height. The block offset gives the vertical
 position within the page's content area.
 
-[Measurer](../src/measurement/measure.js) places source content in an
+[DOMMeasurer](../src/measurement/measure.js) places source content in an
 offscreen `<content-measure>` element at the available width. The browser
 wraps the text. The inline algorithm measures the lines to determine
 how many fit.
 
 A forced break or a named page on a top-level element splits the source
-into segments, and the browser lays out one segment at a time. The Measurer
+into segments, and the browser lays out one segment at a time. The measurer
 finds these before the content is connected, when there is no computed
 style to read. It matches the stylesheet rules against each top-level
 element and cascades `break-before`, `break-after`, `page` and `display`
@@ -48,6 +48,11 @@ can't be known there: one that uses `var()`, or one from a rule inside
 `@scope` or `@container`. An element with such a value starts no segment.
 Layout reads its break properties from computed style once its segment is
 connected.
+
+The `measurer` option of `Fragmenter` takes another subclass of
+[Measurer](../src/measurement/measurer.js), which builds the layout tree
+and measures it without a browser layout. Such a flow returns fragments
+and composes no pages.
 
 A layout node reads its box snapshot (display, margins, padding, borders,
 writing mode and the other values layout branches on) once per style epoch.

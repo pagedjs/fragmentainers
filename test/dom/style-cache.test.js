@@ -4,7 +4,7 @@ import { test, expect } from "../browser-fixture.js";
 // the first match before measuring.
 async function measure(page, html, css, { select = "p", shadows = {} } = {}) {
 	return page.evaluate(async ({ html, css, select, shadows }) => {
-		const { Measurer } = await import("/src/measurement/measure.js");
+		const { DOMMeasurer } = await import("/src/measurement/measure.js");
 		const { FlowContext } = await import("/src/fragmentation/flow-context.js");
 		const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
 		const sheet = new CSSStyleSheet();
@@ -15,7 +15,8 @@ async function measure(page, html, css, { select = "p", shadows = {} } = {}) {
 			template.content.querySelector(selector).attachShadow({ mode: "open" }).innerHTML = markup;
 		}
 		const context = new FlowContext();
-		const measurer = new Measurer(template.content, [sheet], context);
+		const measurer = new DOMMeasurer(template.content, [sheet], context);
+		measurer.prepare();
 		const root = measurer.setup();
 		const reads = {};
 		const prototype = window.StylePropertyMapReadOnly.prototype;

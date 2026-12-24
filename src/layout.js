@@ -8,5 +8,6 @@ export {
 } from "./layout/layout-helpers.js";
 export { LayoutNode } from "./layout/layout-node-base.js";
 export { DOMLayoutNode } from "./layout/layout-node.js";
+export { Measurer } from "./measurement/measurer.js";
 export { AnonymousBlockNode } from "./layout/anonymous-block-node.js";
 export { FlowThreadNode } from "./layout/flow-thread-node.js";

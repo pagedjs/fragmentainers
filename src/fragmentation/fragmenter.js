@@ -1,4 +1,3 @@
-import { DOMLayoutNode } from "../layout/layout-node.js";
 import { runLayoutGenerator, getLayoutAlgorithm, layoutNode } from "../layout/layout-driver.js";
 import { FragmentationContext } from "./fragmentation-context.js";
 import {
@@ -22,8 +21,8 @@ import { ConstraintSpace, FRAGMENTATION_COLUMN } from "./constraint-space.js";
 import { Fragment, writePseudoTexts } from "./fragment.js";
 import "../components/content-measure.js";
 import "../components/fragment-container.js";
-import { Measurer } from "../measurement/measure.js";
-import { NullMeasurer } from "../measurement/null-measurer.js";
+import { DOMMeasurer } from "../measurement/measure.js";
+import { Measurer } from "../measurement/measurer.js";
 import { setTargetDevicePixelRatio } from "../measurement/line-box.js";
 import { FlowContext } from "./flow-context.js";
 import { locate } from "./locate.js";
@@ -582,6 +581,8 @@ export class Fragmenter extends Iterator {
 	 *   scoped rules into. The caller adopts it where needed (`document` or any
 	 *   `ShadowRoot`). When omitted, the flow creates its own sheet and adopts
 	 *   it on `document.adoptedStyleSheets`.
+	 * @param {typeof Measurer} [options.measurer] - Measures the content in
+	 *   place of the browser. It is given the content itself, and all options.
 	 */
 	constructor(content, options = {}) {
 		super();
@@ -609,7 +610,7 @@ export class Fragmenter extends Iterator {
 		}
 
 		// Normalize Element → DocumentFragment (clone into fragment)
-		if (content.nodeType === 1 /* ELEMENT_NODE */) {
+		if (!options.measurer && content.nodeType === 1 /* ELEMENT_NODE */) {
 			const frag = document.createDocumentFragment();
 			frag.appendChild(content.cloneNode(true));
 			this.#content = frag;
@@ -620,7 +621,7 @@ export class Fragmenter extends Iterator {
 		// Add lazy loading to images with explicit dimensions so the browser
 		// doesn't fetch them eagerly before they're needed for layout.
 		// Mock nodes (unit tests) may not implement querySelectorAll.
-		if (typeof this.#content.querySelectorAll === "function") {
+		if (!options.measurer && typeof this.#content.querySelectorAll === "function") {
 			for (const img of this.#content.querySelectorAll("img[width][height]")) {
 				img.setAttribute("loading", "lazy");
 			}
@@ -672,8 +673,7 @@ export class Fragmenter extends Iterator {
 	 * @returns {number} Zero for an unsegmented source.
 	 */
 	get segment() {
-		if (!(this.#measurer instanceof Measurer)) return 0;
-		return this.#measurer.segmentFor(this.#breakToken);
+		return this.#measurer?.segmentFor(this.#breakToken) ?? 0;
 	}
 
 	/**
@@ -1099,7 +1099,7 @@ export class Fragmenter extends Iterator {
 		} else if (retree || !this.#tree || !this.#measureElement) {
 			// Setting up or reattaching the measurer builds the style cache.
 			this.#layout(retree);
-		} else if (this.#measurer instanceof Measurer) {
+		} else {
 			// The cache an attached measurer holds was built from the sheets
 			// before any edit this restart is meant to pick up.
 			this.#measurer.refreshStyleCache();
@@ -1830,12 +1830,6 @@ export class Fragmenter extends Iterator {
 		this.#layout(forceUpdate);
 	}
 
-	#rootNode(element) {
-		const node = new DOMLayoutNode(element);
-		node.context = this.#flowContext;
-		return node;
-	}
-
 	/**
 	 * The constraint space measurement is set up against, so the setup reflow
 	 * lays out at the real inline size instead of the contained 0px host size
@@ -1871,35 +1865,69 @@ export class Fragmenter extends Iterator {
 	}
 
 	/**
+	 * Create the measurer, and have the handlers read the styles and change the
+	 * content. Runs once until the source is restored.
+	 */
+	#prepare() {
+		if (this.#prepared) return;
+		const content = this.#content;
+		const styles = this.#styles;
+		// For page-based flows, prepend UA defaults (body margin)
+		// so the slot matches the browser's body element.
+		this.#isPageBased =
+			this.#resolver instanceof PageResolver ||
+			(!this.#resolver && !this.#constraintSpace && !this.#fixedSize);
+		const layoutStyles = this.#isPageBased ? [UA_DEFAULTS, ...styles] : styles;
+		// Set target devicePixelRatio before handlers init and measurement.
+		// Explicit option overrides window.devicePixelRatio.
+		if (this.#options.devicePixelRatio != null) {
+			setTargetDevicePixelRatio(this.#options.devicePixelRatio);
+		}
+		this.#flowContext.handlers.init({ ...this.#options, isPageBased: this.#isPageBased });
+		this.#flowContext.cloneMap.clear();
+		// Auto-create resolver from @page rules in styles if neither set
+		if (!this.#resolver && !this.#constraintSpace && !this.#fixedSize) {
+			this.#resolver = PageResolver.fromStyleSheets(styles);
+		}
+		// Read before the handlers move content to flows of their own.
+		this.#inlineCounters = content.querySelector(INLINE_COUNTERS) !== null;
+		this.#counterStyles = null;
+		this.#counterStyleNames = null;
+		this.#firstLetterStyled =
+			content.querySelector("style, link") !== null ||
+			stylesFirstLetter([...styles, ...document.styleSheets, ...document.adoptedStyleSheets]);
+		const ContentMeasurer = this.#options.measurer ?? DOMMeasurer;
+		this.#measurer = new ContentMeasurer(content, layoutStyles, this.#flowContext, {
+			...this.#options,
+			inheritWritingMode: !this.#isPageBased,
+			isPageBased: this.#isPageBased,
+			emulatePrintPixelRatio: this.#options.emulatePrintPixelRatio ?? true,
+		});
+		this.#prepared = true;
+		this.#measurer.prepare();
+	}
+
+	/**
 	 * Internal sync initialization.
 	 */
 	#layout(forceUpdate = false) {
 		if (this.#tree && this.#measureElement && !forceUpdate) return;
 		const content = this.#content;
-		const styles = this.#styles;
 
-		if (this.#measurer instanceof NullMeasurer) {
-			// A pre-built tree has no source DOM to re-derive itself from, so
-			// there is nothing to rebuild — just restore the stepper's state.
-			this.#tree = content;
-			this.#measureElement = { applyConstraintSpace: () => {} };
-			return;
-		}
-		if (this.#tree && !this.#measureElement && this.#measurer) {
+		if (this.#tree && !this.#measureElement) {
 			// Measurer was released — reattach it without rebuilding the tree.
 			// The tree's DOMLayoutNode wrappers still reference the same
 			// element objects; moving them back into the measurer restores
 			// live measurement capability.
-			const contentRoot = this.#measurer.reattach(this.#seedConstraintSpace());
+			this.#measurer.reattach(this.#seedConstraintSpace());
 			this.#measureElement = { applyConstraintSpace: () => {} };
 			this.#contentStyles = this.#measurer.getContentStyles();
 			if (forceUpdate) {
 				this.#measurer.indexSource();
-				this.#tree = this.#rootNode(contentRoot);
-			}
-			const initialChildren = this.#measurer.initialChildren;
-			if (initialChildren) {
-				this.#tree.setChildren(initialChildren);
+				this.#tree = this.#measurer.createRoot();
+			} else {
+				const { initialChildren } = this.#measurer;
+				if (initialChildren) this.#tree.setChildren(initialChildren);
 			}
 			return;
 		}
@@ -1909,70 +1937,31 @@ export class Fragmenter extends Iterator {
 			// arrangement it starts from. #measureElement is only a stub.
 			this.#measurer.indexSource();
 			this.#measurer.refreshStyleCache();
-			this.#tree = this.#rootNode(this.#measurer.contentRoot);
-			const initialChildren = this.#measurer.initialChildren;
-			if (initialChildren) {
-				this.#tree.setChildren(initialChildren);
-			}
-		} else if (typeof DocumentFragment !== "undefined" && content instanceof DocumentFragment) {
-			// Delegate to the Measurer class, which handles segmented
-			// measurement when top-level children have forced breaks.
-			// For page-based flows, prepend UA defaults (body margin)
-			// so the slot matches the browser's body element.
-			this.#isPageBased =
-				this.#resolver instanceof PageResolver ||
-				(!this.#resolver && !this.#constraintSpace && !this.#fixedSize);
-			const layoutStyles = this.#isPageBased ? [UA_DEFAULTS, ...styles] : styles;
-			// Set target devicePixelRatio before handlers init and measurement.
-			// Explicit option overrides window.devicePixelRatio.
-			if (this.#options.devicePixelRatio != null) {
-				setTargetDevicePixelRatio(this.#options.devicePixelRatio);
-			}
-			this.#flowContext.handlers.init({ ...this.#options, isPageBased: this.#isPageBased });
-			this.#flowContext.cloneMap.clear();
-			// Auto-create resolver from @page rules in styles if neither set
-			if (!this.#resolver && !this.#constraintSpace && !this.#fixedSize) {
-				this.#resolver = PageResolver.fromStyleSheets(styles);
-			}
-			// Read before setup moves the content into the measurer.
-			this.#inlineCounters = content.querySelector(INLINE_COUNTERS) !== null;
-			this.#counterStyles = null;
-			this.#counterStyleNames = null;
-			this.#firstLetterStyled =
-				content.querySelector("style, link") !== null ||
-				stylesFirstLetter([...styles, ...document.styleSheets, ...document.adoptedStyleSheets]);
-			this.#measurer = new Measurer(content, layoutStyles, this.#flowContext, {
-				inheritWritingMode: !this.#isPageBased,
-				isPageBased: this.#isPageBased,
-				emulatePrintPixelRatio: this.#options.emulatePrintPixelRatio ?? true,
-			});
-			this.#prepared = true;
-			const contentRoot = this.#measurer.setup(() => {
+			this.#tree = this.#measurer.createRoot();
+		} else if (
+			this.#options.measurer ||
+			(typeof DocumentFragment !== "undefined" && content instanceof DocumentFragment)
+		) {
+			this.#prepare();
+			this.#measurer.setup(() => {
 				this.#adoptFlowAxes();
 				return this.#seedConstraintSpace();
 			});
 
-			this.#tree = this.#rootNode(contentRoot);
+			this.#tree = this.#measurer.createRoot();
 			this.#measureElement = { applyConstraintSpace: () => {} };
 			this.#contentStyles = this.#measurer.getContentStyles();
 			this.#compositeDirty = true;
-
-			// If segmented, override root's children with the first segment
-			const initialChildren = this.#measurer.initialChildren;
-			if (initialChildren) {
-				this.#tree.setChildren(initialChildren);
-			}
 		} else {
-			// A pre-built layout tree (createFragments, unit tests). Nothing to
-			// measure, so the flow drives a NullMeasurer and composes nothing.
-			this.#tree = content;
-			this.#tree.context = this.#flowContext;
+			// A pre-built layout tree (createFragments, unit tests). There is
+			// nothing to measure, and nothing to compose.
+			this.#measurer = new Measurer(content, this.#styles, this.#flowContext);
+			this.#tree = this.#measurer.createRoot();
 			// No principal writing mode is read, so the resolver keeps the axes
 			// its caller gave it.
 			if (this.#fixedSize) {
 				this.#constraintSpace = fixedConstraintSpace(this.#options, this.#flowContext.axes);
 			}
-			this.#measurer = new NullMeasurer(content);
 			this.#measureElement = { applyConstraintSpace: () => {} };
 		}
 
@@ -1983,12 +1972,20 @@ export class Fragmenter extends Iterator {
 	 * Preload fonts and images before layout.
 	 *
 	 * Optional — call before iterating if you need fonts and images
-	 * to be fully loaded for accurate measurement.
+	 * to be fully loaded for accurate measurement. The handlers prepare the
+	 * content first, so what they add to it is loaded too, and they do not see
+	 * changes made to it after this call.
 	 *
 	 * @param {{ signal?: AbortSignal, timeout?: number }} [options] - The timeout defaults to 10,000 ms. Pass `0` to disable it.
 	 * @returns {Promise<void>}
 	 */
 	async preload(options = {}) {
+		if (this.#options.measurer) {
+			this.#prepare();
+			return this.#measurer.load(options);
+		}
+		this.#adoptContent();
+		this.#prepare();
 		await Promise.all([this.preloadFonts(options), this.preloadImages(options)]);
 	}
 
@@ -2002,7 +1999,7 @@ export class Fragmenter extends Iterator {
 	 * @returns {Promise<string[]>} Font family names.
 	 */
 	preloadFonts(options = {}) {
-		const styles = this.#styles;
+		const styles = this.#prepared ? this.#measurer.styles : this.#styles;
 		const families = new Set();
 		const addFamilies = (value) => {
 			if (!value) return;
@@ -2053,6 +2050,14 @@ export class Fragmenter extends Iterator {
 		return Promise.all(promises);
 	}
 
+	/** Images load only in the document of the page, not in that of a template. */
+	#adoptContent() {
+		if (this.#content.ownerDocument === document) return;
+		const fragment = document.createDocumentFragment();
+		fragment.append(this.#content);
+		this.#content = fragment;
+	}
+
 	/**
 	 * For images missing a `width` or `height` attribute, a load error removes
 	 * the image from the flow, while a timeout or abort leaves it in place.
@@ -2061,11 +2066,7 @@ export class Fragmenter extends Iterator {
 	 * @returns {Promise<void[]>}
 	 */
 	preloadImages(options = {}) {
-		if (this.#content.ownerDocument !== document) {
-			const fragment = document.createDocumentFragment();
-			fragment.append(this.#content);
-			this.#content = fragment;
-		}
+		this.#adoptContent();
 		const images = this.#content.querySelectorAll("img:not([width][height])");
 		const signal = preloadSignal(options);
 		const promises = [];
@@ -2086,8 +2087,7 @@ export class Fragmenter extends Iterator {
 	 */
 	releaseMeasurer() {
 		if (!this.#measurer) return;
-		const attached = this.#measurer.isActive && !(this.#measurer instanceof NullMeasurer);
-		if (attached) {
+		if (this.#measurer.isActive) {
 			for (const flow of this.#flowContext.handlers.getFlows()) {
 				flow.releaseMeasurement();
 			}
@@ -2102,9 +2102,7 @@ export class Fragmenter extends Iterator {
 		if (!this.#prepared) return;
 		this.#prepared = false;
 		this.#flowContext.handlers.restoreContent({ content: this.#content });
-		if (this.#measurer instanceof Measurer) {
-			this.#measurer.restoreContent({ content: this.#content });
-		}
+		this.#measurer.restoreContent({ content: this.#content });
 	}
 
 	/**
@@ -2127,9 +2125,7 @@ export class Fragmenter extends Iterator {
 		this.#done = true;
 		this.releaseMeasurer();
 		this.#restoreSource();
-		if (this.#measurer instanceof Measurer) {
-			this.#measurer.destroyPasses();
-		}
+		this.#measurer?.destroy();
 		this.#measurer = null;
 		this.#flowContext.handlers.destroy();
 		this.#flowContext.reset();
@@ -2258,7 +2254,7 @@ export class Fragmenter extends Iterator {
 	}
 
 	#ensureStyleSheet() {
-		if (!this.#compositeDirty) return;
+		if (!this.#compositeDirty || !this.#contentStyles) return;
 		this.#compositeDirty = false;
 		// An owned sheet keeps the UA layer in a static sheet of its own.
 		const withUaLayer = !!this.#styleSheet && !this.#ownsStyleSheet;
