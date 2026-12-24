@@ -811,7 +811,7 @@ export class DOMMeasurer extends Measurer {
 		for (const { node } of shifts) void node.marginBlockStart;
 		// A box with all of its content counts it again.
 		const before = counters?.starts.get(whole) ?? counters;
-		const counterEntries = resumedCounters(boxes, before);
+		const counterEntries = resumedCounters(boxes, finished, before);
 
 		for (const node of finished) {
 			const isKept = node.nodeType === Node.ELEMENT_NODE &&
@@ -829,9 +829,9 @@ export class DOMMeasurer extends Measurer {
 			this.#shiftedElements.push(node.element);
 		}
 		for (const [{ node, child }, values] of counterEntries) {
-			const marker = document.createElement(values.listItem ? "li" : "used-content");
+			const marker = document.createElement(values.listItem === null ? "used-content" : "li");
 			marker.setAttribute("data-counter-marker", "");
-			if (values.listItem) marker.value = values.listItem;
+			if (values.listItem !== null) marker.value = values.listItem;
 			marker.style.cssText = `position: absolute !important; counter-increment: none !important; counter-set: ${values.counters || "none"} !important`;
 			// A box with no child left to resume has all of its content above the marker.
 			const next = child?.isInlineNode ? child.childNodes.find((entry) => entry.isConnected) : child?.element;

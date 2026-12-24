@@ -18,6 +18,7 @@ import { closesAroundEmptyInlineWithin, emptyInlineIsWithin } from "./inline-bre
 import { ensureFlowContext } from "./flow-context.js";
 import { isMonolithic } from "../layout/layout-helpers.js";
 import { CloneMap } from "./clone-map.js";
+import { isList, isListItem, listItems, listStart } from "./list-numbers.js";
 import { hideRepeated, joinSplits, numberIds } from "./split-elements.js";
 
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
@@ -202,7 +203,7 @@ export class Fragment {
 			const emptied = cloneSource(this.node.element, false);
 			this.#applySplitAttributes(emptied, inputBreakToken, cloneMap);
 			if (this.node.hasOrthogonalFlow) emptied.setAttribute("data-orthogonal", "");
-			if (emptied.tagName === "OL") this.#applyListContinuation(emptied, inputBreakToken);
+			if (emptied.tagName === "OL") this.#applyListStart(emptied, inputBreakToken);
 			cloneMap.track(emptied, this.node.element);
 			if (this.childFragments.length > 0) {
 				this.#buildChildren(emptied, inputBreakToken, cloneMap);
@@ -237,8 +238,8 @@ export class Fragment {
 			this.#applyHandlerSize(el, inputBreakToken);
 			if (this.truncateMarginBlockStart) el.setAttribute("data-truncate-margin", "");
 			if (this.truncateMarginBlockEnd) el.setAttribute("data-truncate-margin-end", "");
-			if (inputBreakToken && el.tagName === "OL") {
-				this.#applyListContinuation(el, inputBreakToken);
+			if (el.tagName === "OL" && (inputBreakToken || (el.reversed && this.breakToken))) {
+				this.#applyListStart(el, inputBreakToken);
 			}
 			this.#buildChildren(el, inputBreakToken, cloneMap, fragmentNumber(inputBreakToken), parentNumber);
 			cloneMap.track(el, node.element);
@@ -619,40 +620,12 @@ export class Fragment {
 	}
 
 	/**
-	 * Set the start attribute on a continuation <ol> so list numbering
-	 * continues from the previous fragment rather than restarting at 1.
-	 *
-	 * Uses the break token's child structure to count how many list items
-	 * were built in previous fragments.
+	 * Set the start attribute of an <ol>, so that its items keep the numbers
+	 * they have in the whole list.
 	 */
-	#applyListContinuation(el, inputBreakToken) {
-		const parsedStart = parseInt(this.node.element.getAttribute("start"), 10);
-		const originalStart = Number.isNaN(parsedStart) ? 1 : parsedStart;
-		const firstChildToken = inputBreakToken.childBreakTokens?.[0];
-		if (!firstChildToken) return;
-
-		const childIndex = this.node.children.indexOf(firstChildToken.node);
-		if (childIndex < 0) return;
-
-		let itemCount = 0;
-		for (let i = 0; i < childIndex; i++) {
-			if (this.node.children[i].element?.tagName === "LI") itemCount++;
-		}
-
-		if (
-			!firstChildToken.isBreakBefore &&
-			this.node.children[childIndex]?.element?.tagName === "LI"
-		) {
-			const hadVisibleContent =
-				firstChildToken.type === BREAK_TOKEN_INLINE
-					? firstChildToken.textOffset > 0
-					: firstChildToken.consumedBlockSize > 0;
-			if (hadVisibleContent) {
-				itemCount++;
-			}
-		}
-
-		el.setAttribute("start", String(originalStart + itemCount));
+	#applyListStart(el, inputBreakToken) {
+		const items = [...shownListItems(this, inputBreakToken)];
+		if (items.length > 0) el.setAttribute("start", listStart(this.node, items));
 	}
 
 	/**
@@ -999,6 +972,28 @@ export function rendersNothing(fragment, inputBreakToken) {
 		node.children?.length > 0 &&
 		!fragment.needsBlockClip
 	);
+}
+
+/**
+ * The items of a list that one of its fragments shows, in the order of their
+ * clones.
+ *
+ * @param {Fragment} fragment - A fragment of the list, or of a box in it
+ * @param {BreakToken|null} inputBreakToken
+ * @returns {Generator<import("./list-numbers.js").ListItem>}
+ */
+function* shownListItems(fragment, inputBreakToken) {
+	const taken = new Set();
+	for (const child of fragment.childFragments) {
+		const { node } = child;
+		if (!node) continue;
+		const token = findChildBreakToken(inputBreakToken, node, taken);
+		if (rendersNothing(child, token)) continue;
+		if (isListItem(node)) yield { node, isResumed: isContinuation(token) };
+		else if (isMonolithic(node)) yield* listItems([node]);
+		// A grid row or a flex line has the node of its container.
+		else if (!isList(node) || node === fragment.node) yield* shownListItems(child, token);
+	}
 }
 
 /**

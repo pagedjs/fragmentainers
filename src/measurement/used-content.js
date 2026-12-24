@@ -1,4 +1,5 @@
 import { BREAK_TOKEN_INLINE } from "../fragmentation/tokens.js";
+import { isList, listItems, listStart, listStep } from "../fragmentation/list-numbers.js";
 import { parseCounterDirective } from "../fragmentation/counter-state.js";
 import { isMeasuredWhole } from "../layout/layout-helpers.js";
 
@@ -118,16 +119,17 @@ function* finishedChildren({ node, childBreakTokens, hasSeenAllChildren }) {
  * The counter values at a break, by the resumed box whose content they apply to.
  *
  * @param {ResumedBox[]} boxes
+ * @param {Node[]} finished - The finished content that is taken out
  * @param {CounterSnapshot|null} counters
- * @returns {Map<ResumedBox, { counters: string, listItem: number }>} The
+ * @returns {Map<ResumedBox, { counters: string, listItem: number|null }>} The
  *   `counter-set` value, and the number of the last list item, which Chromium
  *   counts apart from the counters
  */
-export function resumedCounters(boxes, counters) {
+export function resumedCounters(boxes, finished, counters) {
 	const [root] = boxes;
 	const entries = new Map();
 	const entryOf = (box) => {
-		if (!entries.has(box)) entries.set(box, { counters: "", listItem: 0 });
+		if (!entries.has(box)) entries.set(box, { counters: "", listItem: null });
 		return entries.get(box);
 	};
 	const byElement = new Map(boxes.map((box) => [box.node.element, box]));
@@ -141,11 +143,15 @@ export function resumedCounters(boxes, counters) {
 			}
 		}
 	}
+	const removed = new Set(finished);
+	const isLeft = ({ element }) => !element || (element.isConnected && !removed.has(element));
 	for (const box of boxes) {
-		const { node, child } = box;
+		const { node, child, token } = box;
+		if (!isList(node)) continue;
 		const index = child ? node.children.indexOf(child) : 0;
-		const items = node.children.slice(0, index).filter((sibling) => sibling.element?.localName === "li").length;
-		if (items > 0) entryOf(box).listItem = (node.element.start ?? 1) - 1 + items;
+		const items = [...listItems(node.children.slice(index), token, isLeft)];
+		if (items.length === 0 || items.length === [...listItems(node.children)].length) continue;
+		entryOf(box).listItem = listStart(node, items) - listStep(node);
 	}
 	return entries;
 }

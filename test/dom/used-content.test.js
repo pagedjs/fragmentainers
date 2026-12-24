@@ -96,10 +96,13 @@ test.describe("used content", () => {
 			ol { list-style: inside upper-roman; padding: 0; }
 		`;
 		const paragraphs = await paginate(page, Array.from({ length: 30 }, () => `<p>${words(0, 9)}</p>`).join(""), css);
-		const items = await paginate(page, `<ol>${Array.from({ length: 30 }, () => `<li>${words(0, 9)}</li>`).join("")}</ol>`, css);
+		const list = Array.from({ length: 30 }, () => `<li>${words(0, 9)}</li>`).join("");
+		const items = await paginate(page, `<ol>${list}</ol>`, css);
+		const wrappedItems = await paginate(page, `<ol><li value="70">A</li><div>${list}</div></ol>`, css);
 
 		expect(paragraphs.planned).toEqual(paragraphs.rendered);
 		expect(items.planned).toEqual(items.rendered);
+		expect(wrappedItems.planned).toEqual(wrappedItems.rendered);
 	});
 
 	test("quotations resumed at another width keep their closing marks", async ({ page }) => {
