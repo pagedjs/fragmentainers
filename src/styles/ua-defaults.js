@@ -32,6 +32,9 @@ const UA_DEFAULTS_HOST_TEXT = `
 :scope { margin: 8px; }
 :scope:not([data-first]) { margin-block-start: 0 !important; }
 :scope:not([data-last])  { margin-block-end:   0 !important; }
+:scope[data-body-slice-start] { padding-block-start: 0 !important; border-block-start: none !important; }
+:scope[data-body-slice-end]   { padding-block-end:   0 !important; border-block-end:   none !important; }
+:scope[data-before-body] { padding: 0 !important; border: none !important; }
 `;
 
 /**

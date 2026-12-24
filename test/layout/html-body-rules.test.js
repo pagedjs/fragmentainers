@@ -93,3 +93,20 @@ test("html and body rules leave the block size of a page alone", async ({ page }
 		[300, 300],
 	]);
 });
+
+test("a body shorthand with var() reaches the page", async ({ page }) => {
+	const style = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync(`@page { size: 300px }
+			:root { --color: rgb(0, 0, 255); --space: 7px }
+			body { background: var(--color); padding: var(--space) }`);
+		const content = document.createRange().createContextualFragment("<p>text</p>");
+		const flow = new Fragmenter(content, { styles: [sheet] });
+		document.body.append(...flow);
+		const { backgroundColor, paddingLeft } = getComputedStyle(document.querySelector("fragment-container"));
+		flow.destroy();
+		return { backgroundColor, paddingLeft };
+	});
+	expect(style).toEqual({ backgroundColor: "rgb(0, 0, 255)", paddingLeft: "7px" });
+});

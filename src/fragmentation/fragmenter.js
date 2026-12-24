@@ -1228,7 +1228,7 @@ export class Fragmenter extends Iterator {
 			.map((flow) => flow.snapshot());
 		fragment.pushedBreakMark = this.#pushedBreaks.length;
 
-		if (this.#startIndex === 0 && this.#fragments.length === 1) {
+		if (this.#startIndex === 0 && !fragment.isBlank && !previous.mainDone && previous.breakToken === null) {
 			fragment.isFirst = true;
 		}
 

@@ -897,7 +897,7 @@ function consumedBlockSize(inputBreakToken) {
  * @param {BreakToken|null} inputBreakToken
  * @returns {boolean}
  */
-function isContinuation(inputBreakToken) {
+export function isContinuation(inputBreakToken) {
 	if (!inputBreakToken || inputBreakToken.isBreakBefore) return false;
 	if (inputBreakToken.type === BREAK_TOKEN_INLINE) return inputBreakToken.textOffset > 0;
 	return inputBreakToken.consumedBlockSize > 0 || inputBreakToken.isAtBlockEnd;
