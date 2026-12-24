@@ -33,6 +33,11 @@ export class BreakToken {
 		 */
 		this.isDeferred = false;
 		/**
+		 * The node is absolutely positioned. It continues in a flow parallel to
+		 * the content after it (CSS Fragmentation §2.1).
+		 */
+		this.isAbsolute = false;
+		/**
 		 * CSS break value retained for page-side selection.
 		 * @type {string|null}
 		 */
@@ -68,7 +73,7 @@ export class BreakToken {
 	 * The box continues, and the content after it waits for the rest of it.
 	 */
 	get continuesInFlow() {
-		return this.continuesOwnBox && !this.isDeferred;
+		return this.continuesOwnBox && !this.isDeferred && !this.isAbsolute;
 	}
 
 	/**
@@ -87,6 +92,7 @@ export class BreakToken {
 			this.isForcedBreak === other.isForcedBreak &&
 			this.forcedBreakValue === other.forcedBreakValue &&
 			this.isDeferred === other.isDeferred &&
+			this.isAbsolute === other.isAbsolute &&
 			this.isRepeated === other.isRepeated &&
 			this.isAtBlockEnd === other.isAtBlockEnd &&
 			this.hasSeenAllChildren === other.hasSeenAllChildren &&

@@ -82,6 +82,9 @@ export class TableRowAlgorithm {
 				availableBlockSize: this.#constraintSpace.availableBlockSize,
 				fragmentainerBlockSize: this.#constraintSpace.fragmentainerBlockSize,
 				blockOffsetInFragmentainer: this.#constraintSpace.blockOffsetInFragmentainer,
+				containingBlockOffset: this.#node.establishesAbsoluteContainingBlock
+					? this.#constraintSpace.blockOffsetInFragmentainer
+					: this.#constraintSpace.containingBlockOffset,
 				fragmentationType: this.#constraintSpace.fragmentationType,
 			});
 

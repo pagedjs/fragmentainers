@@ -31,7 +31,7 @@ function resumeToken(token) {
 	let current = token;
 	while (current.type !== BREAK_TOKEN_INLINE && !current.isBreakBefore) {
 		const unfinished = current.childBreakTokens?.filter((child) => !child.isComplete && !child.isRepeated) ?? [];
-		const next = unfinished.find((child) => !child.isDeferred) ?? unfinished[0];
+		const next = unfinished.find((child) => child.continuesInFlow) ?? unfinished[0];
 		if (!next) break;
 		current = next;
 	}

@@ -87,9 +87,17 @@ export function getMonolithicBlockSize(node, constraintSpace) {
  */
 export function childBlockAdvance(children, index, tableSpacing) {
 	const child = children[index];
+	if (child.isAbsolutelyPositioned) return 0;
 	const start = child.marginBlockStart || 0;
-	const margin = index > 0 ? collapseMargins(children[index - 1].marginBlockEnd || 0, start) : start;
-	const spacing = index > 0 && tableSpacing > 0 ? tableSpacing : 0;
+	let prev = null;
+	for (let i = index - 1; i >= 0; i--) {
+		if (!children[i].isAbsolutelyPositioned) {
+			prev = children[i];
+			break;
+		}
+	}
+	const margin = prev ? collapseMargins(prev.marginBlockEnd || 0, start) : start;
+	const spacing = prev && tableSpacing > 0 ? tableSpacing : 0;
 	return margin + spacing + (child.blockSize || 0);
 }
 
