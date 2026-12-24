@@ -660,6 +660,17 @@ export class Fragmenter extends Iterator {
 		return this.#flowContext.handlers;
 	}
 
+	/**
+	 * What measures the content: the browser, or an instance of the `measurer`
+	 * option.
+	 *
+	 * @returns {Measurer|null} Null before `preload()` or the first layout, and
+	 *   after `destroy()`.
+	 */
+	get measurer() {
+		return this.#measurer;
+	}
+
 	/** The zero-based deferred layout pass currently running. */
 	get layoutPass() {
 		return this.#flowContext.layoutPass;

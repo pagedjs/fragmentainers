@@ -67,11 +67,12 @@ test.describe("Measurer option", () => {
 				measurer: CountingMeasurer,
 			});
 			await flow.preload({ timeout: 5 });
+			const isExposed = flow.measurer instanceof CountingMeasurer;
 			const { fragments } = flow.flow();
 			const elements = fragments.flatMap(({ childFragments }) => childFragments.map(({ node }) => node.element));
 			const isSource = elements.every((element) => element.parentNode === content);
 			flow.destroy();
-			return { calls, pages: fragments.length, isSource };
+			return { calls, pages: fragments.length, isSource, isExposed };
 		});
 
 		expect(result.calls).toEqual([
@@ -86,6 +87,7 @@ test.describe("Measurer option", () => {
 		]);
 		expect(result.pages).toBe(2);
 		expect(result.isSource).toBe(true);
+		expect(result.isExposed).toBe(true);
 	});
 });
 
