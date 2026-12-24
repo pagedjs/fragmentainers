@@ -2,7 +2,7 @@ import { hasFloat, removeNode, resumedCounters, usedContent } from "./used-conte
 import { StyleCache } from "../styles/style-cache.js";
 import { DOMLayoutNode } from "../layout/layout-node.js";
 import { flowAxes } from "../layout/flow-axes.js";
-import { isForcedBreakValue } from "../fragmentation/tokens.js";
+import { isForcedBreakValue, splitValue } from "../fragmentation/tokens.js";
 import { isPersistent } from "../markers.js";
 import { hiddenDisplay, uaDisplay } from "../styles/ua-defaults.js";
 import { FlowContext } from "../fragmentation/flow-context.js";
@@ -822,7 +822,7 @@ export class DOMMeasurer extends Measurer {
 			const restore = node.removeBefore(textOffset);
 			if (restore) this.#removed.push(restore);
 		}
-		for (const { node } of boxes) node.element.setAttribute("data-resumed", "");
+		for (const { node, token } of boxes) node.element.setAttribute("data-resumed", splitValue(token));
 		this.#resumedElements = boxes.map(({ node }) => node.element);
 		for (const { node, margin } of shifts) {
 			node.element.setAttribute("data-measure-margin", margin);

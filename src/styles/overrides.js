@@ -97,6 +97,12 @@ const OVERRIDES_TEXT = `
   counter-reset: unset !important;
 }
 
+/* A box has one first formatted line (CSS Pseudo-Elements 4 §2.1). The value
+   is "before-first-line" while only floats have come before the break. */
+[data-split-from=""]::first-line {
+  all: unset !important;
+}
+
 [data-split-from]::before {
   content: none !important;
 }

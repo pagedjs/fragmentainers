@@ -9,9 +9,10 @@ const WIDTHS = `
 /**
  * Lay `html` out page by page.
  *
- * @returns {Promise<{ planned: number[], rendered: number[], ends: number[], text: string[], measured: string[], isRestored: boolean }>}
+ * @returns {Promise<{ planned: number[], rendered: number[], ends: number[], spacing: string[], text: string[], measured: string[], isRestored: boolean }>}
  *   `planned` and `rendered` are the block sizes of each page's content, `ends`
- *   where its last box ends, and `measured` the text left in the measurement once the page is laid out
+ *   where its last box ends, `spacing` the letter spacing of its first box's
+ *   first line, and `measured` the text left in the measurement once the page is laid out
  */
 function paginate(page, html, css) {
 	return page.evaluate(({ html, css }) => import("/src/index.js").then(({ Fragmenter }) => {
@@ -22,7 +23,7 @@ function paginate(page, html, css) {
 		const root = document.createElement("div");
 		root.append(template.content);
 		const flow = new Fragmenter(root, { styles: [sheet] });
-		const result = { planned: [], rendered: [], ends: [], text: [], measured: [], leaked: false };
+		const result = { planned: [], rendered: [], ends: [], spacing: [], text: [], measured: [], leaked: false };
 		for (const element of flow) {
 			const fragment = flow.fragments.at(-1);
 			element.style.cssText = `display: block; width: ${fragment.constraints.contentArea.inlineSize}px`;
@@ -34,6 +35,7 @@ function paginate(page, html, css) {
 			result.planned.push(fragment.childFragments.reduce((sum, { blockSize }) => sum + blockSize, 0));
 			result.rendered.push(boxes.reduce((sum, box) => sum + box.getBoundingClientRect().height, 0));
 			result.ends.push((boxes.at(-1)?.getBoundingClientRect().bottom ?? 0) - element.getBoundingClientRect().top);
+			result.spacing.push(boxes[0] && getComputedStyle(boxes[0], "::first-line").letterSpacing);
 			result.text.push(element.textContent);
 			result.measured.push(document.querySelector("content-measure")?.contentRoot.textContent ?? "");
 		}
@@ -71,6 +73,20 @@ test.describe("used content", () => {
 		const { ends } = await paginate(page, `<p style="height: 100px"></p><p style="margin: 20px 0">${words(0, 60)}</p>`, WIDTHS);
 
 		expect(ends[1]).toBe(100);
+	});
+
+	test("only the page with the first line of a box styles it", async ({ page }) => {
+		const css = `${WIDTHS} li::first-line { letter-spacing: 12px; }`;
+		const float = "<div style='float: left; width: 200px; height: 100px'></div>";
+		for (const sheet of [css, css.replace("300px", "200px")]) {
+			const plain = await paginate(page, `<ol><li>${words(0, 60)}</li></ol>`, sheet);
+			const afterFloat = await paginate(page, `<ol><li>${float}${words(0, 60)}</li></ol>`, sheet);
+
+			expect(plain.planned).toEqual(plain.rendered);
+			expect(plain.spacing.slice(0, 3)).toEqual(["12px", "normal", "normal"]);
+			expect(afterFloat.planned.slice(1)).toEqual(afterFloat.rendered.slice(1));
+			expect(afterFloat.spacing.slice(1, 4)).toEqual(["12px", "normal", "normal"]);
+		}
 	});
 
 	test("counters and list numbers go on from the removed content", async ({ page }) => {

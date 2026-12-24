@@ -57,6 +57,9 @@ const MEASURE_HOST_STYLES = `
     counter-increment: unset !important;
     counter-set: unset !important;
   }
+  [data-resumed=""]::first-line {
+    all: unset !important;
+  }
   [data-resumed]::before {
     content: none !important;
   }

@@ -12,6 +12,7 @@ import { isMeasuredWhole } from "../layout/layout-helpers.js";
  * @typedef {object} ResumedBox
  * @property {LayoutNode} node
  * @property {LayoutNode|null} child - The first child it resumes
+ * @property {BreakToken} token
  */
 
 /**
@@ -69,7 +70,7 @@ export function usedContent(breakToken) {
 			whole ??= node.element;
 			return;
 		}
-		if (node.element) boxes.push({ node, child });
+		if (node.element) boxes.push({ node, child, token });
 		if (!child) return;
 		if (
 			!node.isFlexContainer &&

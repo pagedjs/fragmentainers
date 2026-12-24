@@ -1,7 +1,7 @@
 import { locate } from "./locate.js";
 import { restoreComposedCounters } from "./counter-state.js";
 import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
-import { isContinuation } from "./fragment.js";
+import { isContinuation } from "./tokens.js";
 
 /** @import { HandlerRegistry } from "../handlers/registry.js" */
 /** @import { Fragment } from "./fragment.js" */

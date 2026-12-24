@@ -1,8 +1,10 @@
 import {
 	findChildBreakToken,
+	isContinuation,
 	BREAK_TOKEN_BLOCK,
 	BREAK_TOKEN_INLINE,
 	DEFAULT_HYPHEN,
+	splitValue,
 } from "./tokens.js";
 import {
 	INLINE_TEXT,
@@ -556,7 +558,7 @@ export class Fragment {
 		const isResumed = isContinuation(inputBreakToken);
 		this.#recordSplit(el, inputBreakToken, cloneMap);
 		if (isResumed) {
-			el.setAttribute("data-split-from", "");
+			el.setAttribute("data-split-from", splitValue(inputBreakToken));
 			if (this.isAbsolute) el.setAttribute("data-auto-inset", "");
 		}
 		if (this.breakToken) {
@@ -893,21 +895,6 @@ export function hasHandlerLayout({ removedChildren, childFragments }) {
 
 function consumedBlockSize(inputBreakToken) {
 	return inputBreakToken?.type === BREAK_TOKEN_BLOCK ? inputBreakToken.consumedBlockSize : 0;
-}
-
-/**
- * Whether a box resuming from `inputBreakToken` already has a fragment.
- * A shell does not count: BlockContainerAlgorithm zeroes the box's block
- * offset when nothing was placed, so a fragment that composed as an empty
- * shell leaves a token with no consumed extent and not at its block-end.
- *
- * @param {BreakToken|null} inputBreakToken
- * @returns {boolean}
- */
-export function isContinuation(inputBreakToken) {
-	if (!inputBreakToken || inputBreakToken.isBreakBefore) return false;
-	if (inputBreakToken.type === BREAK_TOKEN_INLINE) return inputBreakToken.textOffset > 0;
-	return inputBreakToken.consumedBlockSize > 0 || inputBreakToken.isAtBlockEnd;
 }
 
 // A token's sequence number is the zero-based index of the fragment it ends,
