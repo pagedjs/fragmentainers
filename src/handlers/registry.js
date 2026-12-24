@@ -9,7 +9,6 @@ import { walkSheets, insertWrappedRule } from "../styles/walk-rules.js";
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 /** @import { PageConstraints } from "../resolvers/page-resolver.js" */
 /** @import { RegionConstraints } from "../resolvers/region-resolver.js" */
-/** @import { EarlyBreak } from "../fragmentation/break-scoring.js" */
 /** @import { LayoutChildFunction, LayoutPassInput, LocateFunction } from "./handler.js" */
 
 /**
@@ -27,7 +26,6 @@ import { walkSheets, insertWrappedRule } from "../styles/walk-rules.js";
  * @property {Fragment|null} [fragment]
  * @property {BreakToken|null} [breakToken]
  * @property {number} [breakScore]
- * @property {EarlyBreak} [earlyBreak] - The fragmentainer has to be laid out again.
  * @property {boolean} [isPushed] - The container breaks before the box.
  */
 
@@ -143,7 +141,7 @@ class NodeInput {
 			this.#run = null;
 			const result = run(constraintSpace);
 			this.#result = result;
-			if (result.earlyBreak || result.isPushed) throw INTERRUPTED;
+			if (result.isPushed) throw INTERRUPTED;
 			const { fragment, breakToken } = result;
 			this.#size = fragment && { fragment, blockSize: fragment.blockSize, inlineSize: fragment.inlineSize };
 			return { fragment, breakToken };
@@ -522,7 +520,7 @@ export class HandlerRegistry {
 				if (error !== INTERRUPTED) throw error;
 			}
 			const inner = NodeInput.layoutOf(input);
-			if (inner?.earlyBreak || inner?.isPushed) return inner;
+			if (inner?.isPushed) return inner;
 			if (result == null) {
 				if (inner) {
 					throw new TypeError(`${handler.constructor.name}.layoutNode() called layout() but returned nothing`);

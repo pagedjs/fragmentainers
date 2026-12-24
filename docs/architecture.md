@@ -110,8 +110,9 @@ records where layout resumes on the next page.
 
 Block layout [scores possible breaks](../src/fragmentation/break-scoring.js)
 by the [CSS constraints](css-fragmentation.md#unforced-breaks) they violate.
-If an earlier break scores lower than the break at overflow,
-`Fragmenter` lays out the page again using the earlier break.
+If an earlier break in a box scores lower than the break at overflow, the
+box is laid out again up to the earlier break. The box around it scores the
+result in the same way, so it can choose a break before the box instead.
 
 In the [break scoring tests](../test/core/break-scoring.test.js), a
 165px block leaves 35px on a 200px page. Only one 25px line of the

@@ -8,7 +8,6 @@ import { applyBreakInsideAvoid, BreakScore } from "../fragmentation/break-scorin
 import { layoutItem } from "../layout/layout-request.js";
 import { EXTENT_TOLERANCE } from "../measurement/line-box.js";
 
-/** @import { EarlyBreak } from "../fragmentation/break-scoring.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 
 export const ALGORITHM_GRID = "GridData";
@@ -37,22 +36,16 @@ export class GridAlgorithm {
 	#startRow = 0;
 	#containerBreakToken = null;
 	#breakScore = BreakScore.PERFECT;
-	#earlyBreakTarget = null;
 
-	// Class A break scoring (earlyBreakTarget) is only implemented by
-	// BlockContainerAlgorithm — grid breaks at row boundaries only.
-	// The target is forwarded to descendants so a nested block can honor it.
 	/**
 	 * @param {LayoutNode} node - Grid container to lay out
 	 * @param {ConstraintSpace} constraintSpace - Available fragmentainer space
 	 * @param {BlockBreakToken|null} breakToken - Previous grid continuation
-	 * @param {EarlyBreak|null} [earlyBreakTarget] - Descendant retry target
 	 */
-	constructor(node, constraintSpace, breakToken, earlyBreakTarget = null) {
+	constructor(node, constraintSpace, breakToken) {
 		this.#node = node;
 		this.#constraintSpace = constraintSpace;
 		this.#breakToken = breakToken;
-		this.#earlyBreakTarget = earlyBreakTarget;
 		if (!breakToken) this.#blockOffset = node.paddingBlockStart + node.borderBlockStart;
 	}
 
@@ -193,7 +186,7 @@ export class GridAlgorithm {
 				containingBlockOffset: this.#constraintSpace.blockOffsetInFragmentainer,
 				fragmentationType: this.#constraintSpace.fragmentationType,
 			});
-			const result = yield* layoutItem(item, itemConstraint, token, this.#earlyBreakTarget);
+			const result = yield* layoutItem(item, itemConstraint, token);
 			if (!result.fragment) continue;
 			result.fragment.isAbsolute = true;
 			this.#rowFragments.push(result.fragment);
@@ -247,7 +240,7 @@ export class GridAlgorithm {
 				fragmentationType: this.#constraintSpace.fragmentationType,
 			});
 
-			const result = yield* layoutItem(item, itemConstraint, itemBreakToken, this.#earlyBreakTarget);
+			const result = yield* layoutItem(item, itemConstraint, itemBreakToken);
 			if (!result.fragment) {
 				removedItems.push(item);
 				itemBreakTokens.push(result.breakToken && BlockBreakToken.createDeferred(result.breakToken));

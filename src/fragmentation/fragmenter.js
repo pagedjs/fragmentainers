@@ -1306,8 +1306,7 @@ export class Fragmenter extends Iterator {
 	}
 
 	/**
-	 * Lay out one fragmentainer with two-pass earlyBreak support
-	 * and iterative post-layout adjustment.
+	 * Lay out one fragmentainer with iterative post-layout adjustment.
 	 *
 	 * After content layout, handlers inspect it in afterLayout().
 	 * If the reservations they ask for differ from what was used, layout is
@@ -1391,10 +1390,8 @@ export class Fragmenter extends Iterator {
 					totalReservedStart + reservedBlockEnd + postReservedEnd >= constraintSpace.availableBlockSize;
 			}
 
-			const layoutRoot = (earlyBreak = null) => {
-				const run = (box, space) => runLayoutGenerator(
-					new RootAlgoClass(rootNode, space, breakToken, earlyBreak),
-				);
+			const layoutRoot = () => {
+				const run = (box, space) => runLayoutGenerator(new RootAlgoClass(rootNode, space, breakToken));
 				const root = { node: rootNode, constraintSpace: adjustedSpace, breakToken, isRoot: true };
 				return handlers.layoutNode(root, run) ?? run(root, adjustedSpace);
 			};
@@ -1413,7 +1410,6 @@ export class Fragmenter extends Iterator {
 					hidden = pushedFloats.size + removedFloats.size;
 					if (hidden > 0) this.#measurer.hideFloats([...pushedFloats, ...removedFloats]);
 					result = layoutRoot();
-					if (result.earlyBreak) result = layoutRoot(result.earlyBreak);
 				}
 				this.#measurer.showFloats();
 				if (result.breakToken) result.breakToken.followsRemovedFloat = removedFloats.size > 0;
@@ -1743,7 +1739,7 @@ export class Fragmenter extends Iterator {
 			counters: this.#prevFragment?.counterState ?? null,
 		});
 
-		// Layout this fragmentainer (with two-pass earlyBreak support)
+		// Layout this fragmentainer
 		let result;
 		for (let relayout = 0; ; relayout++) {
 			result = this.#layoutFragmentainer(

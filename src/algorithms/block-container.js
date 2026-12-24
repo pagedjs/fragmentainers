@@ -24,8 +24,6 @@ import {
 	scoreClassABreak,
 	isBetterBreak,
 	applyBreakInsideAvoid,
-	EARLY_BREAK_BEFORE,
-	EARLY_BREAK_INSIDE,
 } from "../fragmentation/break-scoring.js";
 import { BOX_DECORATION_CLONE } from "../layout/layout-node.js";
 import { MarginState, firstThroughCollapseChild, isSelfCollapsing } from "../layout/margin-collapsing.js";
@@ -59,9 +57,9 @@ function unfragmentedSpace(availableInlineSize) {
  *
  * Two-pass break scoring:
  * - Pass 1: Track best EarlyBreak at each Class A breakpoint. If the
- *   actual break is worse, return { earlyBreak } to signal re-layout.
- * - Pass 2: When earlyBreakTarget is provided, break at the designated
- *   node instead of waiting for space exhaustion.
+ *   actual break is worse, the box is laid out again.
+ * - Pass 2: Break at the EarlyBreak instead of waiting for space
+ *   exhaustion. The box around it then weighs that break like any other.
  *
  * @returns {BlockContainerAlgorithm} Block container layout algorithm
  */
@@ -70,7 +68,7 @@ export class BlockContainerAlgorithm {
 	#node;
 	#constraintSpace;
 	#breakToken;
-	#earlyBreakTarget;
+	#earlyBreak;
 
 	// Cross-phase state (persist across #setup → layoutChildren → #finalize)
 	#childFragments = [];
@@ -81,7 +79,6 @@ export class BlockContainerAlgorithm {
 	#margins;
 	#bestEarlyBreak = null;
 	#breakScore = BreakScore.PERFECT;
-	#earlyBreakForChild = null;
 	#startIndex = 0;
 	#hasSeenAllChildren = false;
 	#isAtBlockEnd = false;
@@ -101,18 +98,20 @@ export class BlockContainerAlgorithm {
 	// measured viewport coordinates and fragmentainer coordinates.
 	#floatContext = null;
 	#ownsFloats = false;
+	// The context's floats when this box shares it, for laying the box out again.
+	#floatsBefore = null;
 
 	/**
 	 * @param {LayoutNode} node - Block container to lay out
 	 * @param {ConstraintSpace} constraintSpace - Available fragmentainer space
 	 * @param {BlockBreakToken|null} breakToken - Previous block continuation
-	 * @param {EarlyBreak|null} [earlyBreakTarget] - Selected second-pass breakpoint
+	 * @param {EarlyBreak|null} [earlyBreak] - Child of the box to break before
 	 */
-	constructor(node, constraintSpace, breakToken, earlyBreakTarget = null) {
+	constructor(node, constraintSpace, breakToken, earlyBreak = null) {
 		this.#node = node;
 		this.#constraintSpace = constraintSpace;
 		this.#breakToken = breakToken;
-		this.#earlyBreakTarget = earlyBreakTarget;
+		this.#earlyBreak = earlyBreak;
 		this.#containerBoxStart = (node.paddingBlockStart || 0) + (node.borderBlockStart || 0);
 		this.#containerBoxEnd = (node.paddingBlockEnd || 0) + (node.borderBlockEnd || 0);
 		this.#isClone = node.boxDecorationBreak === BOX_DECORATION_CLONE;
@@ -145,12 +144,27 @@ export class BlockContainerAlgorithm {
 		this.#setup();
 		if (breakToken?.continuesAsOverflow) this.#setupPastBlockEnd();
 		yield* this.runBeforeChildren();
-		// `yield*` evaluates to the inner generator's return value. `layoutChildren`
-		// may return an earlyBreak signal ({ earlyBreak, fragment: null, breakToken: null })
-		// that must propagate to the driver — otherwise the two-pass retry never fires.
-		const earlyBreakSignal = yield* this.layoutChildren();
-		if (earlyBreakSignal) return earlyBreakSignal;
+		const stoppedAt = yield* this.layoutChildren();
+		if (stoppedAt) return yield* this.#layoutToEarlyBreak(stoppedAt);
 		return this.#finalize();
+	}
+
+	/**
+	 * Lay the box out again, up to the best break found in it.
+	 *
+	 * @param {LayoutNode} stoppedAt - The last child that was laid out
+	 */
+	#layoutToEarlyBreak(stoppedAt) {
+		const { children, context } = this.#node;
+		const laidOut = children.slice(this.#startIndex, children.indexOf(stoppedAt) + 1);
+		for (const child of laidOut) context.handlers.discardLayout(child);
+		if (!this.#ownsFloats) Object.assign(this.#floatContext, this.#floatsBefore);
+		return new BlockContainerAlgorithm(
+			this.#node,
+			this.#constraintSpace,
+			this.#breakToken,
+			this.#bestEarlyBreak,
+		).layout();
 	}
 
 	#hasConsumedExtent() {
@@ -679,6 +693,10 @@ export class BlockContainerAlgorithm {
 		const isRoot = !floatContext || this.#node.establishesBlockFormattingContext;
 		this.#ownsFloats = isRoot;
 		this.#floatContext = isRoot ? { delta: floatContext?.delta ?? null, ends: [], pushedSides: new Set() } : floatContext;
+		if (!isRoot) {
+			const { delta, ends, pushedSides } = floatContext;
+			this.#floatsBefore = { delta, ends: [...ends], pushedSides: new Set(pushedSides) };
+		}
 	}
 
 	#measuredLineStart(child, index = 0) {
@@ -759,7 +777,7 @@ export class BlockContainerAlgorithm {
 			fragmentainerContentStart: isFirst ? start + marginStart : this.#constraintSpace.fragmentainerContentStart,
 			isAtFragmentainerStart: isFirst,
 		});
-		const offered = yield new LayoutOffer(child, space, token, null, () => isMoved);
+		const offered = yield new LayoutOffer(child, space, token, () => isMoved);
 		if (offered && !offered.fragment && !offered.isPushed) {
 			removedFloats.add(child);
 			this.#leaveOut(child, offered.breakToken);
@@ -771,8 +789,9 @@ export class BlockContainerAlgorithm {
 			if (room > FLOAT_FIT_TOLERANCE) pushedFloats.add(child);
 			return push();
 		}
-		const result = offered?.fragment ? offered : yield new LayoutRequest(child, space, resumed, null);
-		if (!resumed && !isFirst && result.breakToken && result.fragment.blockSize === 0) {
+		const result = offered?.fragment ? offered : yield new LayoutRequest(child, space, resumed);
+		const isPoorBreak = result.fragment.blockSize === 0 || result.breakScore >= BreakScore.VIOLATING_BREAK_AVOID;
+		if (!resumed && !isFirst && result.breakToken && isPoorBreak) {
 			handlers.discardLayout(child);
 			pushedFloats.add(child);
 			return push();
@@ -815,7 +834,6 @@ export class BlockContainerAlgorithm {
 		const node = this.#node;
 		const constraintSpace = this.#constraintSpace;
 		const breakToken = this.#breakToken;
-		const earlyBreakTarget = this.#earlyBreakTarget;
 
 		if (breakToken) {
 			// Resumption: skip children before the first child break token.
@@ -852,14 +870,6 @@ export class BlockContainerAlgorithm {
 
 		this.#containerOffsetInFragmentainer = constraintSpace.blockOffsetInFragmentainer;
 		this.#enterFloatContext();
-
-		if (
-			earlyBreakTarget &&
-			earlyBreakTarget.node === node &&
-			earlyBreakTarget.type === EARLY_BREAK_INSIDE
-		) {
-			this.#earlyBreakForChild = earlyBreakTarget.childEarlyBreak;
-		}
 	}
 
 	*runBeforeChildren() {
@@ -929,35 +939,17 @@ export class BlockContainerAlgorithm {
 		return this.#blockOffset >= this.#remainingExtent(used) ? 0 : this.#containerBoxEnd;
 	}
 
-	#earlyBreakTargetForChild() {
-		// Forward the incoming target only when it names a descendant of this
-		// container. A target naming THIS container is already unwrapped into
-		// #earlyBreakForChild by #setup, so there is nothing left to forward.
-		const target = this.#earlyBreakTarget;
-		if (!target || target.node === this.#node) return null;
-		return target;
-	}
-
-	#shouldHonorEarlyBreakBefore(child) {
-		return (
-			this.#earlyBreakForChild &&
-			this.#earlyBreakForChild.node === child &&
-			this.#earlyBreakForChild.type === EARLY_BREAK_BEFORE &&
-			this.#blockOffset > 0
-		);
-	}
-
-	#namedPageChanged(child, prevChild, childBT) {
+	#namedPageChanged(child, prevInFlow, childBT) {
 		if (
 			this.#constraintSpace.fragmentationType !== FRAGMENTATION_PAGE ||
-			!prevChild ||
+			!prevInFlow ||
 			childBT ||
 			!this.#hasPlacedContent()
 		) {
 			return false;
 		}
 		const inherited = this.#node.usedPage ?? this.#node.page;
-		return (edgePage(prevChild, true) ?? inherited) !== (edgePage(child) ?? inherited);
+		return (edgePage(prevInFlow, true) ?? inherited) !== (edgePage(child) ?? inherited);
 	}
 
 	#buildChildConstraint(remainingSpace, collapseAdj) {
@@ -1016,29 +1008,23 @@ export class BlockContainerAlgorithm {
 		);
 	}
 
-	#earlyBreakIfBetter(adjustedScore) {
-		// Return an EarlyBreak retry target when a better (lower-score) break was
-		// recorded earlier in this container; otherwise null to break at the
-		// current point. When an earlyBreakTarget is already set this is the
-		// second pass, whose retry is single-shot: re-emitting an early break
-		// would leave a null fragment unresolved, so break here instead.
-		if (this.#earlyBreakTarget) return null;
-		if (!this.#bestEarlyBreak || this.#bestEarlyBreak.score >= adjustedScore) {
-			return null;
-		}
-		const earlyBreak = new EarlyBreak(
-			this.#node,
-			this.#bestEarlyBreak.score,
-			EARLY_BREAK_INSIDE,
-		);
-		earlyBreak.childEarlyBreak = this.#bestEarlyBreak;
-		return earlyBreak;
+	/** Whether a break found earlier in the box is better than one of this score. */
+	#hasBetterBreak(score) {
+		return !this.#earlyBreak && this.#bestEarlyBreak?.score < score;
+	}
+
+	/**
+	 * What a break in this box scores in the box around it. All breaks in a
+	 * `break-inside: avoid` box violate that alike, which says nothing about
+	 * which of them is best.
+	 */
+	#scoreForParent(score) {
+		return applyBreakInsideAvoid(this.#node, score, this.#constraintSpace.fragmentationType);
 	}
 
 	#scoreBreakBetween(prevChild, nextChild) {
-		const fragType = this.#constraintSpace.fragmentationType;
-		const score = scoreClassABreak(prevChild, nextChild, fragType);
-		return applyBreakInsideAvoid(this.#node, this.#spanningCellScore(nextChild, score), fragType);
+		const score = scoreClassABreak(prevChild, nextChild, this.#constraintSpace.fragmentationType);
+		return this.#spanningCellScore(nextChild, score);
 	}
 
 	/**
@@ -1065,12 +1051,12 @@ export class BlockContainerAlgorithm {
 		return token && !token.isBreakBefore ? token : BlockBreakToken.createBreakBefore(child);
 	}
 
+	/** @returns {LayoutNode|null} The next child when an earlier break is better */
 	#breakBetween(prevChild, nextChild) {
 		const score = this.#scoreBreakBetween(prevChild, nextChild);
-		const earlyBreak = this.#earlyBreakIfBetter(score);
-		if (earlyBreak) return { fragment: null, breakToken: null, earlyBreak };
+		if (this.#hasBetterBreak(score)) return nextChild;
 		this.#childBreakTokens.push(this.#tokenBefore(nextChild));
-		this.#breakScore = score;
+		this.#breakScore = this.#scoreForParent(score);
 		return null;
 	}
 
@@ -1094,22 +1080,12 @@ export class BlockContainerAlgorithm {
 		);
 	}
 
-	/** The child before `children[index]` that this fragment has in flow. */
-	#previousChild(index) {
-		const { children } = this.#node;
-		for (let i = index - 1; i >= this.#startIndex; i--) {
-			if (!children[i].isAbsolutelyPositioned) return children[i];
-		}
-		return null;
-	}
-
-	#updateBestEarlyBreak(i) {
-		const prevChild = this.#previousChild(i);
-		if (
-			this.#constraintSpace.fragmentationType === FRAGMENTATION_NONE ||
-			!prevChild ||
-			!this.#hasPlacedContent()
-		) {
+	#updateBestEarlyBreak(prevInFlow, child) {
+		// §4.1: a break point is between boxes in the flow, which floats are not.
+		const hasPlacedInFlow = this.#childFragments.some(
+			({ blockSize, isFloat, isAbsolute }) => blockSize > 0 && !isFloat && !isAbsolute,
+		);
+		if (this.#constraintSpace.fragmentationType === FRAGMENTATION_NONE || !prevInFlow || !hasPlacedInFlow) {
 			return;
 		}
 		// Repeated page headers: a prefix without placed body rows leaves the
@@ -1123,34 +1099,26 @@ export class BlockContainerAlgorithm {
 			return;
 		}
 
-		const children = this.#node.children;
-		const child = children[i];
-		const score = this.#scoreBreakBetween(prevChild, child);
-		const candidate = new EarlyBreak(child, score, EARLY_BREAK_BEFORE);
+		const candidate = new EarlyBreak(child, this.#scoreBreakBetween(prevInFlow, child));
 		if (isBetterBreak(candidate, this.#bestEarlyBreak)) {
 			this.#bestEarlyBreak = candidate;
 		}
 	}
 
 	#childBreakScore(result) {
-		// CSS Fragmentation §2.1/§4.3: forced breaks override avoidance only
-		// when no independent in-flow branch still has an unforced break.
-		if (this.#hasOnlyForcedInFlowBreaks(result.breakToken)) return BreakScore.PERFECT;
 		// Quality of the break this child produced, as seen from this container:
 		// orphans/widows violations are reported by inline content and nested
-		// block containers; any break inside a break-inside:avoid container is
-		// itself a violation regardless of the child's own score.
-		return applyBreakInsideAvoid(
-			this.#node,
-			this.#spanningCellScore(result.fragment.node, result.breakScore ?? BreakScore.PERFECT),
-			this.#constraintSpace.fragmentationType,
-		);
+		// block containers.
+		return this.#spanningCellScore(result.fragment.node, result.breakScore ?? BreakScore.PERFECT);
 	}
 
 	#hasOnlyForcedInFlowBreaks(token) {
 		if (!token?.continuesInFlow) return false;
 		if (token.isForcedBreak) return true;
-		const children = token.childBreakTokens?.filter((child) => child.continuesInFlow) || [];
+		// A row's items are as tall as the row, so one without content left only
+		// goes on because another does.
+		const children = token.childBreakTokens?.filter((child) =>
+			child.continuesInFlow && !(child.hasSeenAllChildren && child.childBreakTokens.length === 0)) || [];
 		return children.length > 0 &&
 			children.every((child) => this.#hasOnlyForcedInFlowBreaks(child));
 	}
@@ -1165,19 +1133,17 @@ export class BlockContainerAlgorithm {
 	 * The token for a break before a child, or null to place the child here.
 	 *
 	 * @param {LayoutNode} child
-	 * @param {{ token: BlockBreakToken|null, isStarted: boolean, isTaken: boolean, isFirstInFlow: boolean, marginOverflowed: boolean, blockOffsetBeforeMargin: number, prevChild: LayoutNode|null }} position
+	 * @param {{ token: BlockBreakToken|null, isStarted: boolean, isTaken: boolean, isFirstInFlow: boolean, marginOverflowed: boolean, blockOffsetBeforeMargin: number, prevInFlow: LayoutNode|null }} position
 	 * @param {boolean} isTooTall
 	 * @returns {BlockBreakToken|null}
 	 */
 	#breakBefore(child, position, isTooTall) {
 		if (this.#constraintSpace.isFullyReserved) return position.token ?? BlockBreakToken.createBreakBefore(child);
-		if (position.marginOverflowed || this.#shouldHonorEarlyBreakBefore(child)) {
-			return this.#tokenBefore(child);
-		}
+		if (position.marginOverflowed || this.#earlyBreak?.node === child) return this.#tokenBefore(child);
 		return this.#forcedBreakBefore(child, position) ?? (isTooTall ? this.#tokenBefore(child) : null);
 	}
 
-	#forcedBreakBefore(child, { token, isStarted, isTaken, isFirstInFlow, blockOffsetBeforeMargin, prevChild }) {
+	#forcedBreakBefore(child, { token, isStarted, isTaken, isFirstInFlow, blockOffsetBeforeMargin, prevInFlow }) {
 		if (isTaken) return null;
 		// CSS Break §4.1: even a zero-height sibling creates a class A break.
 		// A break-before token has already consumed this boundary.
@@ -1189,7 +1155,7 @@ export class BlockContainerAlgorithm {
 			if (isForcedBreakValue(before)) return BlockBreakToken.createBreakBefore(child, true, before);
 		}
 		// CSS Paged Media §8.1: a change in the used `page` value forces a page break.
-		if (this.#namedPageChanged(child, prevChild, isStarted || token?.isDeferred)) {
+		if (this.#namedPageChanged(child, prevInFlow, isStarted || token?.isDeferred)) {
 			return BlockBreakToken.createBreakBefore(child, true);
 		}
 		return null;
@@ -1243,8 +1209,7 @@ export class BlockContainerAlgorithm {
 			return room <= 0 || (isMonolithic(child) && getMonolithicBlockSize(child, space) > room);
 		};
 
-		const target = this.#earlyBreakTargetForChild();
-		const offered = yield new LayoutOffer(child, constraintSpace, started, target, isPushed);
+		const offered = yield new LayoutOffer(child, constraintSpace, started, isPushed);
 		if (offered && !offered.fragment && !offered.isPushed) {
 			this.#leaveOut(child, offered.breakToken);
 			return;
@@ -1255,7 +1220,7 @@ export class BlockContainerAlgorithm {
 			return;
 		}
 
-		const result = offered ?? (yield new LayoutRequest(child, constraintSpace, started, target));
+		const result = offered ?? (yield new LayoutRequest(child, constraintSpace, started));
 		const { fragment, breakToken } = result;
 		if (canPush && breakToken?.continuesOwnBox) {
 			const score = applyBreakInsideAvoid(child, result.breakScore ?? BreakScore.PERFECT, fragmentationType);
@@ -1313,6 +1278,7 @@ export class BlockContainerAlgorithm {
 		});
 	}
 
+	/** @returns {Generator<LayoutRequest, LayoutNode|null>} The child reached when an earlier break is better */
 	*layoutChildren() {
 		const node = this.#node;
 		const breakToken = this.#breakToken;
@@ -1327,6 +1293,7 @@ export class BlockContainerAlgorithm {
 		let placedInFlow = false;
 		// The child whose end reached the end of the fragmentainer.
 		let lastFitting = null;
+		let prevInFlow = null;
 
 		// A full prefix sum would measure every sibling again on each width
 		// change. Accumulate the same estimate from this page's resume point.
@@ -1334,7 +1301,7 @@ export class BlockContainerAlgorithm {
 			node.element &&
 			children.length >= MIN_CHILDREN_FOR_ESTIMATE &&
 			this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE &&
-			!this.#earlyBreakTarget;
+			!this.#earlyBreak;
 		const scoringStart =
 			(this.#constraintSpace.fragmentainerBlockSize - this.#containerOffsetInFragmentainer) *
 			SCORING_SKIP_THRESHOLD;
@@ -1363,7 +1330,7 @@ export class BlockContainerAlgorithm {
 					isStarted: !!childBreakToken,
 					isFirstInFlow: !placedInFlow && !this.#hasPlacedContent(),
 					blockOffsetBeforeMargin: this.#blockOffset,
-					prevChild: this.#previousChild(i),
+					prevInFlow,
 				});
 				if (forced) {
 					this.#childBreakTokens.push(forced);
@@ -1384,12 +1351,10 @@ export class BlockContainerAlgorithm {
 			if (effectiveChildBreakToken?.isAtBlockEnd) {
 				const constraintSpace = this.#buildChildConstraint(this.#remainingSpace(), 0);
 				const isPushed = lastFitting !== null || this.#constraintSpace.isFullyReserved;
-				const target = this.#earlyBreakTargetForChild();
 				const offered = yield new LayoutOffer(
 					child,
 					constraintSpace,
 					effectiveChildBreakToken,
-					target,
 					() => isPushed,
 				);
 				if (offered && !offered.isPushed && !offered.fragment) {
@@ -1401,11 +1366,12 @@ export class BlockContainerAlgorithm {
 					// Only its overflow continues, in a flow parallel to the content
 					// after it (§2.1): having no extent, it advances nothing.
 					const result = offered ??
-						(yield new LayoutRequest(child, constraintSpace, effectiveChildBreakToken, target));
+						(yield new LayoutRequest(child, constraintSpace, effectiveChildBreakToken));
 					result.fragment.blockOffset = this.#blockOffset;
 					this.#childFragments.push(result.fragment);
 					if (result.breakToken) this.#childBreakTokens.push(result.breakToken);
 				}
+				prevInFlow = child;
 				continue;
 			}
 
@@ -1438,9 +1404,7 @@ export class BlockContainerAlgorithm {
 			if (marginOverflowed) childConstraint.availableBlockSize = 0;
 			const isWaiting = !!childBreakToken?.isDeferred;
 			const { isFullyReserved } = this.#constraintSpace;
-			const prevChild = this.#previousChild(i);
 
-			const target = this.#earlyBreakTargetForChild();
 			const isTaken = this.#constraintSpace.isBreakBeforeTaken && child === edgeChild(node);
 			childConstraint.isBreakBeforeTaken = isTaken || !!childBreakToken;
 			const position = {
@@ -1450,14 +1414,13 @@ export class BlockContainerAlgorithm {
 				isFirstInFlow,
 				marginOverflowed,
 				blockOffsetBeforeMargin,
-				prevChild,
+				prevInFlow,
 			};
 			// Lines of text belong to the box around them, which handlers have seen.
 			const offered = child.isInlineNode ? null : yield new LayoutOffer(
 				child,
 				childConstraint,
 				isWaiting ? childBreakToken : effectiveChildBreakToken,
-				target,
 				lastFitting ? () => true : (space) => {
 					const room = space === childConstraint ? remainingSpace : space.availableBlockSize;
 					const isTooTall = this.#isTooTallToPlace(child, effectiveChildBreakToken, room);
@@ -1491,9 +1454,8 @@ export class BlockContainerAlgorithm {
 					// Margins adjoining a break are truncated.
 					this.#blockOffset = blockOffsetBeforeMargin;
 					if (isFullyReserved) this.#margins.restoreMarginBefore(consumedPrevMarginEnd, bodyMarginOffset);
-				} else if (this.#shouldHonorEarlyBreakBefore(child)) {
-					this.#breakScore = this.#earlyBreakForChild.score;
 				}
+				if (!isFullyReserved && !outgoing.isForcedBreak) return this.#breakBetween(prevInFlow, child);
 				this.#childBreakTokens.push(outgoing);
 				break;
 			}
@@ -1507,16 +1469,18 @@ export class BlockContainerAlgorithm {
 			// Breaking before a deferred child would drop the place of the
 			// siblings that carried on past it.
 			if (i >= resumedThrough && (!estimateBreaks || estimatedSize >= scoringStart)) {
-				this.#updateBestEarlyBreak(i);
+				this.#updateBestEarlyBreak(prevInFlow, child);
 			}
 
-			// Early-break target: only the block it names honors it.
 			const result = placed ??
-				(yield new LayoutRequest(child, childConstraint, effectiveChildBreakToken, target));
+				(yield new LayoutRequest(child, childConstraint, effectiveChildBreakToken));
+			// CSS Fragmentation §2.1/§4.3: forced breaks override avoidance only
+			// when no independent in-flow branch still has an unforced break.
+			const isForcedInside = this.#hasOnlyForcedInFlowBreaks(result.breakToken);
 
 			if (isWaiting && result.breakToken?.continuesInFlow) {
-				const isPoorBreak =
-					result.fragment.blockSize === 0 || this.#childBreakScore(result) > BreakScore.PERFECT;
+				const isPoorBreak = result.fragment.blockSize === 0 ||
+					(!isForcedInside && this.#scoreForParent(this.#childBreakScore(result)) > BreakScore.PERFECT);
 				if (isPoorBreak && !effectiveChildBreakToken && this.#hasContentAbove()) {
 					this.#blockOffset = blockOffsetBeforeMargin;
 					this.#margins.restoreMarginBefore(consumedPrevMarginEnd, bodyMarginOffset);
@@ -1529,19 +1493,17 @@ export class BlockContainerAlgorithm {
 				result.breakToken.isDeferred = true;
 			}
 
-			// A zero-height prefix (e.g. an empty anchor) would still paint the
-			// list marker. Resume the whole item with its first line.
-			if (
+			const isUnplaced =
 				result.breakToken?.continuesInFlow &&
 				result.fragment.blockSize === 0 &&
 				!effectiveChildBreakToken &&
-				child.display?.endsWith("list-item") &&
-				this.#hasContentAbove() &&
-				!this.#hasOnlyForcedInFlowBreaks(result.breakToken)
-			) {
+				!isForcedInside;
+			// A zero-height prefix (e.g. an empty anchor) would still paint the
+			// list marker. Resume the whole item with its first line.
+			if (isUnplaced && child.display?.endsWith("list-item") && this.#hasContentAbove()) {
 				this.#blockOffset = blockOffsetBeforeMargin;
 				handlers.discardLayout(child);
-				return this.#breakBetween(prevChild, child);
+				return this.#breakBetween(prevInFlow, child);
 			}
 
 			const truncatesMargin = (childMarginBefore) =>
@@ -1606,15 +1568,20 @@ export class BlockContainerAlgorithm {
 				// A violating child break (orphans/widows, or any break inside a
 				// break-inside:avoid container) can be improved by breaking at an
 				// earlier Class A breakpoint — retry there when one scored better.
-				const childBreakScore = this.#childBreakScore(result);
-				const earlyBreak = this.#earlyBreakIfBetter(childBreakScore);
-				if (earlyBreak) {
-					return { fragment: null, breakToken: null, earlyBreak };
+				// With nothing of the child placed, the break is the one before it.
+				if (!isForcedInside) {
+					const score = Math.max(
+						this.#childBreakScore(result),
+						isUnplaced ? this.#scoreBreakBetween(prevInFlow, child) : BreakScore.PERFECT,
+					);
+					if (this.#hasBetterBreak(score)) return child;
+					this.#breakScore = this.#scoreForParent(score);
 				}
 				this.#childBreakTokens.push(result.breakToken);
-				this.#breakScore = childBreakScore;
 				break;
 			}
+			// `float` has no effect on flex items.
+			if (!child.isOutOfFlow || (child.isFloating && !this.#margins.collapses)) prevInFlow = child;
 
 			const breakAfter = child.breakAfter;
 			const forcedBreak = isForcedBreakValue(breakAfter);

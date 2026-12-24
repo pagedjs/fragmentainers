@@ -9,7 +9,6 @@ import { FlowThreadNode } from "../layout/flow-thread-node.js";
 import { layoutItem, LayoutRequest } from "../layout/layout-request.js";
 import { BlockContainerAlgorithm } from "./block-container.js";
 
-/** @import { EarlyBreak } from "../fragmentation/break-scoring.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 
 export const ALGORITHM_FLEX = "FlexData";
@@ -39,7 +38,6 @@ export class FlexAlgorithm {
 	#startLine = 0;
 	#containerBreakToken = null;
 	#breakScore = BreakScore.PERFECT;
-	#earlyBreakTarget = null;
 	#boxStart = 0;
 	#boxEnd = 0;
 	#hasSeenAllChildren = true;
@@ -47,20 +45,15 @@ export class FlexAlgorithm {
 	#hasFixedBlockSize = false;
 	#needsBlockClip = false;
 
-	// Class A break scoring (earlyBreakTarget) is only implemented by
-	// BlockContainerAlgorithm — flex breaks at flex-line boundaries only.
-	// The target is forwarded to descendants so a nested block can honor it.
 	/**
 	 * @param {LayoutNode} node - Flex container to lay out
 	 * @param {ConstraintSpace} constraintSpace - Available fragmentainer space
 	 * @param {BlockBreakToken|null} breakToken - Previous flex continuation
-	 * @param {EarlyBreak|null} [earlyBreakTarget] - Descendant retry target
 	 */
-	constructor(node, constraintSpace, breakToken, earlyBreakTarget = null) {
+	constructor(node, constraintSpace, breakToken) {
 		this.#node = node;
 		this.#constraintSpace = constraintSpace;
 		this.#breakToken = breakToken;
-		this.#earlyBreakTarget = earlyBreakTarget;
 		if (breakToken?.algorithmData?.type === ALGORITHM_FLEX) {
 			this.#startLine = breakToken.algorithmData.flexLineIndex;
 		}
@@ -191,7 +184,7 @@ export class FlexAlgorithm {
 				containingBlockOffset: this.#constraintSpace.blockOffsetInFragmentainer,
 				fragmentationType: this.#constraintSpace.fragmentationType,
 			});
-			const result = yield* layoutItem(item, itemConstraint, token, this.#earlyBreakTarget);
+			const result = yield* layoutItem(item, itemConstraint, token);
 			if (!result.fragment) continue;
 			result.fragment.isAbsolute = true;
 			this.#lineFragments.push(result.fragment);
@@ -254,7 +247,7 @@ export class FlexAlgorithm {
 						: this.#constraintSpace.fragmentainerContentStart,
 			});
 
-			const result = yield* layoutItem(item, itemConstraint, itemBreakToken, this.#earlyBreakTarget);
+			const result = yield* layoutItem(item, itemConstraint, itemBreakToken);
 			if (!result.fragment) {
 				removedItems.push(item);
 				itemBreakTokens.push(result.breakToken && BlockBreakToken.createDeferred(result.breakToken));
@@ -334,12 +327,7 @@ export class FlexAlgorithm {
 				containingBlockOffset: this.#containingBlockOffset(),
 			});
 		}
-		const result = yield new LayoutRequest(
-			flowThread,
-			space,
-			contentToken,
-			this.#earlyBreakTarget,
-		);
+		const result = yield new LayoutRequest(flowThread, space, contentToken);
 
 		const fragment = new Fragment(
 			this.#node,
@@ -360,7 +348,11 @@ export class FlexAlgorithm {
 			fragment.breakToken = containerToken;
 		}
 
-		return { fragment, breakToken: fragment.breakToken || null };
+		const { fragmentationType } = this.#constraintSpace;
+		const breakScore = result.breakToken
+			? applyBreakInsideAvoid(this.#node, result.breakScore, fragmentationType)
+			: BreakScore.PERFECT;
+		return { fragment, breakToken: fragment.breakToken || null, breakScore };
 	}
 
 	/**

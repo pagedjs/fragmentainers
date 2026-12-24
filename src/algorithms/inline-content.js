@@ -189,9 +189,8 @@ export class InlineContentAlgorithm {
 	#remainingLines = 0;
 	#lineExtents = [];
 	#hasTrailingCollapsibleSpace = false;
+	#breakScore = BreakScore.PERFECT;
 
-	// Class A break scoring (earlyBreakTarget) is only implemented by
-	// BlockContainerAlgorithm — inline content emits its own breakScore.
 	/**
 	 * @param {LayoutNode} node - Inline container to lay out
 	 * @param {ConstraintSpace} constraintSpace - Available fragmentainer space
@@ -362,27 +361,18 @@ export class InlineContentAlgorithm {
 			this.#remainingLines > 0 && this.#constraintSpace.blockOffsetInFragmentainer === 0 ? 1 : 0;
 		let linesToPlace = Math.max(minLines, Math.min(this.#remainingLines, fittingLines));
 
-		// Orphans/widows clamping (CSS Fragmentation §4.4 Rule 3)
-		const contentWillBreak = linesToPlace < this.#remainingLines;
-		if (contentWillBreak && this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE) {
+		// Orphans/widows (CSS Fragmentation §4.4 Rule 3)
+		if (linesToPlace < this.#remainingLines && this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE) {
 			const orphans = this.#node.orphans || 2;
 			const widows = this.#node.widows || 2;
-
-			if (orphans + widows > this.#remainingLines) {
-				if (this.#remainingLines <= fittingLines) {
-					linesToPlace = this.#remainingLines;
-				}
-			} else {
-				if (linesToPlace < orphans && fittingLines >= orphans) {
-					linesToPlace = orphans;
-				}
-				const linesAfter = this.#remainingLines - linesToPlace;
-				if (linesAfter < widows && linesAfter > 0) {
-					const maxLines = this.#remainingLines - widows;
-					if (maxLines >= orphans && maxLines > 0) {
-						linesToPlace = maxLines;
-					}
-				}
+			// The lines between two breaks come after one and before the other.
+			const minimum = this.#consumedLines > 0 ? Math.max(orphans, widows) : orphans;
+			if (linesToPlace < minimum) {
+				this.#breakScore = BreakScore.VIOLATING_ORPHANS_WIDOWS;
+			} else if (this.#remainingLines - linesToPlace < widows) {
+				// With too few lines for both, Blink keeps the orphans and does not
+				// count the missing widows as a violation.
+				linesToPlace = Math.max(this.#remainingLines - widows, orphans);
 			}
 		}
 
@@ -479,8 +469,6 @@ export class InlineContentAlgorithm {
 			}
 		}
 
-		let breakScore = BreakScore.PERFECT;
-
 		if (actuallyRemains) {
 			const inlineToken = new InlineBreakToken(this.#node);
 			inlineToken.itemIndex = this.#itemIndex;
@@ -498,26 +486,12 @@ export class InlineContentAlgorithm {
 			}
 
 			fragment.breakToken = inlineToken;
-
-			// Score the break for orphans/widows (CSS Fragmentation §4.4 Rule 3)
-			if (this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE) {
-				const orphans = this.#node.orphans || 2;
-				const widows = this.#node.widows || 2;
-				const linesPlaced = this.#lineFragments.length;
-				const totalLinesInElement = this.#consumedLines + this.#remainingLines;
-				const linesAfterBreak = this.#remainingLines - linesPlaced;
-
-				if (totalLinesInElement > 0) {
-					if (orphans + widows > totalLinesInElement) {
-						// Fewer lines than constraints — should keep all together
-						breakScore = BreakScore.VIOLATING_ORPHANS_WIDOWS;
-					} else if (linesPlaced < orphans || linesAfterBreak < widows) {
-						breakScore = BreakScore.VIOLATING_ORPHANS_WIDOWS;
-					}
-				}
-			}
 		}
 
-		return { fragment, breakToken: fragment.breakToken || null, breakScore };
+		return {
+			fragment,
+			breakToken: fragment.breakToken || null,
+			breakScore: actuallyRemains ? this.#breakScore : BreakScore.PERFECT,
+		};
 	}
 }
