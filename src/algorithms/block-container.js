@@ -15,6 +15,7 @@ import { LayoutOffer, LayoutRequest } from "../layout/layout-request.js";
 import {
 	childBlockAdvance,
 	getMonolithicBlockSize,
+	isClippedAway,
 	isMonolithic,
 	MIN_CHILDREN_FOR_ESTIMATE,
 } from "../layout/layout-helpers.js";
@@ -499,7 +500,7 @@ export class BlockContainerAlgorithm {
 			containerToken.isDeferred = contentDone && !this.#isAtBlockEnd && this.#holdsDeferred;
 			containerToken.isAtBlockEnd =
 				this.#isAtBlockEnd || (contentDone && !containerToken.isDeferred);
-			fragment.breakToken = containerToken;
+			if (!isClippedAway(containerToken)) fragment.breakToken = containerToken;
 		}
 
 		if (breakToken || fragment.breakToken) this.#recordTableGrid(fragment);

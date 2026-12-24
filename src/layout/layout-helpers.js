@@ -17,6 +17,7 @@
 import { collapseMargins } from "./margin-collapsing.js";
 
 /** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
+/** @import { BlockBreakToken } from "../fragmentation/tokens.js" */
 /** @import { LayoutNode } from "./layout-node-base.js" */
 /** @import { DOMLayoutNode } from "./layout-node.js" */
 
@@ -61,6 +62,23 @@ export function isMonolithic(node) {
  */
 export function isMeasuredWhole(node) {
 	return node.isTable || isMonolithic(node);
+}
+
+/**
+ * Whether all that a box carries on to the next fragmentainer is overflow it
+ * clips. A child that a handler moved is placed outside the box, and one that
+ * is absolutely positioned can have its containing block outside.
+ * @param {BlockBreakToken} token
+ * @returns {boolean}
+ */
+export function isClippedAway(token) {
+	const { node, isAtBlockEnd } = token;
+	if (!isAtBlockEnd || !node.clipsBlockOverflow) return false;
+	const canEscape = (child) =>
+		child.isDeferred ||
+		(node.position === "static" && child.node.position === "absolute") ||
+		child.childBreakTokens?.some(canEscape);
+	return !token.childBreakTokens.some(canEscape);
 }
 
 /**

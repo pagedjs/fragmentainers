@@ -54,6 +54,18 @@ test.describe("Parallel-flow continuation", () => {
 			({ streams }) => streams.find((stream) => stream.name === name)?.items ?? [],
 		);
 
+	for (const display of ["block", "flex"]) {
+		test(`drops the overflow a ${display} box clips`, async ({ page }) => {
+			const box = (children) =>
+				`<div class="fixed" style="display:${display};overflow:clip">${children}</div>`;
+			const clipped = await layout(page, box('<div style="height:300px"></div>'));
+			const escaping = await layout(page, box('<div style="position:absolute;height:300px"></div>'));
+
+			expect(clipped.pages).toHaveLength(1);
+			expect(escaping.pages.length).toBeGreaterThan(1);
+		});
+	}
+
 	test("keeps an earlier overflow moving after the following sibling completes", async ({ page }) => {
 		const result = await layout(
 			page,

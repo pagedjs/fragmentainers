@@ -140,6 +140,10 @@ export class LayoutNode {
 	get hasOverflowHidden() {
 		return false;
 	}
+	/** Whether content past the box's block-end is out of sight. */
+	get clipsBlockOverflow() {
+		return false;
+	}
 	get hasExplicitBlockSize() {
 		return false;
 	}

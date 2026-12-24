@@ -397,6 +397,10 @@ export class DOMLayoutNode extends LayoutNode {
 		return cssKeyword(this.#style(OVERFLOW_BLOCK), "visible") === "hidden";
 	}
 
+	get clipsBlockOverflow() {
+		return cssKeyword(this.#style(OVERFLOW_BLOCK), "visible") !== "visible";
+	}
+
 	get hasExplicitBlockSize() {
 		if (!HAS_TYPED_OM) return false;
 		// A resolvable px length is an explicit block-size; percent (auto-behaving)

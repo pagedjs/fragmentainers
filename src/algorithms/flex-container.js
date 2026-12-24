@@ -6,6 +6,7 @@ import {
 import { Fragment } from "../fragmentation/fragment.js";
 import { applyBreakInsideAvoid, BreakScore } from "../fragmentation/break-scoring.js";
 import { FlowThreadNode } from "../layout/flow-thread-node.js";
+import { isClippedAway } from "../layout/layout-helpers.js";
 import { layoutItem, LayoutRequest } from "../layout/layout-request.js";
 import { containingBlockOffset, layoutAbsoluteChildren } from "./absolute-children.js";
 import { BlockContainerAlgorithm } from "./block-container.js";
@@ -487,7 +488,7 @@ export class FlexAlgorithm {
 					];
 				}
 			}
-			fragment.breakToken = this.#containerBreakToken;
+			if (!isClippedAway(this.#containerBreakToken)) fragment.breakToken = this.#containerBreakToken;
 		}
 		const breakScore = fragment.breakToken
 			? applyBreakInsideAvoid(this.#node, this.#breakScore, fragmentationType)
