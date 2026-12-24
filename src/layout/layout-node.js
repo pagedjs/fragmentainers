@@ -675,6 +675,12 @@ export class DOMLayoutNode extends LayoutNode {
 		return this.#boxStyle?.marginBlockEnd ?? 0;
 	}
 
+	/** Used inline margins of a laid-out box, both sides added up. */
+	get marginInlineSize() {
+		const { marginInlineStart, marginInlineEnd } = getComputedStyle(this.element);
+		return parseFloat(marginInlineStart) + parseFloat(marginInlineEnd);
+	}
+
 	get paddingBlockStart() {
 		return this.#paddingBlockSide(0);
 	}

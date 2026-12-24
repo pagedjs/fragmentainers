@@ -5,6 +5,7 @@ import {
 } from "../fragmentation/constraint-space.js";
 import { Fragment } from "../fragmentation/fragment.js";
 import { applyBreakInsideAvoid, BreakScore } from "../fragmentation/break-scoring.js";
+import { forcedBreakBetween } from "../layout/break-propagation.js";
 import { FlowThreadNode } from "../layout/flow-thread-node.js";
 import { isClippedAway } from "../layout/layout-helpers.js";
 import { layoutItem, LayoutRequest } from "../layout/layout-request.js";
@@ -85,12 +86,7 @@ export class FlexAlgorithm {
 			return yield* new BlockContainerAlgorithm(this.#node, this.#constraintSpace, token).layout();
 		}
 
-		const flexLines = groupFlexLines(
-			this.#node.children.filter((child) => !child.isAbsolutelyPositioned),
-			this.#node.flexWrap,
-			this.#constraintSpace,
-			this.#node.columnGap ?? 0,
-		);
+		const flexLines = groupFlexLines(this.#node);
 		yield* this.layoutRowLines(flexLines);
 		return yield* this.#buildOutput(flexLines.length);
 	}
@@ -136,19 +132,22 @@ export class FlexAlgorithm {
 
 			if (lineIdx + 1 >= flexLines.length) break;
 
+			const nextItems = flexLines[lineIdx + 1];
+			const forcedBreak = forcedBreakBetween(lineItems, nextItems);
+
 			// Class A break between flex lines: if next line doesn't fit, bail.
 			// The gutter is suppressed at the break, as between grid tracks
 			// (CSS Grid 2 §11.1).
 			if (
 				this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE &&
-				this.#blockOffset + rowGap >=
-					this.#constraintSpace.availableBlockSize - this.#reservedBoxEnd()
+				(forcedBreak || this.#blockOffset + rowGap >=
+					this.#constraintSpace.availableBlockSize - this.#reservedBoxEnd())
 			) {
 				this.#hasSeenAllChildren = false;
 				this.#containerBreakToken = this.#buildContainerBreakTokenForLine(
 					lineIdx + 1,
-					[],
-					flexLines[lineIdx + 1][0],
+					forcedBreak ? [forcedBreak] : [],
+					nextItems[0],
 				);
 				break;
 			}
@@ -189,6 +188,7 @@ export class FlexAlgorithm {
 				blockOffsetInFragmentainer: itemOffset,
 				containingBlockOffset: containingBlockOffset(this.#node, this.#constraintSpace, this.#breakToken),
 				fragmentationType: this.#constraintSpace.fragmentationType,
+				isNewFormattingContext: true,
 				fragmentainerContentStart:
 					this.#constraintSpace.isAtFragmentainerStart && this.#lineFragments.length === 0
 						? itemOffset
@@ -502,8 +502,9 @@ export class FlexAlgorithm {
  * For nowrap: all items on one line.
  * For wrap: split when cumulative inline size exceeds available space.
  */
-function groupFlexLines(children, flexWrap, constraintSpace, gap) {
-	if (flexWrap === "nowrap") {
+function groupFlexLines(node) {
+	const children = node.children.filter((child) => !child.isAbsolutelyPositioned);
+	if (node.flexWrap === "nowrap") {
 		return [children];
 	}
 
@@ -514,10 +515,11 @@ function groupFlexLines(children, flexWrap, constraintSpace, gap) {
 	const lines = [];
 	let currentLine = [];
 	let currentWidth = 0;
-	const available = constraintSpace.availableInlineSize;
+	const available = node.inlineSize - node.edges.inlineStart - node.edges.inlineEnd;
+	const gap = node.columnGap ?? 0;
 
 	for (const child of children) {
-		const itemWidth = child.inlineSize ?? available / children.length;
+		const itemWidth = (child.inlineSize ?? available / children.length) + (child.marginInlineSize ?? 0);
 		const hasItem = currentLine.length > 0;
 		const cumulative = hasItem ? currentWidth + gap + itemWidth : itemWidth;
 		if (hasItem && cumulative > available + 0.5) {

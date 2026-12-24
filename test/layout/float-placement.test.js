@@ -172,6 +172,20 @@ test("a box whose padding leaves no room for its first child resumes below the p
 	expect(pages.map(({ float, words }) => [float, words])).toEqual([[null, 0], [[0, 150], 2], [null, 3]]);
 });
 
+test("a float that starts an item of a moved grid row is placed on the page", async ({ page }) => {
+	const pages = await layout(
+		page,
+		`<div style="display: grid">
+			<p>${words(8)}</p>
+			<div style="break-inside: avoid"><div class="float" style="height: 60px"></div><p>${words(4)}</p></div>
+		</div>`,
+	);
+	expect(pages).toEqual([
+		{ float: null, words: 8, lines: 8 },
+		{ float: [0, 60], words: 4, lines: 4 },
+	]);
+});
+
 test("a BFC root keeps its bottom padding below a taller float", async ({ page }) => {
 	const blockSize = await page.evaluate(async () => {
 		const { Fragmenter } = await import("/src/index.js");

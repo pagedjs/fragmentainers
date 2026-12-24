@@ -1,4 +1,4 @@
-import { isForcedBreakValue } from "../fragmentation/tokens.js";
+import { BlockBreakToken, isForcedBreakValue } from "../fragmentation/tokens.js";
 
 /** @import { LayoutNode } from "./layout-node-base.js" */
 
@@ -44,6 +44,20 @@ export function propagatedBreakBefore(node) {
 export function propagatedBreakAfter(node) {
 	while (node && !isForcedBreakValue(node.breakAfter)) node = edgeChild(node, true);
 	return node?.breakAfter ?? null;
+}
+
+/**
+ * The forced break between two grid rows or flex lines, which take the break
+ * values of their items (CSS Grid 2 §12, CSS Flexbox §10).
+ *
+ * @param {LayoutNode[]} items - Items before the break opportunity.
+ * @param {LayoutNode[]} nextItems - Items after it.
+ * @returns {BlockBreakToken|null} Token for the break before `nextItems`.
+ */
+export function forcedBreakBetween(items, nextItems) {
+	const values = [...items.map(propagatedBreakAfter), ...nextItems.map(propagatedBreakBefore)];
+	const value = values.findLast(isForcedBreakValue);
+	return value ? BlockBreakToken.createBreakBefore(nextItems[0], true, value) : null;
 }
 
 /**

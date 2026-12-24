@@ -40,7 +40,6 @@ fragmentation:
     type: print
   - name: grid-monolithic-overflow-print
     type: print
-    skip: "a grid row of monolithic items is sliced at the page end"
 
 at-page:
   - name: awesome

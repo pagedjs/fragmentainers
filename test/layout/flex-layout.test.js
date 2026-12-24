@@ -548,6 +548,15 @@ test.describe("layoutFlexContainer", () => {
 		expect(result.nativeBlockSize).toBe(result.blockSizes[0]);
 	});
 
+	test("lines wrap at the container's content width, item margins included", async ({ page }) => {
+		const items = '<div style="height:60px;width:100px;margin:0 25px"></div>'.repeat(4);
+		const result = await layoutContainer(page, 400, `
+			<div style="display:flex;flex-wrap:wrap;box-sizing:border-box;width:400px;padding:0 50px">${items}</div>
+		`);
+
+		expect(result.blockSizes).toEqual([120]);
+	});
+
 	test("row-gap is dropped where the container breaks between lines", async ({ page }) => {
 		const result = await layoutContainer(page, 100, `
 			<div style="display:flex;flex-wrap:wrap;row-gap:50px">

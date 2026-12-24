@@ -271,12 +271,32 @@ test.describe("layoutGridContainer", () => {
 		expect(result.firstPageChildSizes).toEqual([40, 40, 40, 40]);
 	});
 
-	test("a row or flex line whose items avoid breaks moves whole", async ({ page }) => {
-		const item = '<div style="width:300px;height:60px;break-inside:avoid"></div>';
-		for (const style of ["display:grid;grid-template-columns:1fr 1fr", "display:flex;flex-wrap:wrap"]) {
-			const result = await layoutContainer(page, 100, `<div style="${style}">${item.repeat(4)}</div>`);
+	for (const itemStyle of ["break-inside:avoid", "overflow:hidden"]) {
+		test(`a row or flex line of items with ${itemStyle} moves whole`, async ({ page }) => {
+			const item = `<div style="width:300px;height:60px;${itemStyle}"></div>`;
+			for (const style of ["display:grid;grid-template-columns:1fr 1fr", "display:flex;flex-wrap:wrap"]) {
+				const result = await layoutContainer(page, 100, `<div style="${style}">${item.repeat(4)}</div>`);
 
-			expect(result.blockSizes).toEqual([60, 60]);
+				expect(result.blockSizes).toEqual([60, 60]);
+			}
+		});
+	}
+
+	test("a break value on any item forces a break between rows or flex lines", async ({ page }) => {
+		const item = (style) => `<div style="width:300px;height:40px;${style}"></div>`;
+		const nested = `<div style="width:300px;margin-top:10px;padding-top:10px;box-sizing:border-box">
+			<div style="height:20px;break-before:page"></div>
+		</div>`;
+		for (const style of ["display:grid;grid-template-columns:1fr 1fr", "display:flex;flex-wrap:wrap"]) {
+			for (const items of [
+				[item("break-after:page"), item(""), item(""), item("")],
+				[item(""), item(""), item(""), nested],
+			]) {
+				const result = await layoutContainer(page, 200, `<div style="${style}">${items.join("")}</div>`);
+
+				expect(result.blockSizes).toEqual([40, 40]);
+				expect(result.done).toBe(true);
+			}
 		}
 	});
 

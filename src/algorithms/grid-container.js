@@ -5,6 +5,7 @@ import {
 } from "../fragmentation/constraint-space.js";
 import { Fragment, hasHandlerLayout } from "../fragmentation/fragment.js";
 import { applyBreakInsideAvoid, BreakScore } from "../fragmentation/break-scoring.js";
+import { forcedBreakBetween } from "../layout/break-propagation.js";
 import { layoutItem } from "../layout/layout-request.js";
 import { EXTENT_TOLERANCE } from "../measurement/line-box.js";
 import { containingBlockOffset, layoutAbsoluteChildren } from "./absolute-children.js";
@@ -167,15 +168,18 @@ export class GridAlgorithm {
 
 			if (rowIdx + 1 >= gridRows.length) break;
 
+			const nextItems = gridRows[rowIdx + 1].items;
+			const forcedBreak = forcedBreakBetween(rowItems, nextItems);
+
 			// Class A break between grid rows: if next row doesn't fit, bail.
 			// The gutter is suppressed at the break (CSS Grid 2 §11.1).
 			if (
 				this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE &&
-				this.#blockOffset + rowGap >=
+				(forcedBreak || this.#blockOffset + rowGap >=
 					this.#constraintSpace.fragmentainerBlockSize -
-						this.#constraintSpace.blockOffsetInFragmentainer
+						this.#constraintSpace.blockOffsetInFragmentainer)
 			) {
-				this.#buildContainerBreakToken(rowIdx + 1, [], false, gridRows[rowIdx + 1].items[0]);
+				this.#buildContainerBreakToken(rowIdx + 1, forcedBreak ? [forcedBreak] : [], false, nextItems[0]);
 				break;
 			}
 			this.#blockOffset += rowGap;
@@ -210,6 +214,8 @@ export class GridAlgorithm {
 					this.#constraintSpace.blockOffsetInFragmentainer + blockOffset + marginStart,
 				containingBlockOffset: containingBlockOffset(this.#node, this.#constraintSpace, this.#breakToken),
 				fragmentationType: this.#constraintSpace.fragmentationType,
+				isBreakBeforeTaken: !!rowBreakToken?.isBreakBefore,
+				isNewFormattingContext: true,
 			});
 
 			const result = yield* layoutItem(item, itemConstraint, itemBreakToken);

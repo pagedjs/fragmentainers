@@ -367,11 +367,14 @@ export class BlockContainerAlgorithm {
 		const intrinsic = (node.isTableCell ? node.intrinsicBlockSize : node.blockSize) || 0;
 		// Monolithic content is normally placed whole or pushed by the parent;
 		// slicing its rendering is the page-mode last resort of §4.4.
-		return this.#layoutExtent(
-			intrinsic - consumed,
-			consumed,
-			this.#constraintSpace.fragmentationType === FRAGMENTATION_PAGE,
-		);
+		return {
+			...this.#layoutExtent(
+				intrinsic - consumed,
+				consumed,
+				this.#constraintSpace.fragmentationType === FRAGMENTATION_PAGE,
+			),
+			breakScore: BreakScore.LAST_RESORT,
+		};
 	}
 
 	#layoutLeaf() {
@@ -723,7 +726,7 @@ export class BlockContainerAlgorithm {
 		const context = this.#floatContext;
 		if (context.ends.length > 0) return context.delta;
 		const { element, context: { axes } } = this.#node;
-		const { floatContext, collapsedThrough } = this.#constraintSpace;
+		const { floatContext, isNewFormattingContext, collapsedThrough } = this.#constraintSpace;
 		// Margins collapse through an empty box, so its position says nothing.
 		const previous = this.#childFragments.findLast(({ node, blockSize }) => !node.isOutOfFlow && blockSize > 0);
 		const end = this.#containerOffsetInFragmentainer + this.#blockOffset;
@@ -732,7 +735,7 @@ export class BlockContainerAlgorithm {
 			context.delta = lastLine - end + previous.childFragments.at(-1).blockSize;
 		} else if (previous?.node.element) {
 			context.delta = axes.blockEnd(previous.node.element.getBoundingClientRect()) - end;
-		} else if (floatContext && !this.#breakToken) {
+		} else if ((floatContext || isNewFormattingContext) && element && !this.#breakToken) {
 			context.delta = axes.blockStart(element.getBoundingClientRect()) - this.#containerOffsetInFragmentainer - collapsedThrough;
 		} else {
 			// A table is measured with the rows and content of earlier pages, so
