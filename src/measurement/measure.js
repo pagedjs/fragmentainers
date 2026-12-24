@@ -12,6 +12,7 @@ import { hasNonCollapsibleText } from "../styles/css-values.js";
 import { cascadedValue } from "../styles/css-wide-keywords.js";
 import { collectDeclarations, elementDeclarations } from "../styles/rule-cascade.js";
 import { InternalPasses } from "./internal-passes.js";
+import { Measurer } from "./measurer.js";
 
 export {
 	measureElementBlockSize,
@@ -186,7 +187,8 @@ const SKIP_DISPLAYS = new Set(["table-column", "table-column-group", "none"]);
 const EMBEDDED_SHEETS = "style, link";
 
 /**
- * Measurer — owns the <content-measure> lifecycle for layout.
+ * Measures DOM content with the browser — owns the <content-measure>
+ * lifecycle for layout.
  *
  * Handles creating, populating, and destroying measurement containers.
  * When top-level children have forced breaks, splits measurement into
@@ -196,12 +198,9 @@ const EMBEDDED_SHEETS = "style, link";
  * @param {CSSStyleSheet[]} styles - Stylesheets applied during measurement
  * @param {import('../fragmentation/flow-context.js').FlowContext} [context] - Owning flow context
  * @param {{ inheritWritingMode?: boolean }} [options] - Measurement options
- * @returns {Measurer} DOM measurement coordinator
+ * @returns {DOMMeasurer} DOM measurement coordinator
  */
-export class Measurer {
-	#content;
-	#styles;
-
+export class DOMMeasurer extends Measurer {
 	#measureElement = null;
 	#contentStyles = null;
 	#segments = null;
@@ -236,10 +235,9 @@ export class Measurer {
 	// Pending input for afterMeasure().
 	#unsettled = null;
 	#onResourceLoad = () => {
-		this.#context.layoutEpoch++;
+		this.context.layoutEpoch++;
 	};
 
-	#context;
 	#inheritWritingMode;
 	#internalPasses;
 
@@ -265,28 +263,39 @@ export class Measurer {
 		context = new FlowContext(),
 		{ inheritWritingMode = false, isPageBased = false, emulatePrintPixelRatio = true } = {},
 	) {
-		this.#content = content;
-		this.#styles = styles;
-		this.#context = context;
+		super(content, styles, context);
 		this.#inheritWritingMode = inheritWritingMode;
 		this.#internalPasses = new InternalPasses(context);
 		this.#internalPasses.init({ isPageBased, emulatePrintPixelRatio });
 	}
 
 	get #handlers() {
-		return this.#context.handlers;
+		return this.context.handlers;
 	}
 
 	#createNode(el) {
 		const node = new DOMLayoutNode(el);
-		node.context = this.#context;
+		node.context = this.context;
 		return node;
 	}
 
+	/** Also run the internal passes, around the handlers. */
+	prepare() {
+		// User rule hooks run first so internal passes (including PseudoElements)
+		// see handler-injected rules; StyleResolver stamps before user
+		// prepareContent so sibling selectors survive node relocation.
+		const userRules = this.#handlers.processRules(this.styles);
+		const internalRules = this.#internalPasses.processRules(userRules.styles, userRules.injectedSheet);
+		this.styles = internalRules.styles;
+		this.#handlers.setInjectedSheet(internalRules.injectedSheet);
+		this.#internalPasses.prepareBeforeHandlers({ content: this.content });
+		this.#handlers.prepareContent({ content: this.content });
+	}
+
 	/**
-	 * Initialize measurement. Creates the <content-measure> and prepares
-	 * the content for layout. If multiple segments are detected, only the
-	 * first segment's content is measured.
+	 * Create the <content-measure> and lay out the prepared content in it. If
+	 * multiple segments are detected, only the first segment's content is
+	 * measured.
 	 *
 	 * @param {(() => import('../fragmentation/constraint-space.js').ConstraintSpace|null)|null} [resolveConstraintSpace]
 	 *   called once the principal writing mode is known, for the space to
@@ -295,25 +304,16 @@ export class Measurer {
 	 * @returns {Element} the content root (slot element)
 	 */
 	setup(resolveConstraintSpace = null) {
-		// User rule hooks run first so internal passes (including PseudoElements)
-		// see handler-injected rules; StyleResolver stamps before user
-		// prepareContent so sibling selectors survive node relocation.
-		const userRules = this.#handlers.processRules(this.#styles);
-		const internalRules = this.#internalPasses.processRules(userRules.styles, userRules.injectedSheet);
-		this.#styles = internalRules.styles;
-		this.#handlers.setInjectedSheet(internalRules.injectedSheet);
-		this.#internalPasses.prepareBeforeHandlers({ content: this.#content });
-		this.#handlers.prepareContent({ content: this.#content });
 		this.refreshStyleCache();
 		this.indexSource();
 
-		const elements = Array.from(this.#content.children);
+		const elements = Array.from(this.content.children);
 		this.#allElements = elements;
 		this.#persistent = elements.filter(isPersistent);
 		const persistentSet = new Set(this.#persistent);
 
 		// Resolve break properties only for non-persistent elements
-		this.#displayRules = collectDeclarations(this.#styles, ["display"]);
+		this.#displayRules = collectDeclarations(this.styles, ["display"]);
 		const displays = resolveDisplayValues(elements, this.#displayRules);
 		// A skip-tag element generates no box, and #buildSegmentChildren drops
 		// it when the segment's children are built. Left in the flow list it
@@ -325,7 +325,7 @@ export class Measurer {
 				!SKIP_DISPLAYS.has(displays[i]) &&
 				!SKIP_TAGS.has(el.tagName.toLowerCase()),
 		);
-		this.#breakProps = resolveBreakProperties(flowElements, this.#styles);
+		this.#breakProps = resolveBreakProperties(flowElements, this.styles);
 		const boundaries = findSegmentBoundaries(this.#breakProps, flowElements);
 
 		if (boundaries.length <= 1) {
@@ -336,7 +336,7 @@ export class Measurer {
 
 	#setupSingle(resolveConstraintSpace) {
 		const measurer = this.#createMeasurer();
-		measurer.injectFragment(this.#content, this.#styles);
+		measurer.injectFragment(this.content, this.styles);
 		document.body.appendChild(measurer);
 
 		// Every write lands before the one reflow: the host's principal writing
@@ -346,7 +346,7 @@ export class Measurer {
 		this.#readPrincipalWritingMode(measurer);
 		const constraintSpace = resolveConstraintSpace?.() ?? null;
 		if (constraintSpace) this.#applyConstraintSpace(measurer, constraintSpace);
-		const input = { root: measurer.contentRoot, segment: 0, pass: this.#context.layoutPass };
+		const input = { root: measurer.contentRoot, segment: 0, pass: this.context.layoutPass };
 		this.#internalPasses.beforeMeasure(input);
 		this.#handlers.beforeMeasure(input);
 		void measurer.offsetHeight;
@@ -356,7 +356,7 @@ export class Measurer {
 
 		this.#internalPasses.afterMeasure(input);
 		this.#handlers.afterMeasure(input);
-		this.#context.layoutEpoch++;
+		this.context.layoutEpoch++;
 
 		return measurer.contentRoot;
 	}
@@ -392,7 +392,7 @@ export class Measurer {
 		// The container starts empty; #arrange fills it with the first
 		// segment's share of the content.
 		const measurer = this.#createMeasurer();
-		measurer.setupEmpty(this.#styles);
+		measurer.setupEmpty(this.styles);
 		document.body.appendChild(measurer);
 		this.#readPrincipalWritingMode(measurer);
 		const constraintSpace = resolveConstraintSpace?.() ?? null;
@@ -428,7 +428,7 @@ export class Measurer {
 			if (
 				element.children.length > 0 ||
 				hasNonCollapsibleText(element.textContent) ||
-				this.#context.axes.blockSize(element.getBoundingClientRect()) > 0 ||
+				this.context.axes.blockSize(element.getBoundingClientRect()) > 0 ||
 				parseFloat(style.marginBlockStart) ||
 				parseFloat(style.marginBlockEnd)
 			)
@@ -454,7 +454,7 @@ export class Measurer {
 	 * flow element it follows.
 	 */
 	#indexNodes() {
-		this.#nodes = Array.from(this.#content.childNodes);
+		this.#nodes = Array.from(this.content.childNodes);
 		this.#segmentOf = new Map();
 		const segmentOfFlow = new Map();
 		for (let s = 0; s < this.#segments.length; s++) {
@@ -516,10 +516,10 @@ export class Measurer {
 		}
 		this.#currentSegment = segIndex;
 
-		const input = { root: slot, segment: segIndex, pass: this.#context.layoutPass };
+		const input = { root: slot, segment: segIndex, pass: this.context.layoutPass };
 		this.#internalPasses.beforeMeasure(input);
 		this.#handlers.beforeMeasure(input);
-		this.#context.styleEpoch++;
+		this.context.styleEpoch++;
 		// The next segment's boundary node is exposed to layout as a
 		// disconnected lookahead. Margin collapsing can cache its child tree
 		// before handlers materialize pseudos when the segment becomes active.
@@ -542,7 +542,7 @@ export class Measurer {
 		void this.#measureElement.offsetHeight;
 		this.#internalPasses.afterMeasure(input);
 		this.#handlers.afterMeasure(input);
-		this.#context.layoutEpoch++;
+		this.context.layoutEpoch++;
 	}
 
 	/**
@@ -650,6 +650,13 @@ export class Measurer {
 		return children;
 	}
 
+	createRoot() {
+		const root = this.#createNode(this.contentRoot);
+		const { initialChildren } = this;
+		if (initialChildren) root.setChildren(initialChildren);
+		return root;
+	}
+
 	/**
 	 * Get the initial children array for the root node after setup.
 	 * Only meaningful when segmented.
@@ -668,7 +675,7 @@ export class Measurer {
 	 * @returns {{ content: DocumentFragment }}
 	 */
 	release() {
-		if (!this.#measureElement) return { content: this.#content };
+		if (!this.#measureElement) return { content: this.content };
 		this.restore();
 
 		const frag = document.createDocumentFragment();
@@ -689,8 +696,8 @@ export class Measurer {
 		this.#measureElement.remove();
 		this.#measureElement = null;
 		this.#unsettled = null;
-		this.#content = frag;
-		this.#context.styleCache = null;
+		this.content = frag;
+		this.context.styleCache = null;
 		document.fonts?.removeEventListener("loadingdone", this.#onResourceLoad);
 
 		return { content: frag };
@@ -711,10 +718,10 @@ export class Measurer {
 
 		this.refreshStyleCache();
 		const measurer = this.#createMeasurer();
-		if (this.#segments) measurer.setupEmpty(this.#styles);
-		else measurer.injectFragment(this.#content, this.#styles);
+		if (this.#segments) measurer.setupEmpty(this.styles);
+		else measurer.injectFragment(this.content, this.styles);
 		document.body.appendChild(measurer);
-		measurer.applyPrincipalWritingMode(this.#context.axes);
+		measurer.applyPrincipalWritingMode(this.context.axes);
 		if (constraintSpace) this.#applyConstraintSpace(measurer, constraintSpace);
 		this.#measureElement = measurer;
 
@@ -723,7 +730,7 @@ export class Measurer {
 			this.#settle();
 		} else {
 			void measurer.offsetHeight;
-			this.#context.layoutEpoch++;
+			this.context.layoutEpoch++;
 		}
 
 		return measurer.contentRoot;
@@ -743,7 +750,7 @@ export class Measurer {
 				node.nodeType === Node.ELEMENT_NODE &&
 				(node.matches(EMBEDDED_SHEETS) || node.querySelector(EMBEDDED_SHEETS) !== null),
 		);
-		this.#context.styleCache = embedded ? null : new StyleCache(this.#styles);
+		this.context.styleCache = embedded ? null : new StyleCache(this.styles);
 	}
 
 	/**
@@ -773,9 +780,9 @@ export class Measurer {
 		this.#isStale = false;
 		if (this.#resumePoint) {
 			this.#removeUsedContent();
-			this.#context.layoutEpoch++;
+			this.context.layoutEpoch++;
 		} else if (isChanged) {
-			this.#context.layoutEpoch++;
+			this.context.layoutEpoch++;
 		}
 		this.#settle();
 	}
@@ -845,7 +852,7 @@ export class Measurer {
 			element.setAttribute("data-measure-hidden", offset);
 		}
 		contentRoot.setAttribute("data-hides-floats", "");
-		this.#context.layoutEpoch++;
+		this.context.layoutEpoch++;
 	}
 
 	showFloats() {
@@ -853,7 +860,7 @@ export class Measurer {
 		for (const element of this.#hiddenFloats) element.removeAttribute("data-measure-hidden");
 		this.#measureElement?.contentRoot.removeAttribute("data-hides-floats");
 		this.#hiddenFloats = [];
-		this.#context.layoutEpoch++;
+		this.context.layoutEpoch++;
 	}
 
 	#unmarkResumed() {
@@ -909,16 +916,16 @@ export class Measurer {
 	#readPrincipalWritingMode(measurer) {
 		if (this.#inheritWritingMode) measurer.inheritPrincipalWritingMode();
 		const { writingMode, direction } = getComputedStyle(measurer.contentRoot);
-		this.#context.axes = flowAxes(writingMode, direction);
-		measurer.applyPrincipalWritingMode(this.#context.axes);
+		this.context.axes = flowAxes(writingMode, direction);
+		measurer.applyPrincipalWritingMode(this.context.axes);
 	}
 
 	#applyConstraintSpace(measurer, constraintSpace, { skipFlows = false } = {}) {
 		const isResized = measurer.applyConstraintSpace(constraintSpace);
 		if (isResized) {
 			// Container queries can change computed values as well as geometry.
-			this.#context.styleEpoch++;
-			this.#context.layoutEpoch++;
+			this.context.styleEpoch++;
+			this.context.layoutEpoch++;
 		}
 		if (!skipFlows) {
 			for (const flow of this.#handlers.getFlows()) {
@@ -949,7 +956,7 @@ export class Measurer {
 	 *
 	 * @returns {void}
 	 */
-	destroyPasses() {
+	destroy() {
 		this.#internalPasses.destroy();
 	}
 
@@ -960,7 +967,7 @@ export class Measurer {
 	 * @returns {Node[]}
 	 */
 	get sourceNodes() {
-		if (!this.#measureElement) return [...this.#content.childNodes];
+		if (!this.#measureElement) return [...this.content.childNodes];
 		if (this.#segments) return [...this.#nodes];
 		return [...this.#measureElement.contentRoot.childNodes];
 	}
@@ -972,7 +979,7 @@ export class Measurer {
 	 */
 	indexSource() {
 		this.restore();
-		this.#context.sourceOrder = new SourceOrder(this.sourceNodes);
+		this.context.sourceOrder = new SourceOrder(this.sourceNodes);
 	}
 
 	/** The current measurement container's content root (slot element). */

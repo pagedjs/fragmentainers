@@ -13,6 +13,7 @@ export {
 	walkFragmentTree,
 } from "./fragmentation/counter-state.js";
 export { FragmentFlow } from "./fragmentation/fragment-flow.js";
+export { SourceOrder } from "./fragmentation/source-order.js";
 export { FlowContext } from "./fragmentation/flow-context.js";
 export { CloneMap } from "./fragmentation/clone-map.js";
 export { locate } from "./fragmentation/locate.js";

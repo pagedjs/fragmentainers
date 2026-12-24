@@ -80,7 +80,7 @@ for (const page of flow) {
 
 ### Preloading
 
-Layout is synchronous. If fonts or images haven't loaded yet, measurements may be inaccurate. In the example above, call `preload()` after creating the `Fragmenter` and before the `for...of` loop.
+Layout is synchronous. If fonts or images haven't loaded yet, measurements may be inaccurate. In the example above, call `preload()` after creating the `Fragmenter` and before the `for...of` loop. Handlers prepare the content as `preload()` starts, so make your own changes to it before then.
 
 ```javascript
 await flow.preload();

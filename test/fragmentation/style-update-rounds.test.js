@@ -147,7 +147,7 @@ test.describe("pseudo materialization style updates", () => {
 // the segment's children and which of them computed style was read for.
 async function arrangeSecondSegment(page, css) {
 	return page.evaluate(async (css) => {
-		const { Measurer } = await import("/src/measurement/measure.js");
+		const { DOMMeasurer } = await import("/src/measurement/measure.js");
 		const { FlowContext } = await import("/src/fragmentation/flow-context.js");
 		const { LayoutHandler } = await import("/src/handlers/handler.js");
 		const { defaultHandlers } = await import("/src/handlers/catalog.js");
@@ -163,7 +163,8 @@ async function arrangeSecondSegment(page, css) {
 		template.innerHTML = `<h2>A</h2><p>a</p>
 			<h2 id="second">B</h2><p id="hidden" class="hide">x</p><p id="kept" class="hide keep">y</p><p id="custom">z</p>`;
 		const context = new FlowContext({ handlerClasses: [...defaultHandlers, Hider] });
-		const measurer = new Measurer(template.content, [sheet], context);
+		const measurer = new DOMMeasurer(template.content, [sheet], context);
+		measurer.prepare();
 		measurer.setup();
 
 		const read = new Set();

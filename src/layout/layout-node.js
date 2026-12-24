@@ -11,7 +11,7 @@ import { AnonymousBlockNode } from "./anonymous-block-node.js";
 import { flowAxes, HORIZONTAL_AXES } from "./flow-axes.js";
 import { LayoutNode } from "./layout-node-base.js";
 import { boxValue } from "../measurement/box-tree.js";
-import { collectThroughMarginEnd, collectThroughMargins, MarginStrut } from "./margin-collapsing.js";
+import { collectThroughMargins, MarginStrut } from "./margin-collapsing.js";
 import { placeCells } from "./table-grid.js";
 
 // Box decoration break (node.boxDecorationBreak)
@@ -583,16 +583,6 @@ export class DOMLayoutNode extends LayoutNode {
 
 	get marginBlockEnd() {
 		return this.#boxStyle?.marginBlockEnd ?? 0;
-	}
-
-	/**
-	 * CSS2 §8.3.1 §3.3: the block-end margin that collapses up through this
-	 * element via its last in-flow child chain. Recurses while each level has
-	 * auto block-size, min-height 0, no block-end border/padding, and does not
-	 * establish a new BFC; stops at (but still collects) a BFC last child.
-	 */
-	get collapsedMarginBlockEnd() {
-		return collectThroughMarginEnd(this);
 	}
 
 	get paddingBlockStart() {
