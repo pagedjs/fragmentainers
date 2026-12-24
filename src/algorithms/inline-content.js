@@ -246,9 +246,14 @@ export class InlineContentAlgorithm {
 			: availableBlockSize;
 	}
 
+	/** Whether another break would give the lines no more room. */
+	#mustPlaceLine() {
+		return this.#constraintSpace.blockOffsetInFragmentainer <= 0 || this.#constraintSpace.isLastResort;
+	}
+
 	#insufficientSpace() {
 		const lineHeight = this.#node.lineHeight || DEFAULT_OVERFLOW_THRESHOLD;
-		return this.#availableBlockSpace(lineHeight) < lineHeight && this.#constraintSpace.blockOffsetInFragmentainer > 0;
+		return this.#availableBlockSpace(lineHeight) < lineHeight && !this.#mustPlaceLine();
 	}
 
 	#buildInsufficientSpaceFragment() {
@@ -356,9 +361,7 @@ export class InlineContentAlgorithm {
 			fittingExtent = next;
 			fittingLines += 1;
 		}
-		// Guarantee at least one line for progress when at top of page
-		const minLines =
-			this.#remainingLines > 0 && this.#constraintSpace.blockOffsetInFragmentainer === 0 ? 1 : 0;
+		const minLines = this.#remainingLines > 0 && this.#mustPlaceLine() ? 1 : 0;
 		let linesToPlace = Math.max(minLines, Math.min(this.#remainingLines, fittingLines));
 
 		// Orphans/widows (CSS Fragmentation §4.4 Rule 3)
@@ -376,7 +379,7 @@ export class InlineContentAlgorithm {
 			}
 		}
 
-		if (linesToPlace <= 0 && this.#constraintSpace.blockOffsetInFragmentainer > 0) {
+		if (linesToPlace <= 0 && !this.#mustPlaceLine()) {
 			// Signal to *layout(): no lines fit at this point in the fragmentainer
 			// → caller should produce a zero-height continuation fragment.
 			return null;
@@ -402,7 +405,7 @@ export class InlineContentAlgorithm {
 			// No DOM text offset covers the break: the run is atomic inlines end to
 			// end, or its text renders through a native pseudo whose line count came
 			// from the height fallback. Either way the run cannot be split.
-			if (this.#constraintSpace.blockOffsetInFragmentainer > 0) return null;
+			if (!this.#mustPlaceLine()) return null;
 			// Top of the fragmentainer: with no earlier one to push back to, the run
 			// overflows — refusing it would stall the fragmentation loop.
 			for (let i = linesToPlace; i < this.#remainingLines; i++) {

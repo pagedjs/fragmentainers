@@ -350,4 +350,21 @@ test.describe("context.sourceOrder", () => {
 		});
 		expect(result).toEqual({ pages: 2, rebuilt: true, added: false, position: true });
 	});
+
+	test("orders a table's groups as they are laid out", async ({ page }) => {
+		const result = await page.evaluate(() => {
+			const row = (id) => `<tr><td style="padding:0"><div id="${id}" style="height:50px">${id}</div></td></tr>`;
+			const harness = window.sourceOrderHarness(
+				`<table style="border-spacing:0"><tfoot>${row("foot")}</tfoot><tbody>${row("a")}${row("b")}</tbody></table>`,
+				{ height: 100 },
+			);
+			const ids = ["foot", "a", "b"];
+			const nodes = ids.map((id) => harness.byId(id));
+			return harness.run((fragments, order) => {
+				const boundary = order().boundary(fragments[0].breakToken);
+				return ids.filter((id, i) => boundary.isAtOrAfter(nodes[i]));
+			});
+		});
+		expect(result).toEqual(["foot"]);
+	});
 });

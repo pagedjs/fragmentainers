@@ -111,6 +111,13 @@ test("a float after a named page starts the next page", async ({ page }) => {
 	expect(pages.map(({ float, words }) => [float, words])).toEqual([[null, 1], [[0, 40], 1]]);
 });
 
+test("a float that does not fit a table cell starts the next page", async ({ page }) => {
+	const pages = await layout(page, `<table style="border-spacing: 0"><tr><td style="padding: 0">
+		${"<p>a</p>".repeat(10)}<div class="float" style="height: 40px"></div>
+	</td></tr></table>`);
+	expect(pages.map(({ float, words }) => [float, words])).toEqual([[null, 10], [[0, 40], 0]]);
+});
+
 test("text beside a resumed float stays aligned when body already has content", async ({ page }) => {
 	await page.evaluate(() => {
 		const banner = document.createElement("div");
@@ -137,4 +144,14 @@ test("a BFC root keeps its bottom padding below a taller float", async ({ page }
 		return size;
 	});
 	expect(blockSize).toBe(120);
+});
+
+test("text after a table stays on the page of a float before it", async ({ page }) => {
+	const text = (word) => `<p style="font: 16px serif; margin: 16px 0">${word}</p>`;
+	const pages = await layout(
+		page,
+		`<div class="float" style="height: 30px"></div>intro
+		<table style="border-spacing: 0"><tr><td style="padding: 0">row${text("row")}</td></tr></table>${text("after")}`,
+	);
+	expect(pages.map((entry) => entry.words)).toEqual([2]);
 });

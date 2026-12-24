@@ -249,4 +249,23 @@ test.describe("Split elements in the accessibility tree", () => {
 		});
 		expect(text).toEqual(["aF", "bF"]);
 	});
+
+	test("a row too tall for the header and footer is placed between them", async ({ page }) => {
+		const text = await page.evaluate(async () => {
+			const { Fragmenter, ConstraintSpace } = await import("/src/index.js");
+			const constraintSpace = new ConstraintSpace({
+				availableInlineSize: 200,
+				availableBlockSize: 200,
+				fragmentainerBlockSize: 200,
+				fragmentationType: "page",
+			});
+			const template = document.createElement("template");
+			template.innerHTML =
+				"<table><thead><tr><td>H</td></tr></thead><tfoot><tr><td>F</td></tr></tfoot>" +
+				'<tbody><tr><td>a</td></tr><tr><td><div style="height:180px;overflow:auto">b</div></td></tr></tbody></table><p>end</p>';
+			return [...new Fragmenter(template.content, { constraintSpace })].map((el) => el.textContent);
+		});
+		expect(text.slice(0, 2)).toEqual(["HaF", "HbF"]);
+		expect(text.at(-1)).toContain("end");
+	});
 });

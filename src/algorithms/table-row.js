@@ -31,6 +31,7 @@ export class TableRowAlgorithm {
 	#cellFragments = [];
 	#cellBreakTokens = [];
 	#removedCells = [];
+	#isLastResort = false;
 	#maxCellBlockSize = 0;
 	#anyChildBroke = false;
 	#anyChildBrokeInFlow = false;
@@ -54,12 +55,38 @@ export class TableRowAlgorithm {
 	*layout() {
 		const cells = this.#node.cells || this.#node.children;
 		yield* this.layoutCells(cells);
+		if (this.#isStuck()) {
+			for (const cell of cells) this.#node.context.handlers.discardLayout(cell);
+			return yield* this.#layoutAsLastResort();
+		}
 		if (this.#anyChildBroke) this.#fillCompletedCellTokens(cells);
 		return this.#buildOutput();
 	}
 
+	/** Whether the row placed nothing although the flow already broke before it. */
+	#isStuck() {
+		return (
+			!this.#isLastResort &&
+			this.#constraintSpace.isBreakBeforeTaken &&
+			this.#anyChildBrokeInFlow &&
+			this.#maxCellBlockSize === 0
+		);
+	}
+
+	/** Another break would give the cells no more room, so they place what does not fit. */
+	#layoutAsLastResort() {
+		const row = new TableRowAlgorithm(this.#node, this.#constraintSpace, this.#breakToken);
+		row.#isLastResort = true;
+		return row.layout();
+	}
+
 	*layoutCells(cells) {
 		const cellCount = cells.length;
+		const { isBreakBeforeTaken, fragmentainerContentStart, isAtFragmentainerStart, floatContext } = this.#constraintSpace;
+		// The flow already broke before the row, so what is above it is not content.
+		const resumedStart = isBreakBeforeTaken ? { fragmentainerContentStart, isAtFragmentainerStart } : null;
+		// Other rows and repeated headers separate a cell from the start of the page.
+		const cellFloatContext = floatContext && { ...floatContext, delta: null };
 		for (let i = 0; i < cellCount; i++) {
 			const cell = cells[i];
 			const cellBreakToken = findChildBreakToken(this.#breakToken, cell);
@@ -79,6 +106,9 @@ export class TableRowAlgorithm {
 					? this.#constraintSpace.blockOffsetInFragmentainer
 					: this.#constraintSpace.containingBlockOffset,
 				fragmentationType: this.#constraintSpace.fragmentationType,
+				...resumedStart,
+				isLastResort: this.#isLastResort,
+				floatContext: cellFloatContext,
 			});
 
 			const result = yield* layoutItem(cell, cellConstraint, cellBreakToken);

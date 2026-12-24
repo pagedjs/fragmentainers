@@ -409,12 +409,16 @@ export class DOMLayoutNode extends LayoutNode {
 		return this.display === "table-row";
 	}
 
+	/** Whether this is the group its table lays out before the body groups. */
 	get isTableHeaderGroup() {
-		return this.display === "table-header-group";
+		return this.display === "table-header-group" &&
+			this.#parent?.children.find(({ display }) => display === "table-header-group") === this;
 	}
 
+	/** Whether this is the group its table lays out after the body groups. */
 	get isTableFooterGroup() {
-		return this.display === "table-footer-group";
+		return this.display === "table-footer-group" &&
+			this.#parent?.children.findLast(({ display }) => display === "table-footer-group") === this;
 	}
 
 	get isTableSection() {
@@ -840,7 +844,7 @@ export class DOMLayoutNode extends LayoutNode {
 		return flow;
 	}
 
-	/** @returns {LayoutNode[]} */
+	/** @returns {LayoutNode[]} In layout order, which for a table is not always the source order */
 	get children() {
 		if (this.#children !== null) return this.#children;
 
@@ -898,6 +902,7 @@ export class DOMLayoutNode extends LayoutNode {
 			}
 		}
 
+		if (this.isTable) this.#children = inTableOrder(this.#children);
 		return this.#children;
 	}
 
@@ -1181,6 +1186,25 @@ export class DOMLayoutNode extends LayoutNode {
 		if (!group?.isTable && !group?.isTableSection) return new Set();
 		return group.#cellPlacement.joiningCells.get(this) ?? new Set();
 	}
+}
+
+/**
+ * CSS2 §17.2, §17.4.1: a table shows its top captions, its first header group,
+ * its body, its first footer group and its bottom captions, in that order.
+ * Further header and footer groups are part of the body.
+ *
+ * @param {LayoutNode[]} children - In source order
+ * @returns {LayoutNode[]}
+ */
+function inTableOrder(children) {
+	const header = children.find(({ display }) => display === "table-header-group");
+	const footer = children.find(({ display }) => display === "table-footer-group");
+	const rank = (child) => {
+		if (child.display === "table-caption") return child.styleMap.get("caption-side")?.value === "bottom" ? 4 : 0;
+		if (child === header) return 1;
+		return child === footer ? 3 : 2;
+	};
+	return children.toSorted((a, b) => rank(a) - rank(b));
 }
 
 /** Whether a grid item is placed over more than one row. */

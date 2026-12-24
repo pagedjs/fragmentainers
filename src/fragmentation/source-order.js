@@ -182,7 +182,8 @@ export class SourceOrder {
 	 * Whether `node` starts at or after the point where `token` resumes the
 	 * flow that holds it. A child token speaks for the nodes in its own
 	 * subtree; the rest of the box is ordered against the last child token,
-	 * the one in-flow layout stopped at if it stopped.
+	 * the one in-flow layout stopped at if it stopped. A table's children are
+	 * ordered as it lays them out.
 	 *
 	 * @param {BreakToken} token
 	 * @param {Node} node
@@ -208,6 +209,11 @@ export class SourceOrder {
 			}
 			if (!last || range.start > last.start) last = range;
 			if (child.continuesInFlow) stopped = true;
+		}
+		if (last && token.node.isTable) {
+			const { children } = token.node;
+			const index = children.findIndex((child) => child.element?.contains(node));
+			return index > children.indexOf(flows.at(-1).node) && stopped;
 		}
 		if (last) return position > last.end && stopped;
 

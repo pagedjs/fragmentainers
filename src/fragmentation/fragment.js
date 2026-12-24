@@ -238,6 +238,9 @@ export class Fragment {
 			this.#applyHandlerSize(el, inputBreakToken);
 			if (this.truncateMarginBlockStart) el.setAttribute("data-truncate-margin", "");
 			if (this.truncateMarginBlockEnd) el.setAttribute("data-truncate-margin-end", "");
+			if (/^table-(header|footer)-group$/.test(node.display) && !node.isTableHeaderGroup && !node.isTableFooterGroup) {
+				el.setAttribute("data-table-body-group", "");
+			}
 			if (el.tagName === "OL" && (inputBreakToken || (el.reversed && this.breakToken))) {
 				this.#applyListStart(el, inputBreakToken);
 			}
@@ -248,6 +251,7 @@ export class Fragment {
 				// A table's specified height is a minimum for the whole table, not
 				// for each reconstructed continuation fragment (CSS2 §17.5.3).
 				el.setAttribute("data-table-continuation", "");
+				this.#hideTableEdgeSpacing(el);
 				parentEl.appendChild(el);
 			} else if (
 				this.hasFixedBlockSize &&
@@ -590,6 +594,18 @@ export class Fragment {
 	#markRepeated(el, parentNumber) {
 		el.setAttribute("data-repeated", "");
 		hideRepeated(el, parentNumber);
+	}
+
+	/**
+	 * A table resumes at its next row, without the border-spacing above it. The
+	 * browser draws that spacing in every table, so the clone is pulled up by it.
+	 */
+	#hideTableEdgeSpacing(el) {
+		const { borderSpacingBlock, boxDecorationBreak } = this.node;
+		// A caption stays above the spacing, and a cloned border would leave the page.
+		const hasCaption = this.childFragments.some((child) => child.node.display === "table-caption");
+		if (borderSpacingBlock === 0 || boxDecorationBreak === "clone" || hasCaption) return;
+		el.setAttribute("data-slice-offset", borderSpacingBlock);
 	}
 
 	#isDeepestSplitElement() {

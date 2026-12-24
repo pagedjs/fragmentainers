@@ -296,8 +296,8 @@ export class BlockContainerAlgorithm {
 	 * block-end counts: its extent is placed, on this fragmentainer or an
 	 * earlier one.
 	 */
-	#hasPlacedContent() {
-		return this.#childFragments.some(
+	#hasPlacedContent(fragments = this.#childFragments) {
+		return fragments.some(
 			(f) => !f.isAbsolute && (f.blockSize > 0 || f.breakToken?.isAtBlockEnd),
 		);
 	}
@@ -732,8 +732,11 @@ export class BlockContainerAlgorithm {
 		} else if (floatContext && !this.#breakToken) {
 			context.delta = axes.blockStart(element.getBoundingClientRect()) - this.#containerOffsetInFragmentainer - collapsedThrough;
 		} else {
-			// The page starts with the float, and is measured from its start.
-			context.delta ??= measuredPageStart(float.element, axes) - (this.#constraintSpace.fragmentainerContentStart || 0);
+			// A table is measured with the rows and content of earlier pages, so
+			// only the float itself tells where a continuation starts.
+			context.delta ??= floatContext || this.#breakToken
+				? axes.blockStart(float.element.getBoundingClientRect()) - (float.marginBlockStart || 0) - end
+				: measuredPageStart(float.element, axes) - (this.#constraintSpace.fragmentainerContentStart || 0);
 		}
 		return context.delta;
 	}
@@ -824,7 +827,11 @@ export class BlockContainerAlgorithm {
 		const { axes } = this.#node.context;
 		if (child.isInlineNode) {
 			const measured = this.#measuredLineStart(child);
-			if (measured !== null) this.#blockOffset = measured - context.delta - this.#containerOffsetInFragmentainer;
+			if (measured !== null) {
+				const start = measured - context.delta - this.#containerOffsetInFragmentainer;
+				// Text can be measured above the place where its box resumes.
+				this.#blockOffset = this.#breakToken ? Math.max(this.#blockOffset, start) : start;
+			}
 			return;
 		}
 		const isMoved = child.establishesBlockFormattingContext || (child.styleMap.get("clear")?.value ?? "none") !== "none";
@@ -860,8 +867,8 @@ export class BlockContainerAlgorithm {
 		this.#tableSpacing = node.borderSpacingBlock;
 
 		// Top-edge border-spacing: gap before the first row/section in the table.
-		// Only on the first fragment (continuation fragments start at the break).
-		if (this.#tableSpacing > 0 && node.isTable && !breakToken) {
+		// Only on the first fragment with any extent: continuations start at the break.
+		if (this.#tableSpacing > 0 && node.isTable && !this.#hasConsumedExtent()) {
 			this.#blockOffset += this.#tableSpacing;
 		}
 
@@ -884,8 +891,12 @@ export class BlockContainerAlgorithm {
 		if (!descriptors || descriptors.length === 0) return;
 
 		for (const descriptor of descriptors) {
-			if (descriptor.isAtEnd) this.#trailing = descriptor;
-			else yield* this.#layoutDescribed(descriptor);
+			if (descriptor.isAtEnd) {
+				this.#trailing = descriptor;
+			} else {
+				yield* this.#layoutDescribed(descriptor);
+				this.#blockOffset += this.#tableSpacing;
+			}
 		}
 	}
 
@@ -923,7 +934,7 @@ export class BlockContainerAlgorithm {
 		return (
 			this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE &&
 			this.#blockOffset >= this.#constraintSpace.availableBlockSize &&
-			this.#childFragments.some((child) => !child.isAbsolute)
+			this.#childFragments.some((child) => !child.isAbsolute && !child.isRepeated)
 		);
 	}
 
@@ -933,8 +944,12 @@ export class BlockContainerAlgorithm {
 	 * block-end inset, which every fragment but the last must leave room for.
 	 */
 	#remainingSpace() {
-		const tableEdgeEnd =
-			this.#tableSpacing > 0 && this.#node.isTable ? this.#tableSpacing : 0;
+		// Chromium truncates the spacing before a break. Rows that resume below
+		// spacing drawn on this page fit there only when this edge keeps no room.
+		const resumesBelowSpacing =
+			this.#breakToken &&
+			(!this.#hasConsumedExtent() || this.#childFragments.some((fragment) => fragment.isRepeated));
+		const tableEdgeEnd = this.#node.isTable && !resumesBelowSpacing ? this.#tableSpacing : 0;
 		const trailing = this.#trailing ? this.#trailing.child.blockSize + this.#tableSpacing : 0;
 		return (
 			this.#constraintSpace.availableBlockSize - this.#blockOffset - this.#reservedBoxEnd() - tableEdgeEnd - trailing
@@ -988,6 +1003,7 @@ export class BlockContainerAlgorithm {
 			fragmentationType,
 			fragmentainerContentStart: contentStart,
 			isAtFragmentainerStart: fragmentationType === FRAGMENTATION_NONE || !hasContentAbove,
+			isLastResort: this.#constraintSpace.isLastResort && !hasContentAbove,
 		});
 	}
 
@@ -1012,11 +1028,15 @@ export class BlockContainerAlgorithm {
 	 * the child is laid out here and overflows instead. The space above may
 	 * be the body margin rather than content, and the box's own block-start
 	 * inset is not content either: a box whose inset alone fills its
-	 * block-size would otherwise push the same child forever.
+	 * block-size would otherwise push the same child forever. So would a
+	 * repeated header, which is above the child in every fragmentainer.
 	 */
 	#hasContentAbove() {
 		const contentStart = this.#constraintSpace.fragmentainerContentStart || 0;
-		return this.#containerOffsetInFragmentainer > contentStart || this.#hasPlacedContent();
+		return (
+			this.#containerOffsetInFragmentainer > contentStart ||
+			this.#hasPlacedContent(this.#childFragments.filter((fragment) => !fragment.isRepeated))
+		);
 	}
 
 	#fragmentainerExhausted() {
@@ -1329,7 +1349,14 @@ export class BlockContainerAlgorithm {
 
 		for (let i = this.#startIndex; i < children.length; i++) {
 			const child = children[i];
-			if (child === this.#trailing?.child) continue;
+			if (child === this.#trailing?.child) {
+				if (child.isTableFooterGroup && i < children.length - 1 && this.#hasPlacedContent()) {
+					yield* this.#layoutTrailing();
+					this.#blockOffset += this.#tableSpacing;
+					this.#trailing = null;
+				}
+				continue;
+			}
 			const childBreakToken = findChildBreakToken(breakToken, child);
 
 			if (

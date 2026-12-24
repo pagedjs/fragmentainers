@@ -62,6 +62,7 @@ const DEFAULTS = {
 	paddingBlockEnd: 0,
 	borderBlockStart: 0,
 	borderBlockEnd: 0,
+	borderSpacingBlock: 0,
 };
 
 /**

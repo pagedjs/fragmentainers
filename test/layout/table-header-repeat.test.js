@@ -713,3 +713,90 @@ test.describe("break-inside: avoid push for tables (browser)", () => {
 		expect(result).toBe(1);
 	});
 });
+
+/**
+ * Break a table with 10px of border-spacing over 100px pages.
+ *
+ * @param {import("@playwright/test").Page} page
+ * @param {string} table
+ * @returns {Promise<Array<{ text: string, end: number }>>} What each page's
+ *   table shows, and where on the page the browser draws its block-end.
+ */
+function drawnTables(page, table) {
+	return page.evaluate(async (html) => {
+		const { Fragmenter, ConstraintSpace } = await import("/src/index.js");
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync(`
+			table { border-spacing: 0 10px; }
+			td, th { padding: 0; font: 10px/20px monospace; }
+		`);
+		const template = document.createElement("template");
+		template.innerHTML = html;
+		const constraintSpace = new ConstraintSpace({
+			availableInlineSize: 300,
+			availableBlockSize: 100,
+			fragmentainerBlockSize: 100,
+			fragmentationType: "page",
+		});
+		const flow = new Fragmenter(template.content, { constraintSpace, styles: [sheet] });
+		const pages = [...flow].map((el) => {
+			document.body.append(el);
+			const drawn = el.querySelector("table");
+			const text = [...drawn.querySelectorAll("tr")].map((row) => row.textContent.trim()).join(" ");
+			return { text, end: drawn.getBoundingClientRect().bottom - el.getBoundingClientRect().top };
+		});
+		flow.destroy();
+		return pages;
+	}, table);
+}
+
+const HEAD = "<thead><tr><th>head</th></tr></thead>";
+const TALL = '<tr><td><div style="height: 90px; overflow: hidden">tall</div></td></tr>';
+
+test.describe("Border-spacing on continuations", () => {
+	test("follows a repeated header but does not precede it", async ({ page }) => {
+		const lines = Array.from({ length: 8 }, (_, i) => i + 1).join("<br>");
+		expect(await drawnTables(page, `<table>${HEAD}<tr><td>${lines}</td></tr></table>`)).toEqual([
+			{ text: "head 12", end: 90 },
+			{ text: "head 345", end: 100 },
+			{ text: "head 678", end: 100 },
+		]);
+	});
+
+	test("separates the rows from a repeated footer", async ({ page }) => {
+		const lines = Array.from({ length: 8 }, (_, i) => i + 1).join("<br>");
+		const foot = "<tfoot><tr><td>foot</td></tr></tfoot>";
+		expect(await drawnTables(page, `<table>${foot}<tr><td>${lines}</td></tr></table>`)).toEqual([
+			{ text: "12 foot", end: 90 },
+			{ text: "345 foot", end: 100 },
+			{ text: "678 foot", end: 100 },
+		]);
+	});
+
+	test("takes no room above a row that needs the page", async ({ page }) => {
+		const pages = await drawnTables(page, `<table><tr><td>1</td></tr>${TALL}<tr><td>3</td></tr></table>`);
+		expect(pages).toEqual([
+			{ text: "1", end: 40 },
+			{ text: "tall", end: 100 },
+			{ text: "3", end: 30 },
+		]);
+	});
+});
+
+test("a row too tall for the room under a repeated header is placed", async ({ page }) => {
+	const pages = await drawnTables(page, `<table>${HEAD}<tr><td>1</td></tr>${TALL}<tr><td>3</td></tr></table>`);
+	expect(pages[1].text).toBe("head tall");
+	expect(pages.at(-1).text).toMatch(/3$/);
+});
+
+test("a float moved out of a cell starts where the cell resumes", async ({ page }) => {
+	const cell = '<div>1<br>2</div><div style="float: left; height: 40px">float </div>3';
+	const pages = await drawnTables(page, `<table>${HEAD}<tr><td>${cell}</td></tr><tr><td>4</td></tr></table>`);
+	expect(pages.map(({ text }) => text)).toEqual(["head 12", "head float 3 4"]);
+});
+
+test("text moved past a broken float starts where its cell resumes", async ({ page }) => {
+	const cell = '<div>1<br>2</div><div style="float: left; height: 60px">float </div>3<br>4<br>5';
+	const pages = await drawnTables(page, `<table>${HEAD}<tr><td>${cell}</td></tr><tr><td>6</td></tr></table>`);
+	expect(pages.map(({ text }) => text)).toEqual(["head 12float", "head 345", "head 6"]);
+});

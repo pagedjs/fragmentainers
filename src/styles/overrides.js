@@ -252,6 +252,11 @@ ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
   inline-size: attr(data-table-column px) !important;
 }
 
+/* A second header or footer group is part of the body, also on a page without the first. */
+[data-table-body-group] {
+  display: table-row-group !important;
+}
+
 /* An independently sized fragment: the value is the used CSS block size. */
 [data-block-size] {
   min-block-size: 0 !important;
