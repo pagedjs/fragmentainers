@@ -26,6 +26,7 @@ export const INLINE_DISPLAYS = new Set([
 	"inline-table",
 	"inline-flex",
 	"inline-grid",
+	"ruby",
 	"math",
 	"inline math",
 ]);

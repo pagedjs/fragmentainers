@@ -34,7 +34,6 @@ fragmentation:
     type: print
   - name: ruby-text
     type: print
-    skip: "ruby is laid out as a block"
   - name: break-after-avoid-before-monolithic
     type: print
   - name: abspos-in-flow-block

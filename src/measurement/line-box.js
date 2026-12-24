@@ -255,7 +255,8 @@ export function measureLines(element, axes = HORIZONTAL_AXES) {
  * item before it or starts the next. `vertical-align` moves a box anywhere
  * within its line (CSS2 §10.8.1), so a box that comes after the line's end on
  * the inline axis is on that line at any block offset. An atomic inline is one
- * box: the lines of its content are its own.
+ * box: the lines of its content are its own. A ruby annotation lies between
+ * the lines (CSS Ruby 1), so its boxes are left out.
  *
  * @param {object[]} items - Inline items in the measured layout
  * @param {string} textContent - InlineItemsData.textContent
@@ -286,6 +287,7 @@ export function measureItemLines(items, textContent, axes, direction) {
 			if (generated.has(element)) isAfterItem = false;
 			continue;
 		}
+		if (item.isAnnotation) continue;
 		if (type === INLINE_ATOMIC && isOutOfFlow(element)) continue;
 		if (type === INLINE_TEXT) range.selectNodeContents(domNode);
 		const rects = (type === INLINE_TEXT ? range : (element ?? domNode)).getClientRects();
@@ -690,9 +692,9 @@ export function createMeasurer(axes = HORIZONTAL_AXES) {
 					local = item.endOffset - item.startOffset;
 				} else if (item.type === INLINE_ATOMIC || item.type === INLINE_CONTROL) {
 					const element = item.element ?? item.domNode;
-					// Out of flow: the box sits on no line, so it neither ends the
-					// walk nor starts the line.
-					if (item.type === INLINE_ATOMIC && isOutOfFlow(element)) continue;
+					// Out of flow, or an annotation: the box sits on no line, so it
+					// neither ends the walk nor starts the line.
+					if (item.isAnnotation || (item.type === INLINE_ATOMIC && isOutOfFlow(element))) continue;
 					const center = boxBlockCenter(element, axes, null);
 					if (center === null || center < boundary) break;
 					offset = item.startOffset;

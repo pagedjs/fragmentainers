@@ -85,7 +85,7 @@ export function collectInlineItems(nodes) {
 		const display = styleOf(el).display;
 		if (display === "none") return;
 
-		const isInline = display === "inline";
+		const isInline = display === "inline" || display === "ruby";
 		const isAtomicInline =
 			display === "inline-block" || display === "inline-table" || isReplacedElement(el);
 
@@ -125,6 +125,7 @@ export function collectInlineItems(nodes) {
 			startOffset: offset,
 			endOffset: offset + 1,
 			element: el,
+			isAnnotation: display === "ruby-text",
 		});
 		textParts.push("\uFFFC");
 		offset += 1;
