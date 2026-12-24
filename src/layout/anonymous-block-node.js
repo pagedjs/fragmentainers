@@ -45,6 +45,11 @@ export class AnonymousBlockNode extends LayoutNode {
 		this.#parentNode = parentNode;
 	}
 
+	/** @param {Element} element */
+	set parentElement(element) {
+		this.#parentElement = element;
+	}
+
 	get debugName() {
 		return "[anon]";
 	}

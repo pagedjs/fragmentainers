@@ -1,6 +1,7 @@
 import { hasFloat, removeNode, resumedCounters, usedContent } from "./used-content.js";
 import { StyleCache } from "../styles/style-cache.js";
-import { DOMLayoutNode } from "../layout/layout-node.js";
+import { AnonymousBlockNode } from "../layout/anonymous-block-node.js";
+import { BLOCK_DISPLAYS, DOMLayoutNode, isInlineContent } from "../layout/layout-node.js";
 import { flowAxes } from "../layout/flow-axes.js";
 import { isForcedBreakValue, splitValue } from "../fragmentation/tokens.js";
 import { isPersistent } from "../markers.js";
@@ -87,37 +88,33 @@ function resolveDisplayValues(elements, rules) {
 	});
 }
 
-// HTML elements whose UA display is a box whatever their attributes.
-const UA_BOX_TAGS = new Set([
-	"a", "abbr", "address", "article", "aside", "b", "bdi", "bdo", "blockquote", "br",
-	"button", "canvas", "center", "cite", "code", "data", "dd", "details", "dfn", "div",
-	"dl", "dt", "em", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2",
-	"h3", "h4", "h5", "h6", "header", "hgroup", "hr", "i", "iframe", "img", "kbd", "label",
-	"li", "main", "mark", "menu", "nav", "object", "ol", "p", "picture", "pre",
-	"q", "ruby", "s", "samp", "search", "section", "select", "small", "span", "strong",
-	"sub", "sup", "table", "textarea", "time", "u", "ul", "var", "video", "wbr",
+// HTML elements whose UA display is block-level whatever their attributes.
+const UA_BLOCK_TAGS = new Set([
+	"address", "article", "aside", "blockquote", "center", "dd", "details", "div",
+	"dl", "dt", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2",
+	"h3", "h4", "h5", "h6", "header", "hgroup", "hr", "li", "main", "menu", "nav",
+	"ol", "p", "pre", "search", "section", "table", "ul",
 ]);
 const HTML_NS = "http://www.w3.org/1999/xhtml";
 
 /**
- * Whether a connected top-level element generates a box, read from the
+ * Whether a connected top-level element generates a block box, read from the
  * cascade so building a segment's children forces no style update after the
  * handlers' `beforeMeasure` writes. The match runs against the live
  * element, so a class, attribute or inline style a handler wrote counts.
  *
  * Null where only computed style can tell: a `var()` or unevaluated group
  * wins, `inherit` takes the slot's value, a UA display this table does not
- * know, an open shadow root's `:host` rules, or a value blockification or
- * `display: contents` on an unusual element could turn into a skipped one
- * (CSS Display 3 §2.7, §2.8). A closed shadow root's `:host` display is out
- * of reach and goes unread.
+ * know, an open shadow root's `:host` rules, or a value that is not
+ * block-level, which blockification could change (CSS Display 3 §2.7). A
+ * closed shadow root's `:host` display is out of reach and goes unread.
  *
  * @param {Element} el
  * @param {import("../styles/rule-cascade.js").CollectedRules} rules - The
  *   measurement sheets' `display` declarations
  * @returns {boolean|null}
  */
-function cascadedGeneratesBox(el, rules) {
+function cascadedGeneratesBlock(el, rules) {
 	if (el.shadowRoot) return null;
 	const declarations = elementDeclarations(el, rules)("display");
 	if (el.hasAttribute("hidden")) {
@@ -128,14 +125,13 @@ function cascadedGeneratesBox(el, rules) {
 		declarations.unshift({ value: "none", layer: PRESENTATIONAL_HINT, rank: -1 });
 	}
 	const html = el.namespaceURI === HTML_NS;
-	const ua = uaDisplay(el) ?? (html && UA_BOX_TAGS.has(el.localName) ? "block" : null);
-	// Only box generation is read: "block" stands for any UA box.
+	const ua = uaDisplay(el) ?? (html && UA_BLOCK_TAGS.has(el.localName) ? "block" : null);
+	// Only the outer display is read: "block" stands for any block-level UA box.
 	const display = cascadedValue(declarations, { initial: "inline", parent: null, ua });
 	if (display === null) return null;
 	const keyword = display.trim().toLowerCase();
 	if (keyword === "none") return false;
-	if (keyword === "contents" || SKIP_DISPLAYS.has(keyword)) return null;
-	return true;
+	return BLOCK_DISPLAYS.has(keyword) ? true : null;
 }
 
 /**
@@ -217,6 +213,8 @@ export class DOMMeasurer extends Measurer {
 	#currentSegment = 0;
 	#allElements = null;
 	#nodeMap = new Map();
+	/** @type {Map<Node, AnonymousBlockNode>} Keyed by the first inline node */
+	#inlineNodes = new Map();
 	#allNodes = null;
 	#flowElements = null;
 	#breakProps = null;
@@ -601,10 +599,10 @@ export class DOMMeasurer extends Measurer {
 		}
 		this.#mergeNextSegment(this.#currentSegment);
 		this.#arrange(this.#currentSegment, breakToken);
+		tree.setChildren(this.#buildSegmentChildren(this.#currentSegment));
 		this.#isRearranged = false;
 		this.#removeUsedContent();
 		this.#settle();
-		tree.setChildren(this.#buildSegmentChildren(this.#currentSegment));
 		return true;
 	}
 
@@ -618,36 +616,67 @@ export class DOMMeasurer extends Measurer {
 		if (!breakToken) return 0;
 		let segIndex = -1;
 		for (const token of topLevelTokens(breakToken)) {
-			const element = token.node?.element;
-			const seg = element ? this.#segmentOf.get(element) : undefined;
+			const { node } = token;
+			const seg = this.#segmentOf.get(node?.isInlineNode ? node.childNodes[0] : node?.element);
 			if (seg !== undefined && seg > segIndex) segIndex = seg;
 		}
 		return segIndex < 0 ? this.#currentSegment : segIndex;
 	}
 
+	#nodeFor(element) {
+		let node = this.#nodeMap.get(element);
+		if (!node) {
+			node = this.#createNode(element);
+			this.#nodeMap.set(element, node);
+		}
+		return node;
+	}
+
+	#inlineNodeFor(childNodes) {
+		let node = this.#inlineNodes.get(childNodes[0]);
+		if (node?.childNodes.length !== childNodes.length) {
+			node = new AnonymousBlockNode(this.#measureElement.contentRoot, childNodes);
+			node.context = this.context;
+			this.#inlineNodes.set(childNodes[0], node);
+		}
+		return node;
+	}
+
 	/**
-	 * Build the DOMLayoutNode children array for a segment.
-	 * Includes persistent elements, the segment's flow children, and a
+	 * Build the layout node children array for a segment.
+	 * Includes persistent elements, the segment's flow children with each run
+	 * of inline content in an anonymous block (CSS2 §9.2.1.1), and a
 	 * lookahead boundary child from the next segment (if any).
 	 */
 	#buildSegmentChildren(segIndex) {
 		const children = [];
-		const slot = this.#measureElement.contentRoot;
+		const inlineRun = [];
+		const endInlineRun = () => {
+			if (inlineRun.length > 0) children.push(this.#inlineNodeFor(inlineRun.splice(0)));
+		};
+		// The break token before this segment names its first element, which
+		// therefore keeps a node of its own even when it is inline.
+		const boundary = segIndex > 0 ? this.#flowElements[this.#segments[segIndex].start] : null;
 
 		// Build children from the slot's current DOM order — this includes
-		// persistent elements and the segment's flow elements.
-		for (const el of slot.children) {
-			const tag = el.tagName.toLowerCase();
-			if (SKIP_TAGS.has(tag)) continue;
-			const box = cascadedGeneratesBox(el, this.#displayRules) ?? !SKIP_DISPLAYS.has(getComputedStyle(el).display);
-			if (!box) continue;
-			let node = this.#nodeMap.get(el);
-			if (!node) {
-				node = this.#createNode(el);
-				this.#nodeMap.set(el, node);
+		// persistent elements and the segment's flow content.
+		for (const child of this.#measureElement.contentRoot.childNodes) {
+			if (child.nodeType === Node.ELEMENT_NODE) {
+				if (SKIP_TAGS.has(child.localName)) continue;
+				const isBlock = cascadedGeneratesBlock(child, this.#displayRules);
+				if (isBlock === false) continue;
+				if (isBlock === null && SKIP_DISPLAYS.has(getComputedStyle(child).display)) continue;
+				if (isBlock || child === boundary || !isInlineContent(child)) {
+					endInlineRun();
+					children.push(this.#nodeFor(child));
+					continue;
+				}
+				inlineRun.push(child);
+			} else if (inlineRun.length > 0 || isInlineContent(child)) {
+				inlineRun.push(child);
 			}
-			children.push(node);
 		}
+		endInlineRun();
 
 		// Add lookahead boundary child from next segment (if exists).
 		// This node is NOT in the DOM — its breakBefore/page are overrides.
@@ -742,6 +771,7 @@ export class DOMMeasurer extends Measurer {
 		this.#measureElement = measurer;
 
 		if (this.#segments) {
+			for (const node of this.#inlineNodes.values()) node.parentElement = measurer.contentRoot;
 			this.#arrange(0, null);
 			this.#settle();
 		} else {

@@ -1267,7 +1267,7 @@ function startingRow(rows, start, end) {
 	return Math.max(0, rows.findLastIndex((row) => row.start <= start + EXTENT_TOLERANCE));
 }
 
-const BLOCK_DISPLAYS = new Set([
+export const BLOCK_DISPLAYS = new Set([
 	"block",
 	"flow-root",
 	"flex",
@@ -1315,6 +1315,20 @@ function classifyNode(node, display) {
 	if (tag === "br") return INLINE_LEVEL;
 	if (SKIP_DISPLAYS.has(display)) return SKIPPED;
 	return BLOCK_DISPLAYS.has(display) ? BLOCK_LEVEL : INLINE_LEVEL;
+}
+
+/**
+ * Whether a connected node belongs in an anonymous block with its inline
+ * siblings. An inline element broken by a block (CSS2 §9.2.1.1) does not.
+ *
+ * @param {Node} node
+ * @returns {boolean}
+ */
+export function isInlineContent(node) {
+	if (node.nodeType !== Node.ELEMENT_NODE) return classifyNode(node, null) === INLINE_LEVEL;
+	const style = getComputedStyle(node);
+	if (style.display === "contents" || classifyNode(node, style.display) !== INLINE_LEVEL) return false;
+	return style.display !== "inline" || !isBrokenByBlock(node, style);
 }
 
 /**
