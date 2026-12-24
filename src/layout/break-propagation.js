@@ -36,6 +36,17 @@ export function propagatedBreakBefore(node) {
 }
 
 /**
+ * CSS Break §3.1.1, §4.3: the last forced value in flow order wins, which is
+ * the outermost.
+ * @param {LayoutNode} node - Box before the break opportunity.
+ * @returns {string|null} Effective forced break-after value, or null.
+ */
+export function propagatedBreakAfter(node) {
+	while (node && !isForcedBreakValue(node.breakAfter)) node = edgeChild(node, true);
+	return node?.breakAfter ?? null;
+}
+
+/**
  * CSS Page §8.1: a named descendant overrides the used name at its edge.
  * @param {LayoutNode|null} node - Box bordering the break.
  * @param {boolean} [end] - Follow last in-flow children for the end value.

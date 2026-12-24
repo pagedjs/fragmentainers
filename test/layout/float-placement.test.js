@@ -103,6 +103,30 @@ test("forced breaks on both sides of a float are both taken", async ({ page }) =
 	}
 });
 
+test("a float's break-after is taken once, on the page where the float starts", async ({ page }) => {
+	const cases = [
+		["height: 40px", [[[20, 60], 1], [null, 1]]],
+		["height: 300px", [[[20, 200], 1], [[0, 120], 1]]],
+		["height: 190px; break-inside: avoid", [[null, 1], [[0, 190], 0], [null, 1]]],
+	];
+	for (const [style, expected] of cases) {
+		const flow = `<p>a</p><div class="float" style="${style}; break-after: page"></div><p>b</p>`;
+		for (const html of [flow, `<section>${flow}</section>`]) {
+			const pages = await layout(page, html);
+			expect(pages.map(({ float, words }) => [float, words])).toEqual(expected);
+		}
+	}
+});
+
+test("a float's break-after leaves no heading behind and makes no page for an absolute box", async ({ page }) => {
+	const float = '<div class="float" style="height: 40px; break-after: page"></div>';
+	const heading = '<p style="break-after: avoid">h</p>';
+	const pushed = await layout(page, `<section>${"<p>a</p>".repeat(9)}${heading}${float}<p>b</p></section>`);
+	expect(pushed.map(({ float, words }) => [float, words])).toEqual([[null, 9], [[20, 60], 1], [null, 1]]);
+	const last = await layout(page, `<section><p>a</p>${float}<div style="position: absolute">b</div></section>`);
+	expect(last).toHaveLength(1);
+});
+
 test("a float after a named page stays on it, whatever its own page name", async ({ page }) => {
 	for (const name of ["auto", "b"]) {
 		const flow = `<p style="page: a">a</p><div class="float" style="height: 40px; page: ${name}"></div><p style="page: c">c</p>`;

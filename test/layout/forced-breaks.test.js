@@ -328,3 +328,21 @@ test.describe("Phase 8: Forced breaks", () => {
 		expect(offsets).toEqual({ marginOverflows: 80, pageIsFull: 80 });
 	});
 });
+
+test("break-after on a last child propagates to the boxes it ends", async ({ page }) => {
+	const pages = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync("@page { size: 300px } .last { break-after: page }");
+		const content = document.createRange().createContextualFragment(`
+			<section><div><p>one</p><p class="last">two</p></div></section>
+			<section><p>three</p><p class="last">four</p></section>
+		`);
+		const flow = new Fragmenter(content, { styles: [sheet] });
+		document.body.append(...flow);
+		const text = [...document.querySelectorAll("fragment-container")].map((el) => el.textContent.replace(/\s+/g, " ").trim());
+		flow.destroy();
+		return text;
+	});
+	expect(pages).toEqual(["onetwo", "threefour"]);
+});

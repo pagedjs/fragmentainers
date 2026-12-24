@@ -1,4 +1,4 @@
-import { edgeChild, edgePage, propagatedBreakBefore } from "../layout/break-propagation.js";
+import { edgeChild, edgePage, propagatedBreakAfter, propagatedBreakBefore } from "../layout/break-propagation.js";
 import {
 	BlockBreakToken,
 	findChildBreakToken,
@@ -1236,6 +1236,26 @@ export class BlockContainerAlgorithm {
 	}
 
 	/**
+	 * A break needs a following content box. Absolutely positioned boxes ahead
+	 * of it have their static position after the break, so they move on with it.
+	 *
+	 * @param {number} index - The child before the break
+	 * @returns {LayoutNode|null} The content box, or null when there is none
+	 */
+	#moveToBoxAfter(index) {
+		const absolute = [];
+		for (const child of this.#node.children.slice(index + 1)) {
+			if (child.isAbsolutelyPositioned) {
+				absolute.push(this.#absoluteTokenBefore(child));
+			} else if (child !== this.#trailing?.child && child.position !== "fixed") {
+				this.#childBreakTokens.push(...absolute);
+				return child;
+			}
+		}
+		return null;
+	}
+
+	/**
 	 * Lay out an absolutely positioned child. It takes no space and no part in
 	 * margin collapsing (CSS2 §9.6), and one that breaks continues in a flow
 	 * parallel to its siblings (CSS Fragmentation §2.1).
@@ -1397,6 +1417,16 @@ export class BlockContainerAlgorithm {
 					break;
 				}
 				yield* this.#layoutFloat(child, childBreakToken);
+				// A float that moved on whole takes its break on the page it lands on.
+				const isPending = i >= resumedThrough || childBreakToken?.isBreakBefore;
+				if (isForcedBreakValue(child.breakAfter) && isPending && !breakToken?.hasSeenAllChildren) {
+					const last = this.#childBreakTokens.at(-1);
+					const next = this.#moveToBoxAfter(i);
+					if (!next) continue;
+					if (last?.node === child && last.isBreakBefore) return this.#breakBetween(prevInFlow, next);
+					this.#childBreakTokens.push(BlockBreakToken.createBreakBefore(next, true, child.breakAfter));
+					break;
+				}
 				continue;
 			}
 
@@ -1642,27 +1672,12 @@ export class BlockContainerAlgorithm {
 			// `float` has no effect on flex items.
 			if (!child.isOutOfFlow || (child.isFloating && !this.#margins.collapses)) prevInFlow = child;
 
-			const breakAfter = child.breakAfter;
-			const forcedBreak = isForcedBreakValue(breakAfter);
+			const breakAfter = propagatedBreakAfter(child);
 			// Siblings that carried on past a deferred child are past its break.
-			if (nextChild && forcedBreak && i >= resumedThrough && !breakToken?.hasSeenAllChildren) {
-				// A break needs a following content box. Absolutely positioned boxes
-				// ahead of it have their static position after the break.
-				let nextIndex = i + 1;
-				const absolute = [];
-				while (
-					children[nextIndex] &&
-					(children[nextIndex] === this.#trailing?.child ||
-						children[nextIndex].position === "fixed" ||
-						children[nextIndex].isAbsolutelyPositioned)
-				) {
-					if (children[nextIndex].isAbsolutelyPositioned) absolute.push(children[nextIndex]);
-					nextIndex++;
-				}
-				const breakChild = children[nextIndex];
+			if (nextChild && breakAfter && i >= resumedThrough && !breakToken?.hasSeenAllChildren) {
+				const breakChild = this.#moveToBoxAfter(i);
 				if (!breakChild) continue;
 
-				for (const box of absolute) this.#childBreakTokens.push(this.#absoluteTokenBefore(box));
 				this.#childBreakTokens.push(
 					BlockBreakToken.createBreakBefore(breakChild, true, breakAfter),
 				);
