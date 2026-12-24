@@ -341,7 +341,6 @@ ${FLOW_WRITING_MODES.map(clipRule).join("\n")}
   border: 0 !important;
   inline-size: attr(data-column-inline-size px) !important;
   block-size: attr(data-column-block-size px) !important;
-  overflow: hidden !important;
   flex-shrink: 0 !important;
 }
 

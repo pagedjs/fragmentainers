@@ -349,6 +349,23 @@ export function findChildBreakToken(parentBreakToken, childNode, taken = null) {
 	return null;
 }
 
+/** Whether a box goes on with more than absolutely positioned boxes. */
+function takesRoom(token) {
+	return !token.isAbsolute && (!token.isAtBlockEnd || token.childBreakTokens.some(takesRoom));
+}
+
+/**
+ * The column spanner that a multicol container's content resumes at. It is
+ * below everything before it, the rest of a float included (CSS Multicol §6).
+ *
+ * @param {BlockBreakToken} breakToken - Token of the multicol container's flow thread
+ * @returns {LayoutNode|null} The spanner, or null while other content goes on
+ */
+export function resumedSpanner(breakToken) {
+	const waiting = breakToken.childBreakTokens.filter(takesRoom);
+	return waiting.length === 1 && waiting[0].node.isColumnSpanner ? waiting[0].node : null;
+}
+
 /**
  * Whether a box resuming from `inputBreakToken` already has a fragment.
  * A shell does not count: BlockContainerAlgorithm zeroes the box's block

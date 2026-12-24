@@ -627,6 +627,54 @@ test("moves a whole spanner that avoids breaks below the columns", async ({ page
 	expect(heights).toEqual([110, 80]);
 });
 
+const FLOAT_CSS = ".cols { columns: 2; } h2 { column-span: all; } .float { float: left; width: 60px; orphans: 1; widows: 1; }";
+const float = (from, to) => `<p class="float">${numbers(from, to).join("<br>")}</p>`;
+
+test("continues a float at the top of the next column", async ({ page }) => {
+	const { clipped, heights } = await paginateColumns(
+		page, FLOAT_CSS, `<p>100</p><div class="cols">${float(101, 106)}</div>`,
+	);
+	expect(heights).toEqual([60]);
+	expect(clipped).toBe(0);
+});
+
+test("puts a spanner below all of a float", async ({ page }) => {
+	const split = await paginateColumns(page, FLOAT_CSS, `<div class="cols"><p>100</p>${float(101, 106)}<h2>106</h2></div>`);
+	expect(split).toEqual({ words: numbers(100, 107), clipped: 0, heights: [80] });
+	const image = '<img class="float" style="height: 70px">';
+	const moved = await paginateColumns(
+		page, FLOAT_CSS, `<p>100<br>101<br>102</p><div class="cols">${image}<h2>${numbers(103, 117).join(" ")}</h2></div>`,
+	);
+	expect(moved).toEqual({ words: numbers(100, 117), clipped: 0, heights: [110] });
+});
+
+test("shows an absolutely positioned box that is taller than its row", async ({ page }) => {
+	const isShown = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+		const source = document.createElement("template");
+		source.innerHTML = `<style>h2 { column-span: all; }</style><div style="columns: 2">
+			<p style="position: relative">text<b style="position: absolute; top: 0; height: 200px; overflow: hidden">b</b></p>
+			<h2>title</h2></div>`;
+		const flow = new Fragmenter(source.content, { width: 300, height: 400 });
+		const [fragment] = flow;
+		document.body.append(fragment);
+		const box = fragment.querySelector("b");
+		const { left, bottom } = box.getBoundingClientRect();
+		const isShown = box.getRootNode().elementFromPoint(left + 1, bottom - 1) === box;
+		flow.destroy();
+		return isShown;
+	});
+	expect(isShown).toBe(true);
+});
+
+test("measures a spanner at the width it has across the columns", async ({ page }) => {
+	const html = `<div class="cols"><h2>${numbers(100, 114).join(" ")}</h2></div>`;
+	for (const width of ["width: fit-content", "width: 0; min-width: 90%"]) {
+		const { heights } = await paginateColumns(page, `.cols { columns: 2; } h2 { column-span: all; ${width}; }`, html);
+		expect(heights, width).toEqual([40]);
+	}
+});
+
 test("lays out a spanner between balanced rows of columns", async ({ page }) => {
 	const place = await page.evaluate(async () => {
 		const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");

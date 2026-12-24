@@ -4,6 +4,7 @@ import {
 	findChildBreakToken,
 	isAvoidBreakValue,
 	isForcedBreakValue,
+	resumedSpanner,
 } from "../fragmentation/tokens.js";
 import {
 	ConstraintSpace,
@@ -778,7 +779,7 @@ export class BlockContainerAlgorithm {
 		const marginStart = resumed ? 0 : child.marginBlockStart || 0;
 		const measured = axes.blockStart(rect) - marginStart;
 		const contentStart = this.#constraintSpace.fragmentainerContentStart || 0;
-		const start = resumed ? contentStart : measured - this.#pageOffset(child);
+		const start = resumed ? this.#containerOffsetInFragmentainer : measured - this.#pageOffset(child);
 		if (resumed && context.delta === null) {
 			const visibleStart = axes.blockStart(rect) +
 				(resumed.childBreakTokens.length === 0 ? resumed.consumedBlockSize : 0);
@@ -1473,6 +1474,14 @@ export class BlockContainerAlgorithm {
 			}
 
 			if (lastFitting && childBreakToken?.continuesInFlow) return this.#breakBetween(lastFitting, child);
+
+			const floatGoesOn = childBreakToken
+				? !resumedSpanner(breakToken)
+				: this.#childBreakTokens.some((token) => token.isDeferred);
+			if (child.isColumnSpanner && floatGoesOn) {
+				this.#childBreakTokens.push(childBreakToken ?? BlockBreakToken.createBreakBefore(child, true, "column"));
+				break;
+			}
 
 			// isBreakBefore means "pushed to this fragmentainer, lay out fresh"
 			const effectiveChildBreakToken = childBreakToken?.isBreakBefore ? null : childBreakToken;

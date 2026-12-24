@@ -35,15 +35,14 @@ const MEASURE_HOST_STYLES = `
     block-size: auto !important;
     max-block-size: none !important;
   }
-  [data-one-column] [data-column-spanner],
   [data-one-column] > * * {
     column-span: none !important;
   }
   [data-spanner-inline-size] {
+    column-span: none !important;
     inline-size: attr(data-spanner-inline-size px) !important;
-  }
-  [data-spanner-max-inline-size] {
-    max-inline-size: attr(data-spanner-max-inline-size px) !important;
+    min-inline-size: 0 !important;
+    max-inline-size: none !important;
   }
   [data-measure-margin] {
     margin-block-start: attr(data-measure-margin px) !important;

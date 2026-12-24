@@ -1,5 +1,5 @@
 import { applyBreakInsideAvoid, BreakScore } from "../fragmentation/break-scoring.js";
-import { BlockBreakToken, isAvoidBreakValue } from "../fragmentation/tokens.js";
+import { BlockBreakToken, isAvoidBreakValue, resumedSpanner } from "../fragmentation/tokens.js";
 import { ConstraintSpace } from "../fragmentation/constraint-space.js";
 import { Fragment } from "../fragmentation/fragment.js";
 import { FlowThreadNode } from "../layout/flow-thread-node.js";
@@ -203,9 +203,8 @@ export class MulticolAlgorithm {
 
 	/** The spanner that content resumes at, or null when it resumes in columns. */
 	#spannerAt(breakToken) {
-		const node = breakToken
-			? breakToken.childBreakTokens.at(-1)?.node
-			: this.#flowThread.children.find((child) => !child.isOutOfFlow);
+		if (breakToken) return resumedSpanner(breakToken);
+		const node = this.#flowThread.children.find((child) => child.isFloating || !child.isOutOfFlow);
 		return node?.isColumnSpanner ? node : null;
 	}
 

@@ -759,7 +759,6 @@ export class DOMMeasurer extends Measurer {
 		for (const el of frag.querySelectorAll("[data-column-spanner]")) {
 			el.removeAttribute("data-column-spanner");
 			el.removeAttribute("data-spanner-inline-size");
-			el.removeAttribute("data-spanner-max-inline-size");
 		}
 
 		this.#measureElement.remove();

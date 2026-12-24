@@ -2,7 +2,7 @@ import { measureCellContentBlockSize } from "../measurement/block-size.js";
 import { EXTENT_TOLERANCE, resolveLineHeight } from "../measurement/line-box.js";
 import { isForcedBreakValue } from "../fragmentation/tokens.js";
 import { computedStyleMap, HAS_TYPED_OM } from "../styles/computed-style-map.js";
-import { hasNonCollapsibleText, toPx, typedLengthToPx } from "../styles/css-values.js";
+import { hasNonCollapsibleText, typedLengthToPx } from "../styles/css-values.js";
 import {
 	buildCumulativeHeights,
 	isReplacedElement,
@@ -638,32 +638,14 @@ export class DOMLayoutNode extends LayoutNode {
 		if (this.#spanningInlineSize === contentInlineSize) return;
 		this.#spanningInlineSize = contentInlineSize;
 		const spanners = this.children.filter((child) => child.isColumnSpanner && child.element.isConnected);
-		// Sizes set for another page hide the author's.
-		for (const { element } of spanners) {
-			element.removeAttribute("data-spanner-inline-size");
-			element.removeAttribute("data-spanner-max-inline-size");
-		}
-		const sizes = spanners.map((child) => child.#spannerSizes(contentInlineSize));
+		// Without a size from here, the browser has the box span the columns.
+		for (const { element } of spanners) element.removeAttribute("data-spanner-inline-size");
+		const sizes = spanners.map(({ element }) => parseFloat(getComputedStyle(element).inlineSize));
 		for (const [i, { element }] of spanners.entries()) {
-			const { size, max } = sizes[i];
-			if (size !== null) element.setAttribute("data-spanner-inline-size", size);
-			if (max !== null) element.setAttribute("data-spanner-max-inline-size", max);
+			// Computed style drops digits. A size cut short would wrap the last word.
+			element.setAttribute("data-spanner-inline-size", Math.round(sizes[i] * 64) / 64);
 		}
 		if (spanners.length > 0) this.context.layoutEpoch++;
-	}
-
-	#spannerSizes(contentInlineSize) {
-		const styles = computedStyleMap(this.element);
-		const width = styles.get("inline-size");
-		const max = toPx(styles.get("max-inline-size"), { percentBase: contentInlineSize });
-		if (cssKeyword(width, "auto") !== "auto" || this.isReplacedElement || this.isTable) {
-			return { size: toPx(width, { percentBase: contentInlineSize }), max };
-		}
-		const { marginInlineStart, marginInlineEnd } = getComputedStyle(this.element);
-		const { inlineStart, inlineEnd } = this.edges;
-		const margins = parseFloat(marginInlineStart) + parseFloat(marginInlineEnd);
-		const edges = this.boxSizing === "border-box" ? 0 : inlineStart + inlineEnd;
-		return { size: contentInlineSize - margins - edges, max };
 	}
 
 	get columnSpan() {
