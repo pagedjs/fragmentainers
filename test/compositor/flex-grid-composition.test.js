@@ -169,6 +169,33 @@ test.describe("Flex line and grid row composition", () => {
 		]);
 	});
 
+	test("a column container breaks between items to keep one whole", async ({ page }) => {
+		const result = await itemOffsets(
+			page,
+			`<div style="display:flex;flex-direction:column;row-gap:10px">
+				<div class="i" id="a" style="height:60px"></div>
+				<div class="i" id="b" style="break-inside:avoid">one<br>two<br>three</div>
+			</div>`,
+		);
+
+		expect(result.map((items) => items.map(({ id, top }) => [id, top]))).toEqual([[["a", 0]], [["b", 0]]]);
+	});
+
+	test("a wrapping column container is kept whole", async ({ page }) => {
+		const item = (id) => `<div class="i" id="${id}" style="width:50%;height:40px"></div>`;
+		const result = await itemOffsets(
+			page,
+			`<div class="i" id="a" style="height:40px"></div>
+			<div style="display:flex;flex-flow:column wrap;height:60px">${item("b")}${item("c")}</div>
+			<div class="i" id="d" style="height:20px"></div>`,
+		);
+
+		expect(result.map((items) => items.map(({ id, top, left }) => [id, top, left]))).toEqual([
+			[["a", 0, 0], ["b", 40, 0], ["c", 40, 150]],
+			[["d", 0, 0]],
+		]);
+	});
+
 	test("column flex item resumes where it broke", async ({ page }) => {
 		const result = await page.evaluate(async (lines) => {
 			const { Fragmenter } = await import("/src/index.js");

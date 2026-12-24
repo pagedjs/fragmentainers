@@ -209,3 +209,26 @@ test("text after a table stays on the page of a float before it", async ({ page 
 	);
 	expect(pages.map((entry) => entry.words)).toEqual([2]);
 });
+
+test("content after a formatting context root follows a float the root moves to the next page", async ({ page }) => {
+	const float = '<div class="float" style="height: 100px; break-inside: avoid"></div>';
+	for (const root of [
+		`<div style="display: flow-root"><p>${words(8)}</p>${float}</div>`,
+		`<div style="display: flex; flex-direction: column"><p>${words(8)}</p><section><p>${words(1)}</p>${float}</section></div>`,
+	]) {
+		const pages = await layout(page, `${root}<p>${words(1)}</p>`);
+		expect(pages.map(({ float }) => float)).toEqual([null, [0, 100]]);
+		expect(pages[1].words).toBe(1);
+	}
+});
+
+test("an item of a column flex container contains its float", async ({ page }) => {
+	const pages = await layout(
+		page,
+		`<div style="display: flex; flex-direction: column">
+			<section><div class="float" style="height: 100px"></div><p>a</p></section>
+			<p style="height: 120px; break-inside: avoid">b</p>
+		</div>`,
+	);
+	expect(pages.map(({ float, words }) => [float, words])).toEqual([[[0, 100], 1], [null, 1]]);
+});

@@ -28,6 +28,7 @@ import {
 } from "../fragmentation/break-scoring.js";
 import { BOX_DECORATION_CLONE } from "../layout/layout-node.js";
 import { MarginState, firstThroughCollapseChild, isSelfCollapsing } from "../layout/margin-collapsing.js";
+import { hasFloat } from "../measurement/used-content.js";
 
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 /** @import { NodeLayout } from "../handlers/registry.js" */
@@ -225,7 +226,10 @@ export class BlockContainerAlgorithm {
 			return { specified: null, min: 0, max: Infinity };
 		}
 		const limits = node.blockSizeLimits();
-		if (node.isTable || node.isTableSection) {
+		// The columns of a flex container are stacked here, so its height does
+		// not cap them either.
+		const stacksColumns = node.hasFlexColumns && this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE;
+		if (node.isTable || node.isTableSection || stacksColumns) {
 			// CSS2 §17.5.3: the height of a table or a row group is a minimum,
 			// never a cap on its rows. min/max-height behavior on them is
 			// undefined, so do not turn a maximum into fixed-size parallel
@@ -501,9 +505,10 @@ export class BlockContainerAlgorithm {
 			containerToken.sequenceNumber = (breakToken?.sequenceNumber ?? -1) + 1;
 			containerToken.childBreakTokens = this.#childBreakTokens;
 			containerToken.hasSeenAllChildren = this.#hasSeenAllChildren;
-			containerToken.isDeferred = contentDone && !this.#isAtBlockEnd && this.#holdsDeferred;
-			containerToken.isAtBlockEnd =
-				this.#isAtBlockEnd || (contentDone && !containerToken.isDeferred);
+			const isWaiting = contentDone && !this.#isAtBlockEnd && this.#holdsDeferred;
+			// CSS2 §10.6.7: the root of a formatting context contains its floats.
+			containerToken.isDeferred = isWaiting && !(this.#ownsFloats && hasFloat(containerToken));
+			containerToken.isAtBlockEnd = this.#isAtBlockEnd || (contentDone && !isWaiting);
 			if (!isClippedAway(containerToken)) fragment.breakToken = containerToken;
 		}
 
@@ -698,8 +703,8 @@ export class BlockContainerAlgorithm {
 	}
 
 	#enterFloatContext() {
-		const { floatContext } = this.#constraintSpace;
-		const isRoot = !floatContext || this.#node.establishesBlockFormattingContext;
+		const { floatContext, isNewFormattingContext } = this.#constraintSpace;
+		const isRoot = !floatContext || isNewFormattingContext || this.#node.establishesBlockFormattingContext;
 		this.#ownsFloats = isRoot;
 		this.#floatContext = isRoot ? { delta: floatContext?.delta ?? null, ends: [], pushedSides: new Set() } : floatContext;
 		if (!isRoot) {
@@ -1519,6 +1524,8 @@ export class BlockContainerAlgorithm {
 			const marginOverflowed = this.#clearsPushedFloat(child) || this.#marginOverflowedFragmentainer();
 			const childConstraint = this.#buildChildConstraint(remainingSpace, collapseAdj);
 			childConstraint.floatContext = this.#floatContext;
+			// CSS Flexbox §4: a flex item establishes a formatting context.
+			childConstraint.isNewFormattingContext = node.isFlexContainer;
 			childConstraint.collapsedThrough = collapseAdj;
 			if (marginOverflowed) childConstraint.availableBlockSize = 0;
 			const isWaiting = !!childBreakToken?.isDeferred;

@@ -30,8 +30,8 @@ import { isMeasuredWhole } from "../layout/layout-helpers.js";
  * children of those that are finished, the text it resumes partway through,
  * and any measurement margin shifts needed when a float crosses the break.
  *
- * A table or a monolithic box keeps all of its content. Flex and grid
- * containers keep their items, which share out the space.
+ * A table or a monolithic box keeps all of its content. Grid containers and
+ * row flex containers keep their items, which share out the space.
  *
  * @param {BreakToken|null} breakToken
  * @returns {{ boxes: ResumedBox[], finished: Node[], texts: InlineBreakToken[], shifts: MarginShift[], whole: Element|null }}
@@ -74,7 +74,7 @@ export function usedContent(breakToken) {
 		if (node.element) boxes.push({ node, child, token });
 		if (!child) return;
 		if (
-			!node.isFlexContainer &&
+			(!node.isFlexContainer || node.flexDirection.startsWith("column")) &&
 			!node.isGridContainer &&
 			!node.isMulticolContainer &&
 			!node.isTableRow

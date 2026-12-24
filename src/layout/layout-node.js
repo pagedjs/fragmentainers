@@ -376,6 +376,13 @@ export class DOMLayoutNode extends LayoutNode {
 		return v != null && v > 0;
 	}
 
+	// Only a container of a limited height wraps its column (CSS Flexbox §9.3).
+	get hasFlexColumns() {
+		if (!this.isFlexContainer || !this.flexDirection.startsWith("column") || this.flexWrap === "nowrap") return false;
+		const { specified, max } = this.blockSizeLimits();
+		return specified !== null || max < Infinity;
+	}
+
 	get isMathRoot() {
 		return (
 			this.element.namespaceURI === "http://www.w3.org/1998/Math/MathML" &&

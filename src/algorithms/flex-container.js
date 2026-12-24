@@ -6,9 +6,8 @@ import {
 import { Fragment } from "../fragmentation/fragment.js";
 import { applyBreakInsideAvoid, BreakScore } from "../fragmentation/break-scoring.js";
 import { forcedBreakBetween } from "../layout/break-propagation.js";
-import { FlowThreadNode } from "../layout/flow-thread-node.js";
 import { isClippedAway } from "../layout/layout-helpers.js";
-import { layoutItem, LayoutRequest } from "../layout/layout-request.js";
+import { layoutItem } from "../layout/layout-request.js";
 import { containingBlockOffset, layoutAbsoluteChildren } from "./absolute-children.js";
 import { BlockContainerAlgorithm } from "./block-container.js";
 
@@ -25,7 +24,7 @@ export const ALGORITHM_FLEX_LINE = "FlexLineData";
  * direction with breaks between lines.
  *
  * Column direction: items are sequential in the block direction,
- * delegated to a flow thread (same Chromium pattern as multicol).
+ * delegated to block layout.
  *
  * @returns {FlexAlgorithm} Flex container layout algorithm
  */
@@ -79,16 +78,35 @@ export class FlexAlgorithm {
 	*layout() {
 		const isRowDirection =
 			this.#node.flexDirection === "row" || this.#node.flexDirection === "row-reverse";
-		if (!isRowDirection) return yield* this.layoutColumnFlow();
 		const token = this.#breakToken;
 		const hasOnlyOwnExtent = token?.hasSeenAllChildren && token.childBreakTokens.length === 0;
-		if (this.#node.children.length === 0 || token?.isComplete || hasOnlyOwnExtent) {
+		if (!isRowDirection || this.#node.children.length === 0 || token?.isComplete || hasOnlyOwnExtent) {
+			if (this.#node.hasFlexColumns) return yield* this.#layoutColumns();
 			return yield* new BlockContainerAlgorithm(this.#node, this.#constraintSpace, token).layout();
 		}
 
 		const flexLines = groupFlexLines(this.#node);
 		yield* this.layoutRowLines(flexLines);
 		return yield* this.#buildOutput(flexLines.length);
+	}
+
+	/**
+	 * Lay out a wrapping column container. Block layout stacks the columns, so
+	 * the container is kept whole unless it is taller than the fragmentainer.
+	 */
+	*#layoutColumns() {
+		const node = this.#node;
+		const isWhole = !this.#breakToken && node.blockSize <= this.#constraintSpace.availableBlockSize;
+		const space = isWhole
+			? Object.assign(new ConstraintSpace(), this.#constraintSpace, {
+				availableBlockSize: Infinity,
+				fragmentainerBlockSize: Infinity,
+				fragmentationType: FRAGMENTATION_NONE,
+			})
+			: this.#constraintSpace;
+		const result = yield* new BlockContainerAlgorithm(node, space, this.#breakToken).layout();
+		if (!isWhole) result.breakScore = Math.max(result.breakScore, BreakScore.VIOLATING_BREAK_AVOID);
+		return result;
 	}
 
 	*layoutRowLines(flexLines) {
@@ -252,44 +270,6 @@ export class FlexAlgorithm {
 		}
 
 		return { fragment: lineFragment, breakToken: lineToken, anyBroke, breakScore };
-	}
-
-	*layoutColumnFlow() {
-		const flowThread = new FlowThreadNode(this.#node);
-
-		const contentToken = this.#breakToken?.childBreakTokens?.[0] ?? null;
-		let space = this.#constraintSpace;
-		if (this.#node.establishesAbsoluteContainingBlock) {
-			space = Object.assign(new ConstraintSpace(), space, {
-				containingBlockOffset: containingBlockOffset(this.#node, this.#constraintSpace, this.#breakToken),
-			});
-		}
-		const result = yield new LayoutRequest(flowThread, space, contentToken);
-
-		const fragment = new Fragment(
-			this.#node,
-			result.fragment.blockSize,
-			result.fragment.childFragments,
-		);
-		fragment.inlineSize = this.#constraintSpace.availableInlineSize;
-
-		if (result.breakToken) {
-			const containerToken = new BlockBreakToken(this.#node);
-			containerToken.consumedBlockSize =
-				(this.#breakToken?.consumedBlockSize || 0) + result.fragment.blockSize;
-			containerToken.sequenceNumber = (this.#breakToken?.sequenceNumber ?? -1) + 1;
-			containerToken.childBreakTokens = [result.breakToken];
-			containerToken.hasSeenAllChildren = result.breakToken.hasSeenAllChildren;
-			containerToken.isAtBlockEnd = result.breakToken.isAtBlockEnd;
-			containerToken.algorithmData = { type: ALGORITHM_FLEX, flexLineIndex: 0, resumeItem: null };
-			fragment.breakToken = containerToken;
-		}
-
-		const { fragmentationType } = this.#constraintSpace;
-		const breakScore = result.breakToken
-			? applyBreakInsideAvoid(this.#node, result.breakScore, fragmentationType)
-			: BreakScore.PERFECT;
-		return { fragment, breakToken: fragment.breakToken || null, breakScore };
 	}
 
 	/**
