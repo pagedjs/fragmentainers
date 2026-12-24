@@ -183,6 +183,7 @@ export class InlineContentAlgorithm {
 	// Cross-phase state (set during layout, consumed by #buildOutput)
 	#lineFragments = [];
 	#blockOffset = 0;
+	#isContinuation;
 	#itemIndex;
 	#textOffset;
 	#consumedLines = 0;
@@ -199,6 +200,7 @@ export class InlineContentAlgorithm {
 	constructor(node, constraintSpace, breakToken) {
 		this.#node = node;
 		this.#constraintSpace = constraintSpace;
+		this.#isContinuation = breakToken != null;
 		this.#itemIndex = breakToken?.itemIndex ?? 0;
 		this.#textOffset = breakToken?.textOffset ?? 0;
 	}
@@ -401,13 +403,12 @@ export class InlineContentAlgorithm {
 			boundaries ?? this.#node.lineBoundaries(),
 			breakLineIndex,
 		);
-		if (breakFlatOffset == null) {
-			// No DOM text offset covers the break: the run is atomic inlines end to
-			// end, or its text renders through a native pseudo whose line count came
-			// from the height fallback. Either way the run cannot be split.
-			if (!this.#mustPlaceLine()) return null;
-			// Top of the fragmentainer: with no earlier one to push back to, the run
-			// overflows — refusing it would stall the fragmentation loop.
+		if (breakFlatOffset == null || breakFlatOffset <= this.#textOffset) {
+			// No text offset covers the break, as in a run of atomic inlines or a
+			// native pseudo that wraps, so the run cannot be split. A continuation
+			// starts as high as it can already, so it is placed here and overflows:
+			// refusing it would stall the fragmentation loop.
+			if (!this.#isContinuation && !this.#mustPlaceLine()) return null;
 			for (let i = linesToPlace; i < this.#remainingLines; i++) {
 				this.#lineFragments.push(new Fragment(null, this.#lineExtent(this.#consumedLines + i)));
 			}
