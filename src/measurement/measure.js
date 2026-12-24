@@ -1,7 +1,7 @@
 import { hasFloat, removeNode, resumedCounters, usedContent } from "./used-content.js";
 import { StyleCache } from "../styles/style-cache.js";
 import { AnonymousBlockNode } from "../layout/anonymous-block-node.js";
-import { BLOCK_DISPLAYS, DOMLayoutNode, isInlineContent } from "../layout/layout-node.js";
+import { BLOCK_DISPLAYS, DOMLayoutNode, INLINE_DISPLAYS, isInlineContent } from "../layout/layout-node.js";
 import { flowAxes } from "../layout/flow-axes.js";
 import { isForcedBreakValue, splitValue } from "../fragmentation/tokens.js";
 import { isPersistent } from "../markers.js";
@@ -38,9 +38,10 @@ const BREAK_PROPERTIES = ["break-before", "break-after", "page", "float", "posit
  *
  * @param {Element[]} elements — top-level child elements
  * @param {CSSStyleSheet[]} styles — adopted stylesheets
+ * @param {Map<Element, string|null>} displays - From resolveDisplayValues()
  * @returns {{ breakBefore: string, breakAfter: string, page: string|null, isInFlow: boolean, columnSpan: string|null }[]}
  */
-function resolveBreakProperties(elements, styles) {
+function resolveBreakProperties(elements, styles, displays) {
 	const rules = collectDeclarations(styles, BREAK_PROPERTIES);
 	// Inherit: the parent is the flow root, whose own values are not read
 	// here, so it resolves as `auto`. For `page` that names the same page,
@@ -56,7 +57,7 @@ function resolveBreakProperties(elements, styles) {
 		return {
 			breakBefore: value("break-before"),
 			breakAfter: value("break-after"),
-			page: page === "auto" ? null : page,
+			page: page === "auto" || INLINE_DISPLAYS.has(displays.get(el)) ? null : page,
 			isInFlow: float === "none" && ["static", "relative", "sticky"].includes(position),
 			columnSpan: value("column-span") === "all" ? "all" : null,
 		};
@@ -70,11 +71,11 @@ function resolveBreakProperties(elements, styles) {
  * @param {Element[]} elements — top-level child elements
  * @param {import("../styles/rule-cascade.js").CollectedRules} rules — the
  *   adopted stylesheets' `display` declarations
- * @returns {(string|null)[]} Null where no rule or UA default is known, or
- *   the value cannot be read off the document
+ * @returns {Map<Element, string|null>} Null where the value cannot be read
+ *   off the document
  */
 function resolveDisplayValues(elements, rules) {
-	return elements.map((el) => {
+	const resolve = (el) => {
 		const declarations = elementDeclarations(el, rules)("display");
 		const hidden = hiddenDisplay(el);
 		if (hidden) declarations.unshift({ value: hidden, layer: PRESENTATIONAL_HINT, rank: -1 });
@@ -83,9 +84,10 @@ function resolveDisplayValues(elements, rules) {
 			initial: "inline",
 			// The parent is the body stand-in, which always generates a box.
 			parent: "block",
-			ua: uaDisplay(el),
+			ua: uaDisplay(el) ?? (UA_BLOCK_TAGS.has(el.localName) ? "block" : "inline"),
 		});
-	});
+	};
+	return new Map(elements.map((el) => [el, resolve(el)]));
 }
 
 // HTML elements whose UA display is block-level whatever their attributes.
@@ -135,6 +137,26 @@ function cascadedGeneratesBlock(el, rules) {
 }
 
 /**
+ * Whether a top-level element is inline-level and has inline content beside it.
+ *
+ * @param {Element} el
+ * @param {Map<Element, string|null>} displays - From resolveDisplayValues()
+ * @returns {boolean}
+ */
+function sharesLines(el, displays) {
+	if (!INLINE_DISPLAYS.has(displays.get(el))) return false;
+	return ["previousSibling", "nextSibling"].some((step) => {
+		let node = el[step];
+		while (node && (displays.has(node) ? SKIP_DISPLAYS.has(displays.get(node)) : !isText(node))) node = node[step];
+		return node && (isText(node) || INLINE_DISPLAYS.has(displays.get(node)));
+	});
+}
+
+function isText(node) {
+	return node.nodeType === Node.TEXT_NODE && hasNonCollapsibleText(node.data);
+}
+
+/**
  * Find segment boundaries among top-level children.
  * A segment boundary starts at index i (i > 0) when:
  * - child[i] has forced break-before
@@ -143,11 +165,13 @@ function cascadedGeneratesBlock(el, rules) {
  *
  * @param {{ breakBefore: string, breakAfter: string, page: string|null, isInFlow: boolean, columnSpan: string|null }[]} props
  * @param {Element[]} elements - Top-level flow elements.
+ * @param {Map<Element, string|null>} displays - From resolveDisplayValues()
  * @returns {number[]} — start indices of each segment (always starts with 0)
  */
-function findSegmentBoundaries(props, elements) {
+function findSegmentBoundaries(props, elements, displays) {
 	const boundaries = [0];
 	for (let i = 1; i < props.length; i++) {
+		if (sharesLines(elements[i], displays)) continue;
 		if (
 			isForcedBreakValue(props[i].breakBefore) ||
 			isForcedBreakValue(props[i - 1].breakAfter) ||
@@ -328,13 +352,13 @@ export class DOMMeasurer extends Measurer {
 		// would still take break properties and split a run of same-named pages
 		// around content that never composes.
 		const flowElements = elements.filter(
-			(el, i) =>
+			(el) =>
 				!persistentSet.has(el) &&
-				!SKIP_DISPLAYS.has(displays[i]) &&
+				!SKIP_DISPLAYS.has(displays.get(el)) &&
 				!SKIP_TAGS.has(el.tagName.toLowerCase()),
 		);
-		this.#breakProps = resolveBreakProperties(flowElements, this.styles);
-		const boundaries = findSegmentBoundaries(this.#breakProps, flowElements);
+		this.#breakProps = resolveBreakProperties(flowElements, this.styles, displays);
+		const boundaries = findSegmentBoundaries(this.#breakProps, flowElements, displays);
 
 		if (boundaries.length <= 1) {
 			return this.#setupSingle(resolveConstraintSpace);

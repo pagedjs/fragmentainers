@@ -19,7 +19,8 @@ import { placeCells } from "./table-grid.js";
 export const BOX_DECORATION_SLICE = "slice";
 export const BOX_DECORATION_CLONE = "clone";
 
-const INLINE_DISPLAYS = new Set([
+/** Computed `display` values of inline-level boxes. */
+export const INLINE_DISPLAYS = new Set([
 	"inline",
 	"inline-block",
 	"inline-table",
@@ -344,7 +345,7 @@ export class DOMLayoutNode extends LayoutNode {
 			d === "inline-table" ||
 			d === "table-cell" ||
 			d === "table-caption" ||
-			(INLINE_DISPLAYS.has(d) && d !== "inline")
+			this.isAtomicInline
 		) {
 			return true;
 		}
@@ -760,8 +761,15 @@ export class DOMLayoutNode extends LayoutNode {
 
 	// Fragmentation CSS
 
+	get isAtomicInline() {
+		return this.display !== "inline" && INLINE_DISPLAYS.has(this.display);
+	}
+
+	// CSS Page 3 §8.1: `page` applies to boxes that create class A break
+	// points, which inline-level boxes do not.
 	get page() {
 		if (this.#pageOverride !== undefined) return this.#pageOverride;
+		if (this.isAtomicInline) return null;
 		const val = cssKeyword(this.#style("page"), "auto");
 		return val && val !== "auto" ? val : null;
 	}

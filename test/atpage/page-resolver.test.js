@@ -1758,3 +1758,25 @@ test("resolves initial, unset and inherit in the page context to the initial val
 		counterReset: "chapter 3",
 	});
 });
+
+test("page names on inline-level boxes and inside them make no breaks", async ({ page }) => {
+	const flows = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const styles = new CSSStyleSheet();
+		styles.replaceSync("@page { size: 300px 200px } .ib { display: inline-block } .a { page: a } .b { page: b }");
+		return [
+			'<div class="ib a">1</div> <div class="ib b">2</div>',
+			'<span class="a">1</span> <span class="b">2</span>',
+			'<p style="break-after: page">1</p><div class="ib"><p class="b">2</p></div><p class="b">3</p>',
+			'<p style="break-after: page">1</p><div class="ib a">2</div> <div class="ib b">3</div>',
+			'<p class="b">1</p>2 <i>3</i> 4<p>5</p>',
+			'<p>1</p><span><p class="b">2</p></span><p>3</p>',
+		].map((html) => {
+			const template = document.createElement("template");
+			template.innerHTML = html;
+			const flow = new Fragmenter(template.content, { styles: [styles] });
+			return [...flow].map((el) => el.textContent.replace(/\s/g, ""));
+		});
+	});
+	expect(flows).toEqual([["12"], ["12"], ["1", "2", "3"], ["1", "23"], ["1", "2345"], ["1", "2", "3"]]);
+});

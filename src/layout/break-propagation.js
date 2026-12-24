@@ -45,7 +45,7 @@ export function edgePage(node, end = false) {
 	let page = null;
 	while (node) {
 		page = node.page || page;
-		node = edgeChild(node, end);
+		node = node.isAtomicInline ? null : edgeChild(node, end);
 	}
 	return page;
 }

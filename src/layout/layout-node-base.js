@@ -287,6 +287,10 @@ export class LayoutNode {
 		return "content-box";
 	}
 
+	/** @returns {boolean} */
+	get isAtomicInline() {
+		return false;
+	}
 	/** @returns {string|null} */
 	get page() {
 		return null;

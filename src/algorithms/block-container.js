@@ -973,11 +973,10 @@ export class BlockContainerAlgorithm {
 		return this.#blockOffset >= this.#remainingExtent(used) ? 0 : this.#containerBoxEnd;
 	}
 
-	#namedPageChanged(child, prevInFlow, childBT) {
+	#namedPageChanged(child, prevInFlow) {
 		if (
 			this.#constraintSpace.fragmentationType !== FRAGMENTATION_PAGE ||
 			!prevInFlow ||
-			childBT ||
 			!this.#hasPlacedContent()
 		) {
 			return false;
@@ -1186,7 +1185,7 @@ export class BlockContainerAlgorithm {
 	 * The token for a break before a child, or null to place the child here.
 	 *
 	 * @param {LayoutNode} child
-	 * @param {{ token: BlockBreakToken|null, isStarted: boolean, isTaken: boolean, isFirstInFlow: boolean, marginOverflowed: boolean, blockOffsetBeforeMargin: number, prevInFlow: LayoutNode|null }} position - `prevInFlow` is null for a float, which takes no part in page-name breaks
+	 * @param {{ token: BlockBreakToken|null, isTaken: boolean, isFirstInFlow: boolean, marginOverflowed: boolean, blockOffsetBeforeMargin: number, prevInFlow: LayoutNode|null }} position - `prevInFlow` is null for a float, which takes no part in page-name breaks
 	 * @param {boolean} isTooTall
 	 * @returns {BlockBreakToken|null}
 	 */
@@ -1196,19 +1195,18 @@ export class BlockContainerAlgorithm {
 		return this.#forcedBreakBefore(child, position) ?? (isUnforced ? this.#tokenBefore(child) : null);
 	}
 
-	#forcedBreakBefore(child, { token, isStarted, isTaken, isFirstInFlow, blockOffsetBeforeMargin, prevInFlow }) {
-		if (isTaken) return null;
+	#forcedBreakBefore(child, { token, isTaken, isFirstInFlow, blockOffsetBeforeMargin, prevInFlow }) {
+		if (isTaken || token) return null;
 		// CSS Break §4.1: even a zero-height sibling creates a class A break.
-		// A break-before token has already consumed this boundary.
 		// With nothing above the first child, a break would leave an empty fragmentainer.
 		// Placed floats also put content before the first in-flow child; §3.1.1
 		// propagation onto a box is already handled by `isTaken` above.
-		if (!token && (!isFirstInFlow || this.#hasPlacedContent() || (blockOffsetBeforeMargin > 0 && this.#hasContentAbove()))) {
+		if (!isFirstInFlow || this.#hasPlacedContent() || (blockOffsetBeforeMargin > 0 && this.#hasContentAbove())) {
 			const before = propagatedBreakBefore(child);
 			if (isForcedBreakValue(before)) return BlockBreakToken.createBreakBefore(child, true, before);
 		}
 		// CSS Paged Media §8.1: a change in the used `page` value forces a page break.
-		if (this.#namedPageChanged(child, prevInFlow, isStarted || token?.isDeferred)) {
+		if (this.#namedPageChanged(child, prevInFlow)) {
 			return BlockBreakToken.createBreakBefore(child, true);
 		}
 		return null;
@@ -1390,7 +1388,6 @@ export class BlockContainerAlgorithm {
 			if (child.isFloating && this.#margins.collapses && this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE) {
 				const forced = this.#forcedBreakBefore(child, {
 					token: childBreakToken,
-					isStarted: !!childBreakToken,
 					isFirstInFlow: !placedInFlow && !this.#hasPlacedContent(),
 					blockOffsetBeforeMargin: this.#blockOffset,
 					prevInFlow: null,
@@ -1472,7 +1469,6 @@ export class BlockContainerAlgorithm {
 			childConstraint.isBreakBeforeTaken = isTaken || !!childBreakToken;
 			const position = {
 				token: childBreakToken,
-				isStarted: !!effectiveChildBreakToken,
 				isTaken,
 				isFirstInFlow,
 				marginOverflowed,

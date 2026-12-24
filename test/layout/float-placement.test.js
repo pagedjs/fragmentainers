@@ -120,6 +120,14 @@ test("a float that does not fit a table cell starts the next page", async ({ pag
 	expect(pages.map(({ float, words }) => [float, words])).toEqual([[null, 10], [[0, 40], 0]]);
 });
 
+test("a page name breaks once beside a float that goes on past the break", async ({ page }) => {
+	const pages = await layout(
+		page,
+		'<section><div class="float" style="height: 500px"></div><p style="page: a">a</p><p style="page: c">c</p></section>',
+	);
+	expect(pages.map(({ words }) => words)).toEqual([1, 1, 0]);
+});
+
 test("text beside a resumed float stays aligned when body already has content", async ({ page }) => {
 	await page.evaluate(() => {
 		const banner = document.createElement("div");
