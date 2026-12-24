@@ -1,0 +1,42 @@
+<!doctype html>
+<meta charset="utf-8" />
+<link rel="help" href="https://drafts.csswg.org/css-cascade-5/#layering" />
+<meta
+	name="description"
+	content="Cascade layers order the declarations of @page rules before their specificity, and unlayered rules win over layered ones."
+/>
+<style>
+	@page {
+		size: 5in 3in;
+	}
+	@layer layer2, layer1;
+	@page b {
+		margin: 3cm;
+	}
+	@layer layer1 {
+		@page b {
+			margin: 1cm;
+		}
+		@page :first {
+			margin: 0cm;
+		}
+	}
+	@layer layer2 {
+		@page b {
+			margin: 0;
+		}
+		@page a:first {
+			margin: 2cm;
+		}
+	}
+	body {
+		margin: 0;
+	}
+	div {
+		width: 1cm;
+		height: 1cm;
+		border: 2px solid red;
+	}
+</style>
+<div style="page: a; border-color: lightblue"></div>
+<div style="page: b; border-color: pink"></div>

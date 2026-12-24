@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8" />
+<link rel="author" title="Psychpsyo" href="mailto:psychpsyo@gmail.com" />
+<link rel="help" href="https://drafts.csswg.org/css-grid-1/#pagination" />
+<meta
+	name="description"
+	content="A grid row of monolithic items that does not fit moves whole to the next page."
+/>
+<style>
+	@page {
+		size: 5in 3in;
+		margin: 0.5in;
+	}
+	body {
+		margin: 0;
+		font: 16px/20px serif;
+	}
+	.grid {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+	}
+	.item {
+		contain: size;
+		overflow: hidden;
+		height: 144px;
+	}
+	.box {
+		width: 100px;
+		height: 144px;
+		background: purple;
+	}
+</style>
+<div style="height: 96px">Two purple boxes at the start of pages 2 and 3.</div>
+<div class="grid">
+	<div class="item">
+		<div class="box"></div>
+	</div>
+	<div class="item">
+		<div class="box"></div>
+	</div>
+	<div class="item">
+		<div class="box"></div>
+	</div>
+	<div class="item">
+		<div class="box"></div>
+	</div>
+</div>

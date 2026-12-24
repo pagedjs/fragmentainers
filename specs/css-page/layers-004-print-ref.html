@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+	<meta charset="utf-8" />
+	<style>
+		@page {
+			size: 5in 3in;
+			margin: 0;
+		}
+		body {
+			padding: 0;
+			margin: 0;
+		}
+		page-container {
+			--page-width: 5in;
+			--page-height: 3in;
+			--page-margin-top: 0px;
+			--page-margin-right: 0px;
+			--page-margin-bottom: 0px;
+			--page-margin-left: 0px;
+		}
+		/* Test styles */
+		page-container::part(body) {
+			margin: 0;
+		}
+		div {
+			width: 1cm;
+			height: 1cm;
+			border: 2px solid red;
+		}
+	</style>
+	<script type="module" src="/specs/helpers/page-container.js"></script>
+	<page-container>
+		<div style="border-color: lightblue"></div>
+	</page-container>
+	<page-container style="--page-margin-top: 3cm; --page-margin-right: 3cm; --page-margin-bottom: 3cm; --page-margin-left: 3cm">
+		<div style="border-color: pink"></div>
+	</page-container>
+</html>

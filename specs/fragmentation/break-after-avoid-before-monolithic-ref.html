@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+	<meta charset="utf-8" />
+	<style>
+		@page {
+			size: 100px 160px;
+			margin: 0;
+		}
+		body {
+			padding: 0;
+			margin: 0;
+		}
+		page-container {
+			--page-width: 100px;
+			--page-height: 160px;
+			--page-margin-top: 0px;
+			--page-margin-right: 0px;
+			--page-margin-bottom: 0px;
+			--page-margin-left: 0px;
+		}
+		/* Test styles */
+		page-container::part(body) {
+			margin: 0;
+			font: 16px/20px serif;
+		}
+		.square {
+			height: 50px;
+			background: lightgreen;
+		}
+	</style>
+	<script type="module" src="/specs/helpers/page-container.js"></script>
+	<page-container>
+		<div class="square">1</div>
+		<div class="square">2</div>
+	</page-container>
+	<page-container>
+		<div class="square">3</div>
+		<div class="square">4</div>
+	</page-container>
+</html>

@@ -7,6 +7,15 @@ css-page:
     type: print
   - name: basic-pagination-004-print
     type: print
+  - name: page-size-004-print
+    type: print
+  - name: page-size-007-print
+    type: print
+  - name: layers-004-print
+    type: print
+    skip: "@page rules ignore cascade layers"
+  - name: fixedpos-010-print
+    type: print
 
 fragmentation:
   - name: border-padding-overflow
@@ -21,6 +30,21 @@ fragmentation:
     type: print
     # Glyph antialiasing differs because the column edges fall on fractions of a pixel.
     maxDiffPixels: 40
+  - name: bare-text-forced-break
+    type: print
+    skip: "text in body beside an inline element is lost"
+  - name: ruby-text
+    type: print
+    skip: "ruby is laid out as a block"
+  - name: break-after-avoid-before-monolithic
+    type: print
+    skip: "break-after: avoid is ignored before a monolithic box"
+  - name: abspos-in-flow-block
+    type: print
+    skip: "an absolutely positioned child takes up space in the flow"
+  - name: grid-monolithic-overflow-print
+    type: print
+    skip: "a grid row of monolithic items is sliced at the page end"
 
 at-page:
   - name: awesome

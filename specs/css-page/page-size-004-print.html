@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8" />
+<link rel="author" title="Morten Stenshorne" href="mailto:mstensho@chromium.org" />
+<link rel="help" href="https://drafts.csswg.org/css-page-3/#at-page-rule" />
+<meta
+	name="description"
+	content="Percentage widths resolve against each page when the first page is smaller than the rest."
+/>
+<style>
+	@page {
+		size: 320px 200px;
+		margin: 0px;
+	}
+	@page :first {
+		size: 100px;
+	}
+	body {
+		margin: 0;
+		font: 16px/20px serif;
+	}
+</style>
+<div style="width: 50%; height: 100px; background: yellow">first page</div>
+<div style="width: 50%; height: 200px; background: cyan">second page</div>
+<div style="width: 50%; height: 200px; background: pink">third page</div>

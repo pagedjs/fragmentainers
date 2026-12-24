@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8" />
+<link rel="help" href="https://drafts.csswg.org/css-position-3/#abspos-layout" />
+<meta
+	name="description"
+	content="An absolutely positioned child does not take up space in the flow of its parent."
+/>
+<style>
+	@page {
+		size: 5in 3in;
+		margin: 0.5in;
+	}
+	body {
+		margin: 0;
+		font: 16px/20px serif;
+	}
+</style>
+<div style="position: relative">
+	one<br />two<br />three
+	<div style="position: absolute; top: 0; right: 0; width: 40px; height: 120px; background: pink"></div>
+</div>
+<div>After</div>
