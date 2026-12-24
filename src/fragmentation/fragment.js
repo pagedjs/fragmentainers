@@ -708,7 +708,11 @@ export class Fragment {
 				}
 			} else if (item.type === INLINE_OPEN_TAG) {
 				const el = cloneSource(item.element, false);
-				if (item.startOffset < startOffset) numberIds(el, blockNumber);
+				if (item.startOffset < startOffset) {
+					numberIds(el, blockNumber);
+					el.setAttribute("data-inline-split-from", "");
+				}
+				if (item.endOffset > endOffset) el.setAttribute("data-inline-split-to", "");
 				if (isPseudoElement(el)) cloneMap?.track(el, item.element);
 				current.appendChild(el);
 				stack.push(current);

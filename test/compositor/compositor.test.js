@@ -1155,7 +1155,7 @@ test("inline content can start inside an element without a clone map", async ({ 
 		Fragment.buildInlineContent(items, text, 6, text.length, host);
 		return host.innerHTML;
 	});
-	expect(html).toBe("<b>world</b>");
+	expect(html).toBe("<b data-inline-split-from=\"\">world</b>");
 });
 
 test("a canvas keeps its drawing", async ({ page }) => {

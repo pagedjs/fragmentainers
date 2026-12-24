@@ -86,6 +86,16 @@ test.describe("used content", () => {
 		expect(items.planned).toEqual(items.rendered);
 	});
 
+	test("quotations resumed at another width keep their closing marks", async ({ page }) => {
+		const css = `${WIDTHS} q { quotes: "x" "xxxxxxxxxxxx"; }`;
+		const html = Array.from({ length: 12 }, (_, i) => `<p><q>${words(i, 40 + (i % 5))}</q></p>`).join("");
+		const { planned, rendered, isRestored, leaked } = await paginate(page, html, css);
+
+		expect(planned).toEqual(rendered);
+		expect(isRestored).toBe(true);
+		expect(leaked).toBe(false);
+	});
+
 	test("a table and a sliced monolithic box keep their own content and numbers", async ({ page }) => {
 		const css = `${WIDTHS}
 			section { counter-reset: n 75; }

@@ -60,6 +60,11 @@ const MEASURE_HOST_STYLES = `
   [data-resumed]::before {
     content: none !important;
   }
+  [data-resumed]:is(q:not([data-frag-resolved-before]), [data-frag-resolved-before="quote"])::before {
+    all: unset !important;
+    position: absolute !important;
+    content: no-open-quote !important;
+  }
   li[data-resumed] {
     list-style-type: none !important;
     list-style-image: none !important;

@@ -190,6 +190,23 @@ ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
   display: none !important;
 }
 
+/* Style containment starts each fragmentainer at quote depth 0 (CSS Contain 2
+   §3.3), and close-quote generates nothing there. A split box therefore opens
+   and closes its quotation in every fragment, silently at the breaks. A q
+   draws its own marks unless its pseudo is materialized. Out of flow, the
+   empty pseudo takes no gap in a flex or grid container. */
+:is([data-split-from], [data-inline-split-from]):is(q:not([data-frag-resolved-before]), [data-frag-resolved-before="quote"])::before {
+  all: unset !important;
+  position: absolute !important;
+  content: no-open-quote !important;
+}
+
+:is([data-split-to], [data-inline-split-to]):is(q:not([data-frag-resolved-after]), [data-frag-resolved-after="quote"])::after {
+  all: unset !important;
+  position: absolute !important;
+  content: no-close-quote !important;
+}
+
 /* A link inside a hidden clone, or an empty one, stays in a tagged PDF unless it is inert. */
 @media print {
   [data-repeated],

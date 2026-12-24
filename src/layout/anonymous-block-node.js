@@ -124,10 +124,15 @@ export class AnonymousBlockNode extends LayoutNode {
 		range.setStartBefore(this.#measuredNodes[0]);
 		if (item.type === INLINE_TEXT) range.setEnd(item.domNode, textOffset - item.startOffset);
 		else range.setEndBefore(item.element ?? item.domNode);
+		const split = this.inlineItemsData.items.filter(
+			({ type, startOffset, endOffset }) => type === INLINE_OPEN_TAG && startOffset < textOffset && endOffset > textOffset,
+		);
 		const restore = removeRange(range);
+		for (const { element } of split) element.setAttribute("data-resumed", "");
 		this.#measuredFrom = textOffset;
 		return () => {
 			restore();
+			for (const { element } of split) element.removeAttribute("data-resumed");
 			this.#measuredFrom = previous;
 		};
 	}
