@@ -1157,3 +1157,24 @@ test("inline content can start inside an element without a clone map", async ({ 
 	});
 	expect(html).toBe("<b>world</b>");
 });
+
+test("a canvas keeps its drawing", async ({ page }) => {
+	const pixels = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const content = document.createElement("div");
+		content.innerHTML = `
+			<canvas width="10" height="10" style="display: block"></canvas>
+			<p>text <canvas width="10" height="10"></canvas></p>
+			<canvas width="0" height="10"></canvas>`;
+		for (const canvas of content.querySelectorAll("canvas")) {
+			const context = canvas.getContext("2d");
+			context.fillStyle = "rgb(255, 0, 0)";
+			context.fillRect(0, 0, 10, 10);
+		}
+		const [fragment] = new Fragmenter(content, { width: 200, height: 200, styles: [] });
+		return Array.from(fragment.querySelectorAll('canvas[width="10"]'), (canvas) => [
+			...canvas.getContext("2d").getImageData(5, 5, 1, 1).data,
+		]);
+	});
+	expect(pixels).toEqual([[255, 0, 0, 255], [255, 0, 0, 255]]);
+});

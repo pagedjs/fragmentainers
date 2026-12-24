@@ -18,7 +18,7 @@ import {
 	walkFragmentTree,
 } from "./counter-state.js";
 import { ConstraintSpace, FRAGMENTATION_COLUMN } from "./constraint-space.js";
-import { Fragment, writePseudoTexts } from "./fragment.js";
+import { Fragment, cloneWithCanvases, writePseudoTexts } from "./fragment.js";
 import "../components/content-measure.js";
 import "../components/fragment-container.js";
 import { DOMMeasurer } from "../measurement/measure.js";
@@ -408,6 +408,35 @@ async function loadImage(img, signal) {
 }
 
 /**
+ * Load an image `<object>` off-screen and set its natural size on the source.
+ * Every insertion makes the browser load an object again, at 300x150 until
+ * then, so waiting for the source itself would not help. A typed object that
+ * fails to load loses its `data` and `type`, which shows its fallback content.
+ */
+async function loadObject(object, signal) {
+	const probe = new Image();
+	probe.src = object.getAttribute("data");
+	const host = document.createElement("content-measure");
+	host.style.inlineSize = "1000px";
+	host.injectFragment(probe);
+	document.body.append(host);
+	await loadImage(probe, signal);
+	if (probe.naturalWidth > 0) {
+		const { width, height } = probe.getBoundingClientRect();
+		object.style.contain = "size";
+		object.style.containIntrinsicSize = `${width}px ${height}px`;
+		object.style.aspectRatio = `${width} / ${height}`;
+		// An SVG with no width of its own fills its container and not its
+		// naturalWidth, which is a whole number even for a fractional width.
+		if (width - probe.naturalWidth >= 1 && !object.hasAttribute("width")) object.setAttribute("width", "100%");
+	} else if (probe.complete && object.type) {
+		object.removeAttribute("data");
+		object.removeAttribute("type");
+	}
+	host.remove();
+}
+
+/**
  * Walk the layout tree for the deepest DOMLayoutNode whose element
  * contains `target`. Sets `breakBefore = "page"` on it so the next
  * main-flow iteration pushes that block to the next page. Returns
@@ -613,7 +642,7 @@ export class Fragmenter extends Iterator {
 		// Normalize Element → DocumentFragment (clone into fragment)
 		if (!options.measurer && content.nodeType === 1 /* ELEMENT_NODE */) {
 			const frag = document.createDocumentFragment();
-			frag.appendChild(content.cloneNode(true));
+			frag.appendChild(cloneWithCanvases(content, true));
 			this.#content = frag;
 		} else {
 			this.#content = content;
@@ -2069,6 +2098,8 @@ export class Fragmenter extends Iterator {
 	/**
 	 * For images missing a `width` or `height` attribute, a load error removes
 	 * the image from the flow, while a timeout or abort leaves it in place.
+	 * An image `<object>` missing either one gets its natural size, or shows its
+	 * fallback content on a load error.
 	 *
 	 * @param {{ signal?: AbortSignal, timeout?: number }} [options] - See `preload()`.
 	 * @returns {Promise<void[]>}
@@ -2081,6 +2112,11 @@ export class Fragmenter extends Iterator {
 		for (const img of images) {
 			if (img.complete && img.naturalWidth > 0) continue;
 			promises.push(loadImage(img, signal));
+		}
+		for (const object of this.#content.querySelectorAll(
+			'object[data]:is([type^="image/"], :not([type])):not([width][height])',
+		)) {
+			promises.push(loadObject(object, signal));
 		}
 		return Promise.all(promises);
 	}
