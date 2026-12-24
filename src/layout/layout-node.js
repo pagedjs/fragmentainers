@@ -413,6 +413,10 @@ export class DOMLayoutNode extends LayoutNode {
 		return this.display === "table-header-group";
 	}
 
+	get isTableFooterGroup() {
+		return this.display === "table-footer-group";
+	}
+
 	get isTableSection() {
 		const d = this.display;
 		return d === "table-row-group" || d === "table-header-group" || d === "table-footer-group";

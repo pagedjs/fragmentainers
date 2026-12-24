@@ -20,4 +20,24 @@ class RepeatedTableHeader extends LayoutHandler {
 	}
 }
 
-export { RepeatedTableHeader };
+/**
+ * Places a table footer group after the rows of every page fragment.
+ */
+class RepeatedTableFooter extends LayoutHandler {
+	beforeChildren({ node, constraintSpace, breakToken }) {
+		if (!node.isTable) return null;
+		if (constraintSpace.fragmentationType !== FRAGMENTATION_PAGE) return null;
+
+		const tfoot = node.children.find((c) => c.isTableFooterGroup);
+		// CSS Tables 3 §6.2: a footer repeats up to a quarter of the page height.
+		if (!tfoot || tfoot.blockSize > constraintSpace.fragmentainerBlockSize / 4) return null;
+
+		return {
+			child: tfoot,
+			isRepeated: breakToken?.consumedBlockSize > 0,
+			isAtEnd: true,
+		};
+	}
+}
+
+export { RepeatedTableHeader, RepeatedTableFooter };

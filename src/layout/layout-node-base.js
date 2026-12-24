@@ -226,6 +226,9 @@ export class LayoutNode {
 	get isTableHeaderGroup() {
 		return false;
 	}
+	get isTableFooterGroup() {
+		return false;
+	}
 	get isFlexContainer() {
 		return false;
 	}

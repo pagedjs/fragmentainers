@@ -91,6 +91,8 @@ export class BlockContainerAlgorithm {
 
 	// Derived from #node/#constraintSpace during #setup, used in layoutChildren + #finalize
 	#tableSpacing = 0;
+	// The child a handler places after the others, on every fragment of the box.
+	#trailing = null;
 	#childGap = 0;
 	#containerOffsetInFragmentainer = 0;
 	#cachedBlockSizeLimits = null;
@@ -146,6 +148,7 @@ export class BlockContainerAlgorithm {
 		yield* this.runBeforeChildren();
 		const stoppedAt = yield* this.layoutChildren();
 		if (stoppedAt) return yield* this.#layoutToEarlyBreak(stoppedAt);
+		if (this.#trailing && this.#hasPlacedContent()) yield* this.#layoutTrailing();
 		return this.#finalize();
 	}
 
@@ -881,16 +884,30 @@ export class BlockContainerAlgorithm {
 		if (!descriptors || descriptors.length === 0) return;
 
 		for (const descriptor of descriptors) {
-			const cs =
-				descriptor.constraintSpace ?? unfragmentedSpace(this.#constraintSpace.availableInlineSize);
-			const result = yield new LayoutRequest(descriptor.child, cs, null);
-			if (descriptor.isRepeated) result.fragment.isRepeated = true;
-			if (descriptor.child.blockSize > result.fragment.blockSize) {
-				result.fragment.blockSize = descriptor.child.blockSize;
-			}
-			this.#childFragments.push(result.fragment);
-			this.#blockOffset += result.fragment.blockSize;
+			if (descriptor.isAtEnd) this.#trailing = descriptor;
+			else yield* this.#layoutDescribed(descriptor);
 		}
+	}
+
+	*#layoutDescribed(descriptor) {
+		const cs =
+			descriptor.constraintSpace ?? unfragmentedSpace(this.#constraintSpace.availableInlineSize);
+		const result = yield new LayoutRequest(descriptor.child, cs, null);
+		if (descriptor.isRepeated) result.fragment.isRepeated = true;
+		if (descriptor.child.blockSize > result.fragment.blockSize) {
+			result.fragment.blockSize = descriptor.child.blockSize;
+		}
+		this.#childFragments.push(result.fragment);
+		this.#blockOffset += result.fragment.blockSize;
+		return result.fragment;
+	}
+
+	*#layoutTrailing() {
+		// The spacing after the last row is there only when its section ended.
+		const last = this.#childFragments.at(-1);
+		this.#blockOffset = last.blockOffset + last.blockSize + this.#tableSpacing;
+		const fragment = yield* this.#layoutDescribed(this.#trailing);
+		fragment.blockOffset = this.#blockOffset - fragment.blockSize;
 	}
 
 	/**
@@ -918,8 +935,9 @@ export class BlockContainerAlgorithm {
 	#remainingSpace() {
 		const tableEdgeEnd =
 			this.#tableSpacing > 0 && this.#node.isTable ? this.#tableSpacing : 0;
+		const trailing = this.#trailing ? this.#trailing.child.blockSize + this.#tableSpacing : 0;
 		return (
-			this.#constraintSpace.availableBlockSize - this.#blockOffset - this.#reservedBoxEnd() - tableEdgeEnd
+			this.#constraintSpace.availableBlockSize - this.#blockOffset - this.#reservedBoxEnd() - tableEdgeEnd - trailing
 		);
 	}
 
@@ -1063,7 +1081,7 @@ export class BlockContainerAlgorithm {
 	#hasPlacedBodyRow() {
 		return this.#childFragments.some((fragment) => {
 			const node = fragment.node;
-			if (node.isTableHeaderGroup || node.display === "table-caption") return false;
+			if (node.isTableHeaderGroup || node === this.#trailing?.child || node.display === "table-caption") return false;
 			if (node.isTableSection) {
 				return fragment.childFragments.some((row) => row.node?.isTableRow && row.blockSize > 0);
 			}
@@ -1309,6 +1327,7 @@ export class BlockContainerAlgorithm {
 
 		for (let i = this.#startIndex; i < children.length; i++) {
 			const child = children[i];
+			if (child === this.#trailing?.child) continue;
 			const childBreakToken = findChildBreakToken(breakToken, child);
 
 			if (
@@ -1591,7 +1610,12 @@ export class BlockContainerAlgorithm {
 				// ahead of it have their static position after the break.
 				let nextIndex = i + 1;
 				const absolute = [];
-				while (children[nextIndex]?.position === "fixed" || children[nextIndex]?.isAbsolutelyPositioned) {
+				while (
+					children[nextIndex] &&
+					(children[nextIndex] === this.#trailing?.child ||
+						children[nextIndex].position === "fixed" ||
+						children[nextIndex].isAbsolutelyPositioned)
+				) {
 					if (children[nextIndex].isAbsolutelyPositioned) absolute.push(children[nextIndex]);
 					nextIndex++;
 				}

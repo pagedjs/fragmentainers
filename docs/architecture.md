@@ -192,7 +192,7 @@ numbers the fragments of a split element and joins them again:
   `:is(#intro, [id^="intro~"])`, so its styles apply to every fragment.
   A selector that tests for `[role]` matches by `data-ref` token, since a
   continuation has a role that its source does not.
-- **Repeated content.** Repeated table headers get `aria-hidden="true"` and
+- **Repeated content.** Repeated table headers and footers get `aria-hidden="true"` and
   are inert in print. A handler that shows the same content on several pages
   can call `hideRepeated(clone, number)`, which leaves the first showing alone.
   A box that only holds the place of a finished or spanning cell gets
