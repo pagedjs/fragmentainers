@@ -7,6 +7,7 @@ import { Fragment, hasHandlerLayout } from "../fragmentation/fragment.js";
 import { applyBreakInsideAvoid, BreakScore } from "../fragmentation/break-scoring.js";
 import { layoutItem } from "../layout/layout-request.js";
 import { EXTENT_TOLERANCE } from "../measurement/line-box.js";
+import { containingBlockOffset, layoutAbsoluteChildren } from "./absolute-children.js";
 
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 
@@ -32,7 +33,6 @@ export class GridAlgorithm {
 	#breakToken;
 
 	#rowFragments = [];
-	#absoluteBreakTokens = [];
 	#blockOffset = 0;
 	#startRow = 0;
 	#containerBreakToken = null;
@@ -66,7 +66,7 @@ export class GridAlgorithm {
 		const gridRows = groupGridRows(this.#node, isStacked ? null : measured);
 		if (this.#breakToken) this.#findStartRow(gridRows);
 		yield* this.layoutRows(gridRows);
-		return this.#buildOutput(gridRows.length);
+		return yield* this.#buildOutput(gridRows.length);
 	}
 
 	/**
@@ -97,7 +97,6 @@ export class GridAlgorithm {
 	}
 
 	*layoutRows(gridRows) {
-		yield* this.#resumeAbsoluteChildren();
 		if (this.#startRow >= gridRows.length) return;
 		const rowGap = this.#node.rowGap ?? 0;
 		const { fragmentationType, availableBlockSize } = this.#constraintSpace;
@@ -121,7 +120,6 @@ export class GridAlgorithm {
 					: null;
 
 			// Lay out this grid row as parallel flows (table-row pattern)
-			const absBefore = this.#absoluteBreakTokens.length;
 			const rowResult = yield* this.layoutGridRow(
 				rowItems,
 				this.#blockOffset,
@@ -143,13 +141,12 @@ export class GridAlgorithm {
 			const isCut =
 				fragmentationType !== FRAGMENTATION_NONE &&
 				this.#blockOffset + fragment.blockSize > availableBlockSize + EXTENT_TOLERANCE &&
-				rowItems.some((item) => !item.isAbsolutelyPositioned && isAvoidBreakValue(item.breakInside, fragmentationType));
+				rowItems.some((item) => isAvoidBreakValue(item.breakInside, fragmentationType));
 			if (
-				this.#rowFragments.some((f) => !f.isAbsolute) &&
+				this.#rowFragments.length > 0 &&
 				(isCut || rowResult.breakScore > BreakScore.PERFECT)
 			) {
 				for (const item of rowItems) this.#node.context.handlers.discardLayout(item);
-				this.#absoluteBreakTokens.length = absBefore;
 				this.#blockOffset -= rowGap;
 				this.#buildContainerBreakToken(rowIdx, [], false, rowItems[0]);
 				break;
@@ -185,38 +182,6 @@ export class GridAlgorithm {
 		}
 	}
 
-	*#resumeAbsoluteChildren() {
-		for (const token of this.#breakToken?.childBreakTokens ?? []) {
-			if (!token.isAbsolute) continue;
-			const item = token.node;
-			const itemConstraint = new ConstraintSpace({
-				availableInlineSize: item.inlineSize ?? this.#constraintSpace.availableInlineSize,
-				availableBlockSize: this.#constraintSpace.availableBlockSize,
-				fragmentainerBlockSize: this.#constraintSpace.fragmentainerBlockSize,
-				blockOffsetInFragmentainer: this.#constraintSpace.blockOffsetInFragmentainer,
-				containingBlockOffset: this.#constraintSpace.blockOffsetInFragmentainer,
-				fragmentationType: this.#constraintSpace.fragmentationType,
-			});
-			const result = yield* layoutItem(item, itemConstraint, token);
-			if (!result.fragment) continue;
-			result.fragment.isAbsolute = true;
-			this.#rowFragments.push(result.fragment);
-			if (result.breakToken) {
-				result.breakToken.isAbsolute = true;
-				this.#absoluteBreakTokens.push(result.breakToken);
-			}
-		}
-	}
-
-	#containingBlockOffset() {
-		if (!this.#node.establishesAbsoluteContainingBlock) {
-			return this.#constraintSpace.containingBlockOffset;
-		}
-		if (this.#breakToken?.isAtBlockEnd) return this.#constraintSpace.blockOffsetInFragmentainer;
-		const borderStart = this.#breakToken?.consumedBlockSize ? 0 : this.#node.borderBlockStart || 0;
-		return this.#constraintSpace.blockOffsetInFragmentainer + borderStart;
-	}
-
 	*layoutGridRow(rowItems, blockOffset, rowBreakToken = null, rowShift = 0) {
 		const itemFragments = [];
 		const itemBreakTokens = [];
@@ -231,10 +196,6 @@ export class GridAlgorithm {
 
 		for (let i = 0; i < itemCount; i++) {
 			const item = rowItems[i];
-			if (rowBreakToken && item.isAbsolutelyPositioned) {
-				itemBreakTokens.push(null);
-				continue;
-			}
 			const itemBreakToken = findChildBreakToken(rowBreakToken, item);
 			const effectiveItemBreakToken = itemBreakToken?.isBreakBefore ? null : itemBreakToken;
 			// Margins adjoining a break are truncated (CSS Fragmentation §5.2):
@@ -247,7 +208,7 @@ export class GridAlgorithm {
 				fragmentainerBlockSize: this.#constraintSpace.fragmentainerBlockSize,
 				blockOffsetInFragmentainer:
 					this.#constraintSpace.blockOffsetInFragmentainer + blockOffset + marginStart,
-				containingBlockOffset: this.#containingBlockOffset(),
+				containingBlockOffset: containingBlockOffset(this.#node, this.#constraintSpace, this.#breakToken),
 				fragmentationType: this.#constraintSpace.fragmentationType,
 			});
 
@@ -269,17 +230,6 @@ export class GridAlgorithm {
 			}
 			itemFragments.push(result.fragment);
 			const marginEnd = result.breakToken ? 0 : item.marginBlockEnd || 0;
-			// An absolutely positioned child is not an item and takes no space (CSS Grid §9).
-			if (item.isAbsolutelyPositioned) {
-				result.fragment.isAbsolute = true;
-				if (result.breakToken) {
-					result.breakToken.isAbsolute = true;
-					this.#absoluteBreakTokens.push(result.breakToken);
-				}
-				itemBreakTokens.push(null);
-				continue;
-			}
-
 			maxItemBlockSize = Math.max(
 				maxItemBlockSize,
 				marginStart + result.fragment.blockSize + marginEnd,
@@ -302,7 +252,7 @@ export class GridAlgorithm {
 		// Parallel flow rule: completed items need isAtBlockEnd tokens
 		if (anyBroke) {
 			for (let i = 0; i < itemBreakTokens.length; i++) {
-				if (itemBreakTokens[i] === null && !rowItems[i].isAbsolutelyPositioned) {
+				if (itemBreakTokens[i] === null) {
 					const doneToken = new BlockBreakToken(rowItems[i]);
 					doneToken.isAtBlockEnd = true;
 					doneToken.hasSeenAllChildren = true;
@@ -354,20 +304,25 @@ export class GridAlgorithm {
 		this.#containerBreakToken = token;
 	}
 
-	#buildOutput(rowCount) {
+	*#buildOutput(rowCount) {
 		if (!this.#containerBreakToken && !this.#breakToken?.isAtBlockEnd) {
 			this.#blockOffset += this.#node.paddingBlockEnd + this.#node.borderBlockEnd;
 		}
-		if (this.#absoluteBreakTokens.length > 0) {
-			if (this.#containerBreakToken) {
-				this.#containerBreakToken.childBreakTokens.push(...this.#absoluteBreakTokens);
-			} else {
-				this.#buildContainerBreakToken(rowCount, [...this.#absoluteBreakTokens], true);
-				this.#containerBreakToken.hasSeenAllChildren = true;
-			}
-		}
 		const fragment = new Fragment(this.#node, this.#blockOffset, this.#rowFragments);
 		fragment.inlineSize = this.#constraintSpace.availableInlineSize;
+		const absoluteTokens = yield* layoutAbsoluteChildren(
+			fragment,
+			this.#constraintSpace,
+			this.#breakToken,
+			!!this.#containerBreakToken?.continuesOwnBox,
+		);
+		if (absoluteTokens.length > 0) {
+			if (!this.#containerBreakToken) {
+				this.#buildContainerBreakToken(rowCount, [], true);
+				this.#containerBreakToken.hasSeenAllChildren = true;
+			}
+			this.#containerBreakToken.childBreakTokens.push(...absoluteTokens);
+		}
 		if (this.#containerBreakToken) fragment.breakToken = this.#containerBreakToken;
 		const { fragmentationType } = this.#constraintSpace;
 		const breakScore = applyBreakInsideAvoid(this.#node, this.#breakScore, fragmentationType);
@@ -391,22 +346,14 @@ function holdsMulticol({ element }) {
  */
 function groupGridRows(node, measured) {
 	const rows = new Map();
-	// Absolutely positioned children are not in a track (CSS Grid §9). They go
-	// with the item before them, or the first item.
-	let current = [];
 	node.children.forEach((child, i) => {
-		if (child.isAbsolutelyPositioned) {
-			current.push(child);
-			return;
-		}
+		if (child.isAbsolutelyPositioned) return;
 		const line =
 			child.gridRowStart > 0 ? child.gridRowStart : (measured?.childRows[i] ?? rows.size) + 1;
-		const leading = rows.size === 0 ? current : [];
 		if (!rows.has(line)) rows.set(line, []);
-		current = rows.get(line);
-		current.push(...leading, child);
+		rows.get(line).push(child);
 	});
-	if (rows.size === 0) rows.set(1, current);
+	if (rows.size === 0) rows.set(1, []);
 	const lines = [...rows.keys()].sort((a, b) => a - b);
 	return lines.map((line, i) => ({
 		line,

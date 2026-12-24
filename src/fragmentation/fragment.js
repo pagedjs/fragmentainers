@@ -557,9 +557,9 @@ export class Fragment {
 	#applySplitAttributes(el, inputBreakToken, cloneMap) {
 		const isResumed = isContinuation(inputBreakToken);
 		this.#recordSplit(el, inputBreakToken, cloneMap);
-		if (isResumed) {
-			el.setAttribute("data-split-from", splitValue(inputBreakToken));
-			if (this.isAbsolute) el.setAttribute("data-auto-inset", "");
+		if (isResumed) el.setAttribute("data-split-from", splitValue(inputBreakToken));
+		if (this.isAbsolute && inputBreakToken && !inputBreakToken.isBreakBefore) {
+			el.setAttribute("data-auto-inset", "");
 		}
 		if (this.breakToken) {
 			// A box at its block-end is complete, decorations included; only

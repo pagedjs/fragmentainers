@@ -68,6 +68,25 @@ test.describe("Absolutely positioned boxes", () => {
 		expect(result.pages).toEqual(["a@80+250", "a~2@-120+250"]);
 	});
 
+	test("continue a full-height sidebar that is longer than a page", async ({ page }) => {
+		const result = await layOut(
+			page,
+			`<div style="position:relative">
+				<div style="position:absolute;top:0;bottom:0">${block("a", 150)}${block("b", 50)}${block("c", 50)}</div>
+				${block("x", 200)}${block("y", 100)}
+			</div>`,
+		);
+		expect(result.pages).toEqual(["a@0+150 b@150+50 x@0+200", "c@0+50 y@0+100"]);
+	});
+
+	test("start at the page top when their inset puts them past the page end", async ({ page }) => {
+		const result = await layOut(
+			page,
+			`<div style="position:relative"><div id="a" style="position:absolute;top:210px;font:16px/20px serif">a</div>${block("y", 300)}</div>`,
+		);
+		expect(result.pages).toEqual(["y@0+300", "a@0+20 y~2@-200+300"]);
+	});
+
 	test("use the containing block rather than a non-positioned parent", async ({ page }) => {
 		const result = await layOut(
 			page,
@@ -98,6 +117,23 @@ test.describe("Absolutely positioned boxes", () => {
 			expect(result.pages[0]).toContain("y@40+40");
 			expect(result.pages[0]).toContain("z@80+100");
 			expect(result.pages[1]).toBe("a~2@-190+300");
+		}
+	});
+
+	test("are placed by their flex or grid container, not the item before them", async ({ page }) => {
+		const items = ["x", "y", "z"]
+			.map((id) => `<div id="${id}" style="width:300px;height:100px"></div>`)
+			.join("");
+		for (const display of ["flex", "grid"]) {
+			const result = await layOut(
+				page,
+				`<div style="position:relative;display:${display};flex-wrap:wrap">
+					<div id="end" style="position:absolute;bottom:0;height:20px"></div>
+					${items}
+					<div id="start" style="position:absolute;top:0;height:150px"></div>
+				</div>`,
+			);
+			expect(result.pages).toEqual(["x@0+100 y@100+100 start@0+150", "end@80+20 z@0+100"]);
 		}
 	});
 

@@ -1214,7 +1214,9 @@ export class BlockContainerAlgorithm {
 		const { handlers } = this.#node.context;
 		const { fragmentationType, isFullyReserved } = this.#constraintSpace;
 		const started = token?.isBreakBefore ? null : token;
-		const isWhole = fragmentationType === FRAGMENTATION_NONE || (!started && child.isSizedByContainingBlock);
+		const isWhole =
+			fragmentationType === FRAGMENTATION_NONE ||
+			(!started && child.children.length === 0 && child.isSizedByContainingBlock);
 		const isStatic = !!started || child.hasStaticBlockPosition;
 		const canPush = !started && !isWhole && isStatic && this.#hasContentAbove();
 		const constraintSpace = isWhole
