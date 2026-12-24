@@ -1421,6 +1421,8 @@ export class Fragmenter extends Iterator {
 					blockOffsetInFragmentainer:
 						constraintSpace.blockOffsetInFragmentainer + totalReservedStart,
 					fragmentationType: constraintSpace.fragmentationType,
+					reservedBlockStart: totalReservedStart,
+					reservedBlockEnd: totalReservedEnd,
 				});
 				// The content is composed below the block-start reservation with the
 				// body margin still collapsed into its first child's.

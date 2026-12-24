@@ -231,7 +231,7 @@ export class Fragment {
 			this.hasBlockChildren ||
 			this.removedChildren.length > 0 ||
 			this.spanningCells.length > 0 ||
-			this.breakToken?.isAtBlockEnd
+			this.breakToken?.childBreakTokens.length > 0
 		) {
 			const el = cloneSource(node.element, false);
 			this.#applySplitAttributes(el, inputBreakToken, cloneMap);
@@ -962,6 +962,9 @@ export function rendersNothing(fragment, inputBreakToken) {
 		// <li> showing only its ::marker, say.
 		return startOffset >= endOffset && !!fragment.breakToken;
 	}
+
+	// The block-start inset of a box can fill a fragmentainer on its own.
+	if (node.element && fragment.blockSize > 0) return false;
 
 	if (fragment.hasBlockChildren) {
 		if (!fragment.breakToken?.continuesOwnBox || fragment.needsBlockClip) return false;

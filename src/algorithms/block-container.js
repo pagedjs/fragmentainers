@@ -460,8 +460,8 @@ export class BlockContainerAlgorithm {
 		// case where children were placed but all have zero blockSize (e.g.
 		// an <li> whose inline content had no room for even one line of text).
 		if (this.#childBreakTokens.some((token) => !token.isAbsolute) && !this.#hasPlacedContent()) {
-			this.#blockOffset = 0;
-			this.#pushAbsoluteChildren();
+			this.#blockOffset = this.#mustPlaceInset() ? this.#containerBoxStart : 0;
+			if (this.#blockOffset === 0) this.#pushAbsoluteChildren();
 		}
 
 		const fragment = new Fragment(node, this.#blockOffset, this.#childFragments);
@@ -605,11 +605,12 @@ export class BlockContainerAlgorithm {
 			const boxStart = this.#isClone || !this.#hasConsumedExtent() ? this.#containerBoxStart : 0;
 			const boxEnd = this.#includesBoxEnd(contentDone) ? this.#containerBoxEnd : 0;
 			const contentHeight = this.#blockOffset - boxStart - boxEnd;
-			// The measurement covers the whole box, so only a first fragment can
+			// The measurement covers the whole box, so only an unbroken one can
 			// be floored to it.
 			if (
 				contentHeight === 0 &&
 				this.#childFragments.length > 0 &&
+				this.#childBreakTokens.length === 0 &&
 				node.element &&
 				!this.#breakToken &&
 				!hasHandlerLayout({
@@ -1004,6 +1005,8 @@ export class BlockContainerAlgorithm {
 			fragmentainerContentStart: contentStart,
 			isAtFragmentainerStart: fragmentationType === FRAGMENTATION_NONE || !hasContentAbove,
 			isLastResort: this.#constraintSpace.isLastResort && !hasContentAbove,
+			reservedBlockStart: this.#constraintSpace.reservedBlockStart,
+			reservedBlockEnd: this.#constraintSpace.reservedBlockEnd,
 		});
 	}
 
@@ -1037,6 +1040,18 @@ export class BlockContainerAlgorithm {
 			this.#containerOffsetInFragmentainer > contentStart ||
 			this.#hasPlacedContent(this.#childFragments.filter((fragment) => !fragment.isRepeated))
 		);
+	}
+
+	/**
+	 * Whether the box's block-start inset stays here without any content below
+	 * it, because the next fragmentainer has no more room for the two together.
+	 * One where handlers reserve less space can have more. A cloned inset is
+	 * repeated there, so placing it here makes no progress.
+	 */
+	#mustPlaceInset() {
+		if (this.#hasContentAbove() || this.#isClone || this.#hasConsumedExtent()) return false;
+		const { reservedBlockStart, reservedBlockEnd } = this.#constraintSpace;
+		return !!this.#breakToken || reservedBlockStart + reservedBlockEnd === 0;
 	}
 
 	#fragmentainerExhausted() {
@@ -1177,8 +1192,8 @@ export class BlockContainerAlgorithm {
 	 */
 	#breakBefore(child, position, isTooTall) {
 		if (this.#constraintSpace.isFullyReserved) return position.token ?? BlockBreakToken.createBreakBefore(child);
-		if (position.marginOverflowed || this.#earlyBreak?.node === child) return this.#tokenBefore(child);
-		return this.#forcedBreakBefore(child, position) ?? (isTooTall ? this.#tokenBefore(child) : null);
+		const isUnforced = position.marginOverflowed || isTooTall || this.#earlyBreak?.node === child;
+		return this.#forcedBreakBefore(child, position) ?? (isUnforced ? this.#tokenBefore(child) : null);
 	}
 
 	#forcedBreakBefore(child, { token, isStarted, isTaken, isFirstInFlow, blockOffsetBeforeMargin, prevInFlow }) {
@@ -1490,7 +1505,7 @@ export class BlockContainerAlgorithm {
 				else this.#childBreakTokens.push(childBreakToken);
 				continue;
 			}
-			if (lastFitting) {
+			if (lastFitting && !this.#forcedBreakBefore(child, position)) {
 				this.#blockOffset = blockOffsetBeforeMargin;
 				if (placed) handlers.discardLayout(child);
 				return this.#breakBetween(lastFitting, child);
@@ -1498,7 +1513,7 @@ export class BlockContainerAlgorithm {
 			const outgoing = this.#breakBefore(child, position, isTooTall);
 			if (outgoing) {
 				if (placed) handlers.discardLayout(child);
-				if (isFullyReserved || marginOverflowed) {
+				if (isFullyReserved || marginOverflowed || lastFitting) {
 					// Margins adjoining a break are truncated.
 					this.#blockOffset = blockOffsetBeforeMargin;
 					if (isFullyReserved) this.#margins.restoreMarginBefore(consumedPrevMarginEnd, bodyMarginOffset);

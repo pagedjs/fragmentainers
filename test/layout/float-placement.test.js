@@ -132,6 +132,12 @@ test("text beside a resumed float stays aligned when body already has content", 
 	]);
 });
 
+test("a box whose padding leaves no room for its first child resumes below the padding", async ({ page }) => {
+	const float = '<div class="float" style="width: 100%; height: 150px; break-inside: avoid"></div>';
+	const pages = await layout(page, `<div style="padding-top: 190px">${float}<p>${words(5)}</p></div>`);
+	expect(pages.map(({ float, words }) => [float, words])).toEqual([[null, 0], [[0, 150], 2], [null, 3]]);
+});
+
 test("a BFC root keeps its bottom padding below a taller float", async ({ page }) => {
 	const blockSize = await page.evaluate(async () => {
 		const { Fragmenter } = await import("/src/index.js");
