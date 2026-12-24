@@ -8,6 +8,18 @@ export const INLINE_CLOSE_TAG = "CloseTag";
 export const INLINE_ATOMIC = "AtomicInline";
 
 /**
+ * Whether an element's `::before` or `::after` generates a box.
+ *
+ * @param {Element} element
+ * @param {"before"|"after"} pseudo
+ * @returns {boolean}
+ */
+export function hasPseudoContent(element, pseudo) {
+	const { content } = getComputedStyle(element, `::${pseudo}`);
+	return Boolean(content) && content !== "none" && content !== "normal";
+}
+
+/**
  * Walk DOM inline content and build a flat InlineItemsData structure.
  *
  * Collects text nodes, inline elements, and <br> elements into
@@ -80,10 +92,7 @@ export function collectInlineItems(nodes) {
 		// Native generated content: an empty inline still occupies a position
 		// in the text stream, so a split cannot copy it onto both pages.
 		const hasGeneratedContent = !isAtomicInline && el.childNodes.length === 0 &&
-			["before", "after"].some((pseudo) => {
-				const content = getComputedStyle(el, `::${pseudo}`).content;
-				return content && content !== "none" && content !== "normal";
-			});
+			["before", "after"].some((pseudo) => hasPseudoContent(el, pseudo));
 		if (isAtomicInline || hasGeneratedContent) {
 			items.push({
 				type: INLINE_ATOMIC,

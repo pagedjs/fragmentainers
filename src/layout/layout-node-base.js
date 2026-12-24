@@ -382,15 +382,20 @@ export class LayoutNode {
 			blockStarts: [],
 			inkBlockStarts: [],
 			inkBlockSizes: [],
+			boundaries: [],
 		};
 	}
 	/** @returns {object[]} Inline items still in the measured layout */
 	get measuredItems() {
 		return this.inlineItemsData?.items ?? [];
 	}
-	/** @returns {number[]} Block-start of each line in the viewport as it is now */
+	/** @returns {number[]} Ink start of each line in the viewport as it is now */
 	lineBlockStarts() {
-		return this.measureLines().blockStarts;
+		return this.measureLines().inkBlockStarts;
+	}
+	/** @returns {number[]} MeasuredLines.boundaries in the viewport as it is now */
+	lineBoundaries() {
+		return this.measureLines().boundaries;
 	}
 	/** @returns {number|null} */
 	get contentBoxExtent() {

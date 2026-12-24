@@ -2,7 +2,7 @@ import { collectInlineItems } from "../measurement/collect-inlines.js";
 import {
 	getLineHeight,
 	getSharedMeasurer,
-	measureLinesAcrossNodes,
+	measureItemLines,
 	measurementRange,
 } from "../measurement/line-box.js";
 import { LayoutNode } from "./layout-node-base.js";
@@ -99,8 +99,9 @@ export class AnonymousBlockNode extends LayoutNode {
 		const { items } = this.inlineItemsData;
 		const from = this.#measuredFrom;
 		if (from === 0) return items;
+		// Close tags have no offsets, and all of them stay.
 		return items
-			.filter((item) => item.endOffset > from)
+			.filter((item) => !(item.endOffset <= from))
 			.map((item) => (item.type === INLINE_TEXT && item.startOffset < from ? { ...item, startOffset: from } : item));
 	}
 
@@ -226,18 +227,31 @@ export class AnonymousBlockNode extends LayoutNode {
 	}
 
 	/**
-	 * Live line positions for comparison with a glyph or atomic inline.
-	 * Scrolling can move the cached positions relative to the viewport.
+	 * Live ink start of each line. Scrolling can move the cached positions
+	 * relative to the viewport.
 	 *
 	 * @returns {number[]}
 	 */
 	lineBlockStarts() {
-		if (!this.hasContext) return this.measureLines().blockStarts;
-		return this.#readLines().blockStarts;
+		return this.#liveLines().inkBlockStarts;
+	}
+
+	/**
+	 * Live boundaries of the lines, for comparison with a glyph or atomic inline.
+	 *
+	 * @returns {number[]}
+	 */
+	lineBoundaries() {
+		return this.#liveLines().boundaries;
+	}
+
+	#liveLines() {
+		return this.hasContext ? this.#readLines() : this.measureLines();
 	}
 
 	#readLines() {
-		return measureLinesAcrossNodes(this.#measuredNodes, this.#axes, this.measuredItems);
+		const { textContent } = this.inlineItemsData;
+		return measureItemLines(this.measuredItems, textContent, this.#axes, getComputedStyle(this.#parentElement).direction);
 	}
 
 	#currentBox() {
