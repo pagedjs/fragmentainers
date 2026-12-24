@@ -22,7 +22,7 @@ export {
 // Layer identity of presentational hints, which sit below every author layer.
 const PRESENTATIONAL_HINT = Symbol("presentational-hint");
 
-const BREAK_PROPERTIES = ["break-before", "break-after", "page", "float", "position"];
+const BREAK_PROPERTIES = ["break-before", "break-after", "page", "float", "position", "column-span"];
 
 /**
  * Resolve break-before, break-after, and page values for top-level elements,
@@ -37,7 +37,7 @@ const BREAK_PROPERTIES = ["break-before", "break-after", "page", "float", "posit
  *
  * @param {Element[]} elements — top-level child elements
  * @param {CSSStyleSheet[]} styles — adopted stylesheets
- * @returns {{ breakBefore: string, breakAfter: string, page: string|null, isInFlow: boolean }[]}
+ * @returns {{ breakBefore: string, breakAfter: string, page: string|null, isInFlow: boolean, columnSpan: string|null }[]}
  */
 function resolveBreakProperties(elements, styles) {
 	const rules = collectDeclarations(styles, BREAK_PROPERTIES);
@@ -57,6 +57,7 @@ function resolveBreakProperties(elements, styles) {
 			breakAfter: value("break-after"),
 			page: page === "auto" ? null : page,
 			isInFlow: float === "none" && ["static", "relative", "sticky"].includes(position),
+			columnSpan: value("column-span") === "all" ? "all" : null,
 		};
 	});
 }
@@ -144,7 +145,7 @@ function cascadedGeneratesBox(el, rules) {
  * - child[i-1] has forced break-after
  * - adjacent leaf boxes, both in flow, have different page names
  *
- * @param {{ breakBefore: string, breakAfter: string, page: string|null, isInFlow: boolean }[]} props
+ * @param {{ breakBefore: string, breakAfter: string, page: string|null, isInFlow: boolean, columnSpan: string|null }[]} props
  * @param {Element[]} elements - Top-level flow elements.
  * @returns {number[]} — start indices of each segment (always starts with 0)
  */
@@ -396,6 +397,7 @@ export class DOMMeasurer extends Measurer {
 			const node = this.#nodeMap.get(el);
 			node.breakBefore = this.#breakProps[boundaryIdx].breakBefore;
 			node.page = this.#breakProps[boundaryIdx].page;
+			node.columnSpan = this.#breakProps[boundaryIdx].columnSpan;
 		}
 
 		// The container starts empty; #arrange fills it with the first
@@ -701,7 +703,11 @@ export class DOMMeasurer extends Measurer {
 		}
 
 		for (const el of frag.querySelectorAll("[data-one-column]")) el.removeAttribute("data-one-column");
-		for (const el of frag.querySelectorAll("[data-column-spanner]")) el.removeAttribute("data-column-spanner");
+		for (const el of frag.querySelectorAll("[data-column-spanner]")) {
+			el.removeAttribute("data-column-spanner");
+			el.removeAttribute("data-spanner-inline-size");
+			el.removeAttribute("data-spanner-max-inline-size");
+		}
 
 		this.#measureElement.remove();
 		this.#measureElement = null;

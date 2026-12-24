@@ -173,7 +173,13 @@ export class MulticolAlgorithm {
 			this.#columnFragments.push(...row.fragments);
 			this.#contentToken = row.breakToken;
 			this.#rowsHeight += row.tallest;
-		} while (this.#contentToken !== null && this.#spannerAt(this.#contentToken) !== spanner);
+		} while (this.#contentToken !== null && this.#continuesBelow(spanner));
+	}
+
+	/** Whether what follows a row goes below it, and not on the next page. */
+	#continuesBelow(spanner) {
+		const next = this.#spannerAt(this.#contentToken);
+		return next !== spanner && (next === null || next.breakBefore === "column");
 	}
 
 	/** Whether a row holds its spanner, or all the content up to the next one. */
@@ -183,7 +189,9 @@ export class MulticolAlgorithm {
 
 	/** The spanner that content resumes at, or null when it resumes in columns. */
 	#spannerAt(breakToken) {
-		const node = breakToken ? breakToken.childBreakTokens.at(-1)?.node : this.#flowThread.children[0];
+		const node = breakToken
+			? breakToken.childBreakTokens.at(-1)?.node
+			: this.#flowThread.children.find((child) => !child.isOutOfFlow);
 		return node?.isColumnSpanner ? node : null;
 	}
 

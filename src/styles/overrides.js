@@ -299,7 +299,7 @@ ${FLOW_WRITING_MODES.map(clipRule).join("\n")}
   max-block-size: none !important;
   block-size: attr(data-multicol-block-size px) !important;
   columns: auto !important;
-  column-gap: 0 !important;
+  gap: 0 !important;
   column-fill: initial !important;
   display: flex !important;
   flex-wrap: nowrap !important;
@@ -309,6 +309,10 @@ ${FLOW_WRITING_MODES.map(clipRule).join("\n")}
 [data-multicol-rows] {
   flex-wrap: wrap !important;
   align-content: flex-start !important;
+}
+
+[data-column-row] {
+  flex: 0 0 100% !important;
 }
 
 [data-column-block-size] {

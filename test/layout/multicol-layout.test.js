@@ -607,10 +607,11 @@ test("lays out a spanner between balanced rows of columns", async ({ page }) => 
 		const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
 		const css = `
 			p, h2 { margin: 0; font: 14px/20px monospace; }
-			.cols { columns: 2; column-gap: 0; }
-			h2 { column-span: all; margin: 10px 0; }`;
+			.cols { columns: 2; gap: 10px; }
+			b { position: absolute; }
+			h2 { column-span: all; margin: 10px 0; width: 60%; }`;
 		const lines = (count) => Array(count).fill("line").join("<br>");
-		const html = `<div class="cols"><p>${lines(6)}</p><h2>a heading as wide as the page</h2><p>${lines(8)}</p></div>`;
+		const html = `<div class="cols"><b>1</b><h2>a heading</h2><p>${lines(6)}</p><h2>a heading as wide as two lines</h2><p>${lines(8)}</p></div>`;
 		const read = (root) => {
 			const { left, top } = root.getBoundingClientRect();
 			const range = document.createRange();
@@ -639,7 +640,7 @@ test("lays out a spanner between balanced rows of columns", async ({ page }) => 
 		flow.destroy();
 		return { expected, actual };
 	});
-	expect(place.expected).toHaveLength(15);
+	expect(place.expected).toHaveLength(18);
 	expect(place.actual).toEqual(place.expected);
 });
 
@@ -662,4 +663,28 @@ test("an early break between columns leaves the box as tall as its columns", asy
 		return { text, heading };
 	});
 	expect(result).toEqual({ text: ["123456", "7"], heading: 150 });
+});
+
+test("starts each spanning chapter title on the page it asks for", async ({ page }) => {
+	const titles = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync(`
+			@page { size: 300px; margin: 0; }
+			body { margin: 0; columns: 2; }
+			h2, p { margin: 0; font: 14px/20px monospace; }
+			h2 { column-span: all; break-before: right; }`);
+		const source = document.createElement("template");
+		source.innerHTML = "<h2>title</h2><p>text</p>".repeat(3);
+		const flow = new Fragmenter(source.content, { styles: [sheet] });
+		const pages = [...flow];
+		document.body.append(...pages);
+		const titles = pages.map((el) => {
+			const title = el.querySelector("h2");
+			return title && [title.offsetWidth, el.querySelector("p").offsetTop - title.offsetTop];
+		});
+		flow.destroy();
+		return titles;
+	});
+	expect(titles).toEqual([[300, 20], null, [300, 20], null, [300, 20]]);
 });

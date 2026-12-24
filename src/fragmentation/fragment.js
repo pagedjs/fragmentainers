@@ -523,7 +523,11 @@ export class Fragment {
 		for (let i = 0; i < this.childFragments.length; i++) {
 			const colFragment = this.childFragments[i];
 
-			if (!rowStarts.includes(i) && columnGap > 0) {
+			if (i > 0 && rowStarts.includes(i)) {
+				const rowEl = document.createElement("div");
+				rowEl.setAttribute("data-column-row", "");
+				el.appendChild(rowEl);
+			} else if (i > 0 && columnGap > 0) {
 				const gapEl = document.createElement("div");
 				gapEl.setAttribute("data-column-gap", columnGap);
 				el.appendChild(gapEl);

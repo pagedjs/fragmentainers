@@ -235,6 +235,9 @@ export class LayoutNode {
 	get isGridContainer() {
 		return false;
 	}
+	get columnSpan() {
+		return "none";
+	}
 	get isColumnSpanner() {
 		return false;
 	}

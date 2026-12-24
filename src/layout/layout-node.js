@@ -1,7 +1,8 @@
 import { measureCellContentBlockSize } from "../measurement/block-size.js";
 import { EXTENT_TOLERANCE, resolveLineHeight } from "../measurement/line-box.js";
+import { isForcedBreakValue } from "../fragmentation/tokens.js";
 import { computedStyleMap, HAS_TYPED_OM } from "../styles/computed-style-map.js";
-import { hasNonCollapsibleText, typedLengthToPx } from "../styles/css-values.js";
+import { hasNonCollapsibleText, toPx, typedLengthToPx } from "../styles/css-values.js";
 import {
 	buildCumulativeHeights,
 	isReplacedElement,
@@ -104,6 +105,11 @@ export class DOMLayoutNode extends LayoutNode {
 	#breakBeforeOverride = null;
 	#breakInsideOverride = null;
 	#pageOverride = undefined;
+	#columnSpanOverride = null;
+	/** @type {LayoutNode[]|null} Children searched for column spanners */
+	#scannedChildren = null;
+	/** @type {number|null} Container width the spanners are measured against */
+	#spanningInlineSize = null;
 
 	/**
 	 * @param {Element} element - Element represented by the layout node
@@ -575,28 +581,61 @@ export class DOMLayoutNode extends LayoutNode {
 	 * @returns {void}
 	 */
 	measureAsOneColumn() {
-		if (this.element.hasAttribute("data-one-column")) return;
-		for (const child of this.element.children) {
-			if (getComputedStyle(child).columnSpan === "all") child.setAttribute("data-column-spanner", "");
-		}
-		this.element.setAttribute("data-one-column", this.columnFill);
-		this.context.layoutEpoch++;
+		const { children, columnFill } = this;
+		const isMeasured = this.element.hasAttribute("data-one-column");
+		if (isMeasured && this.#scannedChildren === children) return;
+		this.#scannedChildren = children;
+		this.#spanningInlineSize = null;
+		const spanners = children.filter((child) => !child.isColumnSpanner && child.columnSpan === "all");
+		for (const { element } of spanners) element.setAttribute("data-column-spanner", "");
+		if (!isMeasured) this.element.setAttribute("data-one-column", columnFill);
+		if (!isMeasured || spanners.length > 0) this.context.layoutEpoch++;
 	}
 
 	/**
-	 * Measure the children that span all columns at the container's width.
+	 * Measure the children that span all columns against the container's width.
 	 *
 	 * @param {number} contentInlineSize - The container's content box, in CSS pixels
 	 * @returns {void}
 	 */
 	measureSpanners(contentInlineSize) {
-		for (const { element } of this.children.filter((child) => child.isColumnSpanner)) {
-			const { marginInlineStart, marginInlineEnd } = getComputedStyle(element);
-			const size = String(contentInlineSize - parseFloat(marginInlineStart) - parseFloat(marginInlineEnd));
-			if (element.getAttribute("data-column-spanner") === size) continue;
-			element.setAttribute("data-column-spanner", size);
-			this.context.layoutEpoch++;
+		if (this.#spanningInlineSize === contentInlineSize) return;
+		this.#spanningInlineSize = contentInlineSize;
+		const spanners = this.children.filter((child) => child.isColumnSpanner && child.element.isConnected);
+		// Sizes set for another page hide the author's.
+		for (const { element } of spanners) {
+			element.removeAttribute("data-spanner-inline-size");
+			element.removeAttribute("data-spanner-max-inline-size");
 		}
+		const sizes = spanners.map((child) => child.#spannerSizes(contentInlineSize));
+		for (const [i, { element }] of spanners.entries()) {
+			const { size, max } = sizes[i];
+			if (size !== null) element.setAttribute("data-spanner-inline-size", size);
+			if (max !== null) element.setAttribute("data-spanner-max-inline-size", max);
+		}
+		if (spanners.length > 0) this.context.layoutEpoch++;
+	}
+
+	#spannerSizes(contentInlineSize) {
+		const styles = computedStyleMap(this.element);
+		const width = styles.get("inline-size");
+		const max = toPx(styles.get("max-inline-size"), { percentBase: contentInlineSize });
+		if (cssKeyword(width, "auto") !== "auto" || this.isReplacedElement || this.isTable) {
+			return { size: toPx(width, { percentBase: contentInlineSize }), max };
+		}
+		const { marginInlineStart, marginInlineEnd } = getComputedStyle(this.element);
+		const { inlineStart, inlineEnd } = this.edges;
+		const margins = parseFloat(marginInlineStart) + parseFloat(marginInlineEnd);
+		const edges = this.boxSizing === "border-box" ? 0 : inlineStart + inlineEnd;
+		return { size: contentInlineSize - margins - edges, max };
+	}
+
+	get columnSpan() {
+		return this.#columnSpanOverride ?? cssKeyword(this.#style("column-span"), "none");
+	}
+
+	set columnSpan(value) {
+		this.#columnSpanOverride = value;
 	}
 
 	/** Whether this box is a child of a multicol container that spans its columns. */
@@ -736,10 +775,9 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	get breakBefore() {
-		if (this.#breakBeforeOverride !== null) return this.#breakBeforeOverride;
+		const value = this.#breakBeforeOverride ?? cssKeyword(this.#style("break-before"), "auto");
 		// CSS Multicol §6: a spanner ends the row of columns before it.
-		if (this.isColumnSpanner) return "column";
-		return cssKeyword(this.#style("break-before"), "auto");
+		return this.isColumnSpanner && !isForcedBreakValue(value) ? "column" : value;
 	}
 
 	set breakBefore(value) {
