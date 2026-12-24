@@ -38,7 +38,6 @@ fragmentation:
     skip: "ruby is laid out as a block"
   - name: break-after-avoid-before-monolithic
     type: print
-    skip: "break-after: avoid is ignored before a monolithic box"
   - name: abspos-in-flow-block
     type: print
     skip: "an absolutely positioned child takes up space in the flow"

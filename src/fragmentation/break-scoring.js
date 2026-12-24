@@ -2,9 +2,6 @@ import { isAvoidBreakValue } from "./tokens.js";
 
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 
-export const EARLY_BREAK_BEFORE = "before";
-export const EARLY_BREAK_INSIDE = "inside";
-
 /**
  * Lower scores win, with ties going to the later breakpoint.
  */
@@ -16,27 +13,19 @@ export const BreakScore = {
 };
 
 /**
- * Early break — tracks the best breakpoint found during Pass 1.
- * Forms a chain (path) to the optimal breakpoint, which can be
- * arbitrarily deep in the tree.
+ * Early break — a breakpoint between two children of a box, recorded while
+ * the box is laid out in case the break at the end of the space is worse.
  *
  * @returns {EarlyBreak} Early-break candidate
  */
 export class EarlyBreak {
 	/**
-	 * @param {LayoutNode} node - Node associated with the breakpoint
+	 * @param {LayoutNode} node - The child after the breakpoint
 	 * @param {number} score - BreakScore value
-	 * @param {"before"|"inside"} type - Breakpoint position
 	 */
-	constructor(node, score, type) {
+	constructor(node, score) {
 		this.node = node;
 		this.score = score;
-		this.type = type;
-		/**
-		 * Next breakpoint on the path into a descendant.
-		 * @type {EarlyBreak|null}
-		 */
-		this.childEarlyBreak = null;
 	}
 }
 

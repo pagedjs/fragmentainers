@@ -7,7 +7,6 @@ import { TableRowAlgorithm } from "../algorithms/table-row.js";
 import { ensureFlowContext } from "../fragmentation/flow-context.js";
 import { LayoutOffer } from "./layout-request.js";
 
-/** @import { EarlyBreak } from "../fragmentation/break-scoring.js" */
 /** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
 /** @import { Fragment } from "../fragmentation/fragment.js" */
 /** @import { BreakToken } from "../fragmentation/tokens.js" */
@@ -24,7 +23,7 @@ import { LayoutOffer } from "./layout-request.js";
  * parent's context here.
  *
  * @param {InstanceType<ReturnType<typeof getLayoutAlgorithm>>} algorithm - Algorithm instance with a `*layout()` generator method
- * @returns {{fragment: Fragment|null, breakToken: BreakToken|null, earlyBreak?: EarlyBreak}} Completed layout result
+ * @returns {{fragment: Fragment|null, breakToken: BreakToken|null}} Completed layout result
  */
 export function runLayoutGenerator(algorithm) {
 	ensureFlowContext(algorithm.node);
@@ -43,18 +42,16 @@ function runGenerator(algorithm) {
 			? algorithm.node.context.handlers.layoutNode(request, runOffer)
 			: runRequest(request, request.constraintSpace, request.breakToken);
 
-		if (childResult?.earlyBreak) return childResult;
-
 		genResult = gen.next(childResult);
 	}
 
 	return genResult.value;
 }
 
-function runRequest({ node, earlyBreakTarget }, constraintSpace, breakToken) {
+function runRequest({ node }, constraintSpace, breakToken) {
 	// A complete box is empty here, whatever its display.
 	const Algorithm = breakToken?.isComplete ? BlockContainerAlgorithm : getLayoutAlgorithm(node);
-	return runGenerator(new Algorithm(node, constraintSpace, breakToken, earlyBreakTarget));
+	return runGenerator(new Algorithm(node, constraintSpace, breakToken));
 }
 
 /** The engine's own layout of an offered child, once a handler asks for it. */
@@ -65,8 +62,7 @@ function runOffer(offer, constraintSpace) {
 }
 
 /**
- * Lay out one node to completion, taking the earlier break its first pass
- * asks for.
+ * Lay out one node to completion.
  *
  * @param {LayoutNode} node
  * @param {ConstraintSpace} constraintSpace
@@ -75,9 +71,7 @@ function runOffer(offer, constraintSpace) {
  */
 export function layoutNode(node, constraintSpace, breakToken = null) {
 	const Algorithm = getLayoutAlgorithm(node);
-	const result = runLayoutGenerator(new Algorithm(node, constraintSpace, breakToken));
-	if (!result.earlyBreak) return result;
-	return runLayoutGenerator(new Algorithm(node, constraintSpace, breakToken, result.earlyBreak));
+	return runLayoutGenerator(new Algorithm(node, constraintSpace, breakToken));
 }
 
 /**

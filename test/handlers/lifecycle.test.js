@@ -103,42 +103,47 @@ test.describe("layoutNode()", () => {
 		expect(result.finalData).toEqual(["a"]);
 	});
 
-	test("composes a removed box once when its container moves to the next page", async ({ page }) => {
-		const pages = await page.evaluate(async () => {
-			const { Fragmenter, LayoutHandler, REMOVED } = await import("/src/index.js");
-			class Remove extends LayoutHandler {
-				#removed = [];
-				layoutNode({ node, isRoot }) {
-					if (isRoot) this.#removed = [];
-					if (node.element?.localName !== "figure") return;
-					this.#removed.push(node.element);
-					return REMOVED;
+	for (const [name, content] of Object.entries({
+		// The first page has 20px left, which no 30px line fits.
+		"its container does not fit": "<ul><li><figure>F</figure><p>A<br>B<br>C</p></li></ul>",
+		"a break before its container is better":
+			'<h2 style="break-after:avoid;margin:0;line-height:10px"><figure>F</figure>A</h2><p>B</p>',
+	})) {
+		test(`composes a removed box once when ${name}`, async ({ page }) => {
+			const pages = await page.evaluate(async (content) => {
+				const { Fragmenter, LayoutHandler, REMOVED } = await import("/src/index.js");
+				class Remove extends LayoutHandler {
+					#removed = [];
+					layoutNode({ node, isRoot }) {
+						if (isRoot) this.#removed = [];
+						if (node.element?.localName !== "figure") return;
+						this.#removed.push(node.element);
+						return REMOVED;
+					}
+					discardLayout({ node }) {
+						this.#removed = this.#removed.filter((element) => !node.element.contains(element));
+					}
+					afterLayout() {
+						return { data: this.#removed.length };
+					}
+					renderFragment({ element, data }) {
+						element.dataset.removed = data;
+					}
 				}
-				discardLayout({ node }) {
-					this.#removed = this.#removed.filter((element) => !node.element.contains(element));
-				}
-				afterLayout() {
-					return { data: this.#removed.length };
-				}
-				renderFragment({ element, data }) {
-					element.dataset.removed = data;
-				}
-			}
-			const sheet = new CSSStyleSheet();
-			sheet.replaceSync("body, ul, p { margin: 0; font: 10px/30px monospace; }");
-			const template = document.createElement("template");
-			// The first page has 20px left, which no 30px line fits.
-			template.innerHTML = `<div style="height:60px"></div>
-				<ul><li><figure>F</figure><p>A<br>B<br>C</p></li></ul>`;
-			const flow = new Fragmenter(template.content, {
-				width: 200, height: 80, styles: [sheet], handlers: [Remove],
-			});
-			const counts = [...flow].map((element) => element.dataset.removed);
-			flow.destroy();
-			return counts;
+				const sheet = new CSSStyleSheet();
+				sheet.replaceSync("body, ul, p { margin: 0; font: 10px/30px monospace; }");
+				const template = document.createElement("template");
+				template.innerHTML = `<div style="height:60px"></div>${content}`;
+				const flow = new Fragmenter(template.content, {
+					width: 200, height: 80, styles: [sheet], handlers: [Remove],
+				});
+				const counts = [...flow].map((element) => element.dataset.removed);
+				flow.destroy();
+				return counts;
+			}, content);
+			expect(pages).toEqual(["0", "1"]);
 		});
-		expect(pages).toEqual(["0", "1"]);
-	});
+	}
 
 	test("does not see the content of a parallel flow", async ({ page }) => {
 		const result = await page.evaluate(async () => {

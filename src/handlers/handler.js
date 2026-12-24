@@ -283,9 +283,10 @@ export class LayoutHandler {
 
 	/**
 	 * A layout `layoutNode()` was called for is not used: the box moves to the next
-	 * fragmentainer after all, or another handler changed it. Forget what was
-	 * recorded for the box and everything inside it. An attempt that starts again
-	 * passes the root to `layoutNode()` instead.
+	 * fragmentainer after all, the box around it is laid out again to break
+	 * earlier, or another handler changed it. Forget what was recorded for the box
+	 * and everything inside it. When the whole fragmentainer is laid out again,
+	 * the root is passed to `layoutNode()` instead.
 	 *
 	 * @param {object} input
 	 * @param {LayoutNode} input.node

@@ -590,3 +590,24 @@ test("breaks multicol containers nested in columns", async ({ page }) => {
 	expect(result.words).toEqual(numbers(100, 200));
 	expect(result.clipped).toBe(0);
 });
+
+test("an early break between columns leaves the box as tall as its columns", async ({ page }) => {
+	const result = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const template = document.createElement("template");
+		template.innerHTML = `<style>
+			div { break-inside: avoid; columns: 2; column-fill: auto; column-gap: 0; }
+			h2, p { margin: 0; font: 16px/20px sans-serif; }
+			h2 { break-after: avoid; }
+		</style><div><p>1</p><p>2</p><p>3</p><h2>4</h2><p>5<br>6</p></div><p>7</p>`;
+		const flow = new Fragmenter(template.content, { width: 300, height: 90 });
+		const pages = [...flow];
+		document.body.append(...pages);
+		const heading = pages[0].querySelector("h2").getBoundingClientRect().left - pages[0].getBoundingClientRect().left;
+		const text = pages.map((element) => element.textContent);
+		for (const element of pages) element.remove();
+		flow.destroy();
+		return { text, heading };
+	});
+	expect(result).toEqual({ text: ["123456", "7"], heading: 150 });
+});

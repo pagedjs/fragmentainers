@@ -5,7 +5,6 @@ import { layoutItem } from "../layout/layout-request.js";
 import { findChildBreakToken } from "../fragmentation/tokens.js";
 import { BreakScore, applyBreakInsideAvoid } from "../fragmentation/break-scoring.js";
 
-/** @import { EarlyBreak } from "../fragmentation/break-scoring.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 
 export const ALGORITHM_TABLE_ROW = "TableRowData";
@@ -36,22 +35,16 @@ export class TableRowAlgorithm {
 	#anyChildBroke = false;
 	#anyChildBrokeInFlow = false;
 	#breakScore = BreakScore.PERFECT;
-	#earlyBreakTarget = null;
 
-	// Class A break scoring (earlyBreakTarget) is only implemented by
-	// BlockContainerAlgorithm — table rows have no Class A breakpoints.
-	// The target is forwarded to descendants so a nested block can honor it.
 	/**
 	 * @param {LayoutNode} node - Table row to lay out
 	 * @param {ConstraintSpace} constraintSpace - Available fragmentainer space
 	 * @param {BlockBreakToken|null} breakToken - Previous row continuation
-	 * @param {EarlyBreak|null} [earlyBreakTarget] - Descendant retry target
 	 */
-	constructor(node, constraintSpace, breakToken, earlyBreakTarget = null) {
+	constructor(node, constraintSpace, breakToken) {
 		this.#node = node;
 		this.#constraintSpace = constraintSpace;
 		this.#breakToken = breakToken;
-		this.#earlyBreakTarget = earlyBreakTarget;
 	}
 
 	get node() {
@@ -88,7 +81,7 @@ export class TableRowAlgorithm {
 				fragmentationType: this.#constraintSpace.fragmentationType,
 			});
 
-			const result = yield* layoutItem(cell, cellConstraint, cellBreakToken, this.#earlyBreakTarget);
+			const result = yield* layoutItem(cell, cellConstraint, cellBreakToken);
 			if (!result.fragment) {
 				this.#removedCells.push(cell);
 				this.#cellBreakTokens.push(result.breakToken && BlockBreakToken.createDeferred(result.breakToken));
@@ -197,7 +190,10 @@ export class TableRowAlgorithm {
 	#hasOnlyForcedInFlowBreaks(token) {
 		if (!token?.continuesInFlow) return false;
 		if (token.isForcedBreak) return true;
-		const children = token.childBreakTokens?.filter((child) => child.continuesInFlow) || [];
+		// A row's items are as tall as the row, so one without content left only
+		// goes on because another does.
+		const children = token.childBreakTokens?.filter((child) =>
+			child.continuesInFlow && !(child.hasSeenAllChildren && child.childBreakTokens.length === 0)) || [];
 		return children.length > 0 &&
 			children.every((child) => this.#hasOnlyForcedInFlowBreaks(child));
 	}

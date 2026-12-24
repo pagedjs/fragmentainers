@@ -29,6 +29,8 @@ p { orphans: 2; widows: 2; }
 `break-after: avoid` discourages a break immediately after the heading.
 For a split paragraph, `orphans: 2` requires at least two lines before
 the break and `widows: 2` requires at least two lines after it.
+A paragraph with too few lines for both keeps its `orphans`, as in
+Blink: three lines with room for two split into two and one.
 
 If no permitted break prevents overflow, CSS relaxes `orphans` and
 `widows` first, then the break avoidance rules.

@@ -332,11 +332,89 @@ test.describe("ALG-6: orphans/widows two-pass", () => {
 	});
 });
 
-test.describe("Nested early-break targets", () => {
-	// A nested container that exhausts its fragmentainer with a better earlier
-	// break records an EarlyBreak naming itself. The two-pass retry only re-runs
-	// the root, so the target must be threaded down to the nested owner or the
-	// retry returns a null fragment and the driver dereferences it.
+test.describe("Breaks weighed across boxes", () => {
+	const whole = (html) => `<div class="whole">${html}</div>`;
+	const nested = `<p>c</p><p>d</p>${whole("<p>e</p><p>f</p>")}`;
+	const cases = {
+		"a heading moves on with a monolithic box": [
+			'<p>a</p><p>b</p><h2>c</h2><div style="contain: size; overflow: hidden; height: 60px">d</div>',
+			["ab", "cd"],
+		],
+		"a heading moves on with a box whose margin overflows": [
+			'<p>a</p><p>b</p><p>c</p><h2>d</h2><p style="margin-top: 30px">e</p>',
+			["abc", "de"],
+		],
+		"a heading before a float moves on with the text after it": [
+			'<p>a</p><p>b</p><p>c</p><h2>d</h2><div class="float">e</div><p>f<br>f</p>',
+			["abc", "deff"],
+		],
+		"a heading in a float moves on with the text after it": [
+			'<p>a</p><div class="float"><p>b</p><p>c</p><p>d</p><h2>e</h2><p>f</p></div>',
+			["abcd", "ef"],
+		],
+		"a float moves on with the box that it keeps whole": [
+			`<p>a</p><p>b</p><p>c</p><div class="float">${whole("<p>d</p><p>e</p><p>f</p>")}</div>`,
+			["abc", "def"],
+		],
+		"a paragraph with too few lines for both keeps its orphans": [
+			"<p>a</p><p>b</p><p>c</p><p>d<br>d<br>d</p>",
+			["abcdd", "d"],
+		],
+		"a box taller than a page keeps orphans": [
+			whole("<p>a</p><p>b<br>b</p><p>c</p><p>d<br>d</p>"),
+			["abbc", "dd"],
+		],
+		"a box gives way to the break before it": [
+			`<p>a</p><p>b</p><div>${whole(`<div>${nested}</div>`)}</div>`,
+			["ab", "cdef"],
+		],
+		"a heading among floated flex items moves on with the next item": [
+			'<div style="display: flex; flex-direction: column"><p class="float">a<br>b<br>c<br>d</p><h2 class="float">e</h2><p>f</p></div>',
+			["abcd", "ef"],
+		],
+		"a heading moves on with the absolute box after it": [
+			'<p>a<br>b<br>c<br>d</p><h2>e</h2><div style="position: absolute">f</div><p>g</p>',
+			["abcd", "efg"],
+		],
+		"a flex item gives way to the break before the container": [
+			`<p>a</p><p>b</p><div style="display: flex">${whole(`<div>${nested}</div>`)}</div>`,
+			["ab", "cdef"],
+		],
+		"a grid item gives way to the break before the container": [
+			`<p>a</p><p>b</p><div style="display: grid">${whole(`<div>${nested}</div>`)}</div>`,
+			["ab", "cdef"],
+		],
+		"a table cell gives way to the break before its row": [
+			`<table><tr><td>a</td></tr><tr><td>b</td></tr><tr><td class="whole"><div>${nested}</div></td></tr></table>`,
+			["ab", "cdef"],
+		],
+	};
+	for (const [name, [html, expected]] of Object.entries(cases)) {
+		test(name, async ({ page }) => {
+			const pages = await page.evaluate(async (html) => {
+				const { Fragmenter } = await import("/src/index.js");
+				const template = document.createElement("template");
+				template.innerHTML = `<style>
+					h2, p, td { margin: 0; font: 16px/20px monospace; }
+					table { border-spacing: 0; }
+					td { padding: 0; }
+					h2 { break-after: avoid; }
+					.whole { break-inside: avoid; }
+					.float { float: left; width: 60px; }
+				</style>${html}`;
+				const flow = new Fragmenter(template.content, { width: 300, height: 100 });
+				try {
+					return [...flow].map((element) => element.textContent.replace(/\s/g, ""));
+				} finally {
+					flow.destroy();
+				}
+			}, html);
+			expect(pages).toEqual(expected);
+		});
+	}
+});
+
+test.describe("Nested early breaks", () => {
 	const OWNER_HTML = `
 		<div style="margin:0;padding:0">
 			<div style="height:100px;margin:0;padding:0"></div>

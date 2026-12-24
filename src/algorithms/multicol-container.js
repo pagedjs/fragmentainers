@@ -1,3 +1,4 @@
+import { applyBreakInsideAvoid, BreakScore } from "../fragmentation/break-scoring.js";
 import { BlockBreakToken } from "../fragmentation/tokens.js";
 import { ConstraintSpace } from "../fragmentation/constraint-space.js";
 import { Fragment } from "../fragmentation/fragment.js";
@@ -7,7 +8,6 @@ import { BOX_DECORATION_CLONE } from "../layout/layout-node.js";
 import { toPx } from "../styles/css-values.js";
 import { FRAGMENTATION_COLUMN, FRAGMENTATION_NONE } from "../fragmentation/constraint-space.js";
 
-/** @import { EarlyBreak } from "../fragmentation/break-scoring.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 
 export const ALGORITHM_MULTICOL = "MulticolData";
@@ -75,22 +75,16 @@ export class MulticolAlgorithm {
 	// Cross-iteration state (collected during the column loop, consumed in output)
 	#columnFragments = [];
 	#contentToken;
-	#earlyBreakTarget = null;
 
-	// Class A break scoring (earlyBreakTarget) is only implemented by
-	// BlockContainerAlgorithm — multicol fragments at column boundaries only.
-	// The target is forwarded to descendants so a nested block can honor it.
 	/**
 	 * @param {LayoutNode} node - Multicol container to lay out
 	 * @param {ConstraintSpace} constraintSpace - Available fragmentainer space
 	 * @param {BlockBreakToken|null} breakToken - Previous multicol continuation
-	 * @param {EarlyBreak|null} [earlyBreakTarget] - Descendant retry target
 	 */
-	constructor(node, constraintSpace, breakToken, earlyBreakTarget = null) {
+	constructor(node, constraintSpace, breakToken) {
 		this.#node = node;
 		this.#constraintSpace = constraintSpace;
 		this.#breakToken = breakToken;
-		this.#earlyBreakTarget = earlyBreakTarget;
 	}
 
 	get node() {
@@ -151,12 +145,7 @@ export class MulticolAlgorithm {
 
 	*layoutColumnLoop() {
 		do {
-			const result = yield new LayoutRequest(
-				this.#flowThread,
-				this.#columnCS,
-				this.#contentToken,
-				this.#earlyBreakTarget,
-			);
+			const result = yield new LayoutRequest(this.#flowThread, this.#columnCS, this.#contentToken);
 
 			this.#columnFragments.push(result.fragment);
 			this.#contentToken = result.breakToken;
@@ -187,11 +176,12 @@ export class MulticolAlgorithm {
 	}
 
 	#buildOutput() {
-		// Size to the tallest column, not the full available block space. When
-		// the columns overflow (content remains), the filled columns already
-		// equal the column height, so the multicol fills the fragmentainer; when
-		// the content is short, the multicol only occupies what it uses.
+		// Size to the tallest column, not the full available block space: with
+		// short content the multicol only occupies what it uses. Once one column
+		// is full it takes the full height, whatever room the break leaves.
 		let multicolBlockSize = Math.max(...this.#columnFragments.map((f) => f.blockSize), 0);
+		const isFull = this.#contentToken !== null || this.#columnFragments.length > 1;
+		if (isFull && multicolBlockSize > 0) multicolBlockSize = Math.max(multicolBlockSize, this.#columnHeight);
 		// With nothing placed, the whole box moves on to the next fragmentainer.
 		if (multicolBlockSize > 0 || this.#contentToken === null) {
 			multicolBlockSize += this.#boxStart;
@@ -222,6 +212,9 @@ export class MulticolAlgorithm {
 			fragment.breakToken = this.#buildMulticolBreakToken(multicolBlockSize);
 		}
 
-		return { fragment, breakToken: fragment.breakToken || null };
+		const breakScore = fragment.breakToken
+			? applyBreakInsideAvoid(this.#node, BreakScore.PERFECT, this.#constraintSpace.fragmentationType)
+			: BreakScore.PERFECT;
+		return { fragment, breakToken: fragment.breakToken || null, breakScore };
 	}
 }
