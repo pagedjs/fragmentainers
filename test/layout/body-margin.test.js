@@ -140,8 +140,8 @@ test("body padding and border are drawn at the body's own ends, or on every page
 
 	// `height` is the 200px page area plus the padding and border drawn.
 	expect(await layOut("")).toEqual([
-		{ start: 40, end: 180, height: 240 },
-		{ start: 0, end: 180, height: 220 },
+		{ start: 40, end: 200, height: 240 },
+		{ start: 0, end: 160, height: 220 },
 	]);
 	expect(await layOut("box-decoration-break: clone")).toEqual([
 		{ start: 40, end: 180, height: 260 },

@@ -84,7 +84,14 @@ An unforced break between blocks truncates both adjoining margins to zero.
 A forced break truncates the preceding margin and preserves the following
 margin. [CSS Fragmentation §5.2](https://www.w3.org/TR/css-break-3/#break-margins)
 
-`box-decoration-break: slice` omits borders and padding at the split.
+A box that continues on the next page fills the rest of the page it leaves, so
+its background and side borders run to the page end. The added size counts
+towards the box's `height`, `min-height` and `max-height`. A box that reaches its
+`height` or `max-height` this way ends there, with its end border and padding,
+and the rest of its content overflows onto the next page.
+[CSS Fragmentation §5.3](https://www.w3.org/TR/css-break-3/#box-splitting)
+
+`box-decoration-break: slice` omits borders, padding and rounded corners at the split.
 `clone` repeats them on each fragment, reducing the space available for
 content. [CSS Fragmentation §5.4](https://www.w3.org/TR/css-break-3/#break-decoration) ·
 [Block layout](../src/algorithms/block-container.js) ·

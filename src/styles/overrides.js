@@ -88,6 +88,8 @@ const OVERRIDES_TEXT = `
 [data-split-from]:not([data-box-decoration-clone]):where(:not([data-orthogonal])) {
   padding-block-start: unset !important;
   border-block-start: none !important;
+  border-start-start-radius: 0 !important;
+  border-start-end-radius: 0 !important;
 }
 
 /* Suppress counter-reset on continuation fragments — but not on <ol>,
@@ -138,6 +140,14 @@ li[data-split-from] {
 [data-split-to]:not([data-box-decoration-clone]):where(:not([data-orthogonal])) {
   padding-block-end: unset !important;
   border-block-end: none !important;
+  border-end-start-radius: 0 !important;
+  border-end-end-radius: 0 !important;
+}
+
+/* CSS Fragmentation §5.3: a split box fills the rest of its fragmentainer.
+   Padding leaves the flex lines, grid tracks and table rows in it as they are. */
+[data-split-to][data-block-end-fill] {
+  padding-block-end: attr(data-block-end-fill px) !important;
 }
 
 /* As in Chromium, the cells of a split row are not aligned within its pieces. */

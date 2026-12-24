@@ -19,6 +19,7 @@ import {
 } from "./counter-state.js";
 import { ConstraintSpace, FRAGMENTATION_COLUMN } from "./constraint-space.js";
 import { Fragment, cloneWithCanvases, writePseudoTexts } from "./fragment.js";
+import { fillSplitBoxes } from "./fill-split-boxes.js";
 import "../components/content-measure.js";
 import "../components/fragment-container.js";
 import { DOMMeasurer } from "../measurement/measure.js";
@@ -206,6 +207,7 @@ function fragmentTreesEqual(left, right) {
 		left.blockSize !== right.blockSize ||
 		left.inlineSize !== right.inlineSize ||
 		left.blockOffset !== right.blockOffset ||
+		left.blockEndFill !== right.blockEndFill ||
 		left.isBlank !== right.isBlank ||
 		left.isFirst !== right.isFirst ||
 		left.isLast !== right.isLast ||
@@ -1387,6 +1389,7 @@ export class Fragmenter extends Iterator {
 		let afterResult = null;
 		let result;
 		let mainLimit = Infinity;
+		let blockEnd = 0;
 		const pushFlowAnchor = (flow, anchor) => {
 			const limit = flow.getBreak({ fragment: result.fragment, anchor, breakToken });
 			if (limit != null) {
@@ -1432,6 +1435,8 @@ export class Fragmenter extends Iterator {
 				adjustedSpace.isFullyReserved =
 					totalReservedStart + reservedBlockEnd + postReservedEnd >= constraintSpace.availableBlockSize;
 			}
+
+			blockEnd = adjustedSpace.fragmentainerBlockSize + flowTotal;
 
 			const layoutRoot = () => {
 				const run = (box, space) => runLayoutGenerator(new RootAlgoClass(rootNode, space, breakToken));
@@ -1664,7 +1669,9 @@ export class Fragmenter extends Iterator {
 				fragment,
 				breakToken: flowInputTokens[i],
 			});
+			blockEnd -= flows[i].getReservation({ fragment });
 		}
+		fillSplitBoxes(result.fragment, blockEnd);
 		if (settledFlows.length > 0) {
 			result.fragment.flowFragments = settledFlows;
 		}

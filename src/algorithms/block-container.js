@@ -603,7 +603,10 @@ export class BlockContainerAlgorithm {
 		const autoMax = Math.max(limits.min, limits.max);
 		if (explicitUsed == null && Number.isFinite(autoMax)) {
 			const maxRemaining = this.#remainingExtent(autoMax);
-			if (this.#blockOffset >= maxRemaining) {
+			// A broken box fills the fragmentainer (§5.3), up to its maximum.
+			const isFilled =
+				!contentDone && this.#hasPlacedContent() && maxRemaining <= this.#constraintSpace.availableBlockSize;
+			if (this.#blockOffset >= maxRemaining || isFilled) {
 				this.#hasFixedBlockSize = true;
 				this.#blockOffset = maxRemaining;
 				this.#isAtBlockEnd = !contentDone;
@@ -959,13 +962,11 @@ export class BlockContainerAlgorithm {
 
 	/**
 	 * Whether a child leaves room for the box's block-end inset. Under slice
-	 * only the last fragment has one (§5.4), so in a table, whose nested insets
-	 * can take up the whole fragmentainer, a child that breaks does not.
+	 * only the last fragment has one (§5.4), so a child that breaks does not.
 	 */
 	#reservesEnd(child) {
-		const { isTable, isTableSection, isTableCell, children } = this.#node;
-		if (this.#isClone || !(isTable || isTableSection || isTableCell)) return true;
-		return child === children.findLast((item) => !item.isOutOfFlow && item !== this.#trailing?.child) &&
+		if (this.#isClone) return true;
+		return child === this.#node.children.findLast((item) => !item.isOutOfFlow && item !== this.#trailing?.child) &&
 			this.#blockOffset + this.#sizeLeft(child) + this.#trailingSize() <= this.#constraintSpace.availableBlockSize;
 	}
 
@@ -1575,11 +1576,8 @@ export class BlockContainerAlgorithm {
 			const outgoing = this.#breakBefore(child, position, isTooTall);
 			if (outgoing) {
 				if (placed) handlers.discardLayout(child);
-				if (isFullyReserved || marginOverflowed || lastFitting) {
-					// Margins adjoining a break are truncated.
-					this.#blockOffset = blockOffsetBeforeMargin;
-					if (isFullyReserved) this.#margins.restoreMarginBefore(consumedPrevMarginEnd, bodyMarginOffset);
-				}
+				this.#blockOffset = blockOffsetBeforeMargin;
+				this.#margins.restoreMarginBefore(consumedPrevMarginEnd, bodyMarginOffset);
 				if (!isFullyReserved && !outgoing.isForcedBreak) return this.#breakBetween(prevInFlow, child);
 				this.#childBreakTokens.push(outgoing);
 				break;
@@ -1683,7 +1681,7 @@ export class BlockContainerAlgorithm {
 			);
 
 			// Table border-spacing: gap between adjacent rows/sections.
-			if (this.#tableSpacing > 0 && nextChild) {
+			if (this.#tableSpacing > 0 && nextChild && !childBroke) {
 				this.#blockOffset += this.#tableSpacing;
 			}
 

@@ -649,8 +649,8 @@ test.describe("box-decoration-break: clone layout", () => {
 		});
 
 		expect(result.length).toBe(2);
-		expect(result.f0blockSize).toBe(190);
-		expect(result.f1blockSize).toBe(80);
+		expect(result.f0blockSize).toBe(200);
+		expect(result.f1blockSize).toBe(70);
 	});
 
 	test("lays out a break-before child on the continuation instead of re-breaking", async ({ page }) => {

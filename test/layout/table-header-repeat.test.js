@@ -739,7 +739,7 @@ function drawnTables(page, table) {
 			fragmentationType: "page",
 		});
 		const flow = new Fragmenter(template.content, { constraintSpace, styles: [sheet] });
-		const pages = [...flow].map((el) => {
+		const pages = [...flow].filter((el) => el.querySelector("table")).map((el) => {
 			document.body.append(el);
 			const drawn = el.querySelector("table");
 			const text = [...drawn.querySelectorAll("tr")].map((row) => row.textContent.trim()).join(" ");
@@ -758,7 +758,7 @@ test.describe("Border-spacing on continuations", () => {
 		const lines = Array.from({ length: 8 }, (_, i) => i + 1).join("<br>");
 		expect(await drawnTables(page, `<table>${HEAD}<tr><td>${lines}</td></tr></table>`)).toEqual([
 			{ text: "head 123", end: 110 },
-			{ text: "head 456", end: 100 },
+			{ text: "head 456", end: 110 },
 			{ text: "head 78", end: 80 },
 		]);
 	});
@@ -768,7 +768,7 @@ test.describe("Border-spacing on continuations", () => {
 		const foot = "<tfoot><tr><td>foot</td></tr></tfoot>";
 		expect(await drawnTables(page, `<table>${foot}<tr><td>${lines}</td></tr></table>`)).toEqual([
 			{ text: "123 foot", end: 110 },
-			{ text: "456 foot", end: 100 },
+			{ text: "456 foot", end: 110 },
 			{ text: "78 foot", end: 80 },
 		]);
 	});
@@ -776,9 +776,18 @@ test.describe("Border-spacing on continuations", () => {
 	test("takes no room above a row that needs the page", async ({ page }) => {
 		const pages = await drawnTables(page, `<table><tr><td>1</td></tr>${TALL}<tr><td>3</td></tr></table>`);
 		expect(pages).toEqual([
-			{ text: "1", end: 40 },
+			{ text: "1", end: 100 },
 			{ text: "tall", end: 100 },
 			{ text: "3", end: 30 },
+		]);
+	});
+
+	test("counts above a table that moved to the next page", async ({ page }) => {
+		const row = (text) => `<tr><td><div style="height: 45px; overflow: hidden">${text}</div></td></tr>`;
+		const before = '<div style="height: 80px"></div>';
+		expect(await drawnTables(page, `${before}<table>${row(1)}${row(2)}</table>`)).toEqual([
+			{ text: "1", end: 100 },
+			{ text: "2", end: 55 },
 		]);
 	});
 });
@@ -799,4 +808,10 @@ test("text moved past a broken float starts where its cell resumes", async ({ pa
 	const cell = '<div>1<br>2</div><div style="float: left; height: 60px">float </div>3<br>4<br>5';
 	const pages = await drawnTables(page, `<table>${HEAD}<tr><td>${cell}</td></tr><tr><td>6</td></tr></table>`);
 	expect(pages.map(({ text }) => text)).toEqual(["head 12float", "head 345", "head 6"]);
+});
+
+test("the room a split cell fills does not count as its content", async ({ page }) => {
+	const cell = '<div><div style="height: 30px">1</div><div style="height: 40px; break-inside: avoid">2</div><div>3</div><div>4</div></div>';
+	const pages = await drawnTables(page, `<table>${HEAD}<tr><td style="padding-bottom: 30px">${cell}</td></tr></table>`);
+	expect(pages.map(({ text }) => text)).toEqual(["head 1", "head 23", "head 4"]);
 });

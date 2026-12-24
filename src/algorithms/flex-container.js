@@ -368,7 +368,8 @@ export class FlexAlgorithm {
 		const autoMax = Math.max(limits.min, limits.max);
 		if (explicitUsed == null && Number.isFinite(autoMax)) {
 			const maxRemaining = Math.max(0, autoMax - consumed);
-			if (this.#blockOffset >= maxRemaining) {
+			// A broken box fills the fragmentainer (CSS Fragmentation §5.3), up to its maximum.
+			if (this.#blockOffset >= maxRemaining || (!contentDone && maxRemaining <= availableBlockSize)) {
 				this.#hasFixedBlockSize = true;
 				this.#blockOffset = maxRemaining;
 				if (!contentDone) this.#isAtBlockEnd = true;

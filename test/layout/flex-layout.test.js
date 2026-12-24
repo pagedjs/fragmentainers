@@ -614,7 +614,7 @@ test.describe("layoutFlexContainer", () => {
 				<div style="height:60px;flex:none"></div>
 			</div>
 		`);
-		expect(padded.blockSizes).toEqual([85, 65]);
+		expect(padded.blockSizes).toEqual([100, 50]);
 		expect(padded.done).toBe(true);
 
 		const sized = await layoutContainer(page, 100, `

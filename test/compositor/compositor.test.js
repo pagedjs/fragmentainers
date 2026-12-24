@@ -962,6 +962,20 @@ const SHELL_HTML =
 	"<ol><li>alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi</li></ol>";
 
 test.describe("block-start decorations across fragmentainers", () => {
+	test("a sliced box is rounded only at its own start and end", async ({ page }) => {
+		const radii = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync("p { margin: 0; font: 16px/20px monospace; border: 1px solid; border-radius: 8px; }");
+			const template = document.createElement("template");
+			template.innerHTML = `<p>${"line<br>".repeat(8)}</p>`;
+			const pages = [...new Fragmenter(template.content, { width: 200, height: 70, styles: [sheet] })];
+			document.body.append(...pages);
+			return pages.map((el) => getComputedStyle(el.querySelector("p")).borderRadius);
+		});
+		expect(radii).toEqual(["8px 8px 0px 0px", "0px", "0px 0px 8px 8px"]);
+	});
+
 	test("a box whose first slice is an empty shell resumes without data-split-from", async ({
 		page,
 	}) => {

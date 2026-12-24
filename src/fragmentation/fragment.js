@@ -109,6 +109,17 @@ export class Fragment {
 		this.flowFragments = null;
 		this.isFirst = false;
 		this.blockOffset = 0;
+		/**
+		 * Offset of the box in its page or column, in CSS pixels. Null for one a
+		 * handler laid out itself.
+		 * @type {number|null}
+		 */
+		this.fragmentainerBlockOffset = null;
+		/**
+		 * The part of `blockSize` between the content of a split box and the end
+		 * of the fragmentainer, which the clone takes as padding.
+		 */
+		this.blockEndFill = 0;
 		this.isLast = false;
 		this.isFloat = false;
 		this.needsBlockClip = false;
@@ -255,7 +266,9 @@ export class Fragment {
 				parentEl.appendChild(el);
 			} else if (
 				this.hasFixedBlockSize &&
-				(consumedBlockSize(inputBreakToken) > 0 || !!this.breakToken?.continuesOwnBox)
+				(consumedBlockSize(inputBreakToken) > 0 ||
+					!!this.breakToken?.continuesOwnBox ||
+					(!!this.breakToken && !node.hasExplicitBlockSize))
 			) {
 				// A continuation of a fixed-size box with content shows the rest
 				// of that block-size (§5.3), with its content — and any overflow
@@ -574,6 +587,11 @@ export class Fragment {
 			// A box at its block-end is complete, decorations included; only
 			// its overflow continues (§2.1).
 			if (this.breakToken.continuesOwnBox) el.setAttribute("data-split-to", "");
+			if (this.blockEndFill > 0) {
+				const { boxDecorationBreak, paddingBlockEnd } = this.node;
+				const padding = boxDecorationBreak === "clone" ? paddingBlockEnd : 0;
+				el.setAttribute("data-block-end-fill", padding + this.blockEndFill);
+			}
 			this.#applyTextAlignLast(el);
 		}
 		if (this.node.boxDecorationBreak === "clone" && (isResumed || this.breakToken)) {
