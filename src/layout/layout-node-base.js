@@ -1,3 +1,5 @@
+import { collectThroughMarginEnd } from "./margin-collapsing.js";
+
 /** @import { FlowContext } from "../fragmentation/flow-context.js" */
 /** @import { LayoutEdges } from "../handlers/handler.js" */
 
@@ -197,6 +199,15 @@ export class LayoutNode {
 	}
 	get marginBlockEnd() {
 		return 0;
+	}
+	/**
+	 * CSS2 §8.3.1 §3.3: the block-end margin that collapses up through this
+	 * element via its last in-flow child chain. Recurses while each level has
+	 * auto block-size, min-height 0, no block-end border/padding, and does not
+	 * establish a new BFC; stops at (but still collects) a BFC last child.
+	 */
+	get collapsedMarginBlockEnd() {
+		return collectThroughMarginEnd(this);
 	}
 	get paddingBlockStart() {
 		return 0;
