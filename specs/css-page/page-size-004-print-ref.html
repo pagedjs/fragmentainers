@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+	<meta charset="utf-8" />
+	<style>
+		@page {
+			size: 320px 200px;
+			margin: 0;
+		}
+		body {
+			padding: 0;
+			margin: 0;
+		}
+		page-container {
+			--page-width: 320px;
+			--page-height: 200px;
+			--page-margin-top: 0px;
+			--page-margin-right: 0px;
+			--page-margin-bottom: 0px;
+			--page-margin-left: 0px;
+		}
+		/* Test styles */
+		page-container::part(body) {
+			margin: 0;
+			font: 16px/20px serif;
+		}
+	</style>
+	<script type="module" src="/specs/helpers/page-container.js"></script>
+	<page-container style="--page-width: 100px; --page-height: 100px">
+		<div style="width: 50px; height: 100px; background: yellow">first page</div>
+	</page-container>
+	<page-container>
+		<div style="width: 160px; height: 200px; background: cyan">second page</div>
+	</page-container>
+	<page-container>
+		<div style="width: 160px; height: 200px; background: pink">third page</div>
+	</page-container>
+</html>

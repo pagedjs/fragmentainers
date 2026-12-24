@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+	<meta charset="utf-8" />
+	<style>
+		@page {
+			size: 400px 400px;
+			margin: 0;
+		}
+		body {
+			padding: 0;
+			margin: 0;
+		}
+		page-container {
+			--page-width: 400px;
+			--page-height: 400px;
+			--page-margin-top: 0px;
+			--page-margin-right: 0px;
+			--page-margin-bottom: 0px;
+			--page-margin-left: 0px;
+		}
+		/* Test styles */
+		page-container::part(body) {
+			margin: 0;
+			font: 16px/20px serif;
+		}
+	</style>
+	<script type="module" src="/specs/helpers/page-container.js"></script>
+	<page-container>
+		<div>No blue box.</div>
+	</page-container>
+	<page-container style="--page-width: 500px; --page-height: 400px">
+		<div style="float: right; margin-top: 300px; width: 100px; height: 100px; background: blue"></div>
+		<div>Blue box in the bottom right corner.</div>
+	</page-container>
+	<page-container style="--page-width: 500px; --page-height: 400px">
+		<div style="float: right; margin-top: 300px; width: 100px; height: 100px; background: blue"></div>
+		<div>Blue box in the bottom right corner.</div>
+	</page-container>
+	<page-container>
+		<div>No blue box.</div>
+	</page-container>
+</html>

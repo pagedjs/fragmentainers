@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8" />
+<link rel="author" title="Morten Stenshorne" href="mailto:mstensho@chromium.org" />
+<link rel="help" href="https://drafts.csswg.org/css-position-3/#valdef-position-fixed" />
+<meta
+	name="description"
+	content="A fixed box is positioned against the area of each page. Placed 400px from the left edge, it is past the edge of the 400px pages and shows only on the 500px pages."
+/>
+<style>
+	@page {
+		size: 400px 400px;
+		margin: 0px;
+	}
+	@page large {
+		size: 500px 400px;
+	}
+	body {
+		margin: 0;
+		font: 16px/20px serif;
+	}
+</style>
+<div style="position: fixed; left: 400px; bottom: 0; width: 100px; height: 100px; background: blue"></div>
+<div>No blue box.</div>
+<div style="page: large; width: 400px">
+	<div>Blue box in the bottom right corner.</div>
+	<div style="break-before: page">Blue box in the bottom right corner.</div>
+</div>
+<div>No blue box.</div>

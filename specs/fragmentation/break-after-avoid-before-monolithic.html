@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8" />
+<link rel="help" href="https://drafts.csswg.org/css-break-3/#unforced-breaks" />
+<meta
+	name="description"
+	content="A block with break-after: avoid moves to the next page with the monolithic box after it, which does not fit."
+/>
+<style>
+	@page {
+		size: 100px 160px;
+		margin: 0px;
+	}
+	body {
+		margin: 0;
+		font: 16px/20px serif;
+	}
+	.square {
+		height: 50px;
+		background: lightgreen;
+		break-inside: avoid;
+	}
+</style>
+<div class="square">1</div>
+<div class="square">2</div>
+<div class="square" style="break-after: avoid">3</div>
+<div class="square" style="contain: size; overflow: hidden">4</div>

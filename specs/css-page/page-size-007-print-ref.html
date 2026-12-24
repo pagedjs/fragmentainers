@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+	<meta charset="utf-8" />
+	<style>
+		@page {
+			size: 200px 160px;
+			margin: 0;
+		}
+		body {
+			padding: 0;
+			margin: 0;
+		}
+		page-container {
+			--page-width: 200px;
+			--page-height: 160px;
+			--page-margin-top: 0px;
+			--page-margin-right: 0px;
+			--page-margin-bottom: 0px;
+			--page-margin-left: 0px;
+		}
+		/* Test styles */
+		page-container::part(body) {
+			margin: 0;
+			font: 16px/20px serif;
+		}
+		.container {
+			display: flow-root;
+		}
+		.float {
+			float: left;
+			width: 50px;
+			height: 80px;
+		}
+		.smaller .float {
+			width: 40px;
+			height: 50px;
+		}
+		.larger .float {
+			width: 160px;
+			height: 200px;
+		}
+	</style>
+	<script type="module" src="/specs/helpers/page-container.js"></script>
+	<page-container>
+		<div style="height: 160px; background: yellow">first</div>
+	</page-container>
+	<page-container>
+		<div class="container" style="background: yellow">
+			<div class="float"></div>
+			second
+		</div>
+	</page-container>
+	<page-container style="--page-width: 160px; --page-height: 100px">
+		<div style="height: 100px; background: cyan">third</div>
+	</page-container>
+	<page-container style="--page-width: 160px; --page-height: 100px">
+		<div class="container smaller" style="background: cyan">
+			<div class="float"></div>
+			fourth
+		</div>
+	</page-container>
+	<page-container style="--page-width: 640px; --page-height: 400px">
+		<div style="height: 400px; background: pink">fifth</div>
+	</page-container>
+	<page-container style="--page-width: 640px; --page-height: 400px">
+		<div class="container larger" style="background: pink">
+			<div class="float"></div>
+			sixth
+		</div>
+	</page-container>
+</html>

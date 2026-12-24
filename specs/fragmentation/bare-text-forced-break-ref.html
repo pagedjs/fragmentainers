@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+	<meta charset="utf-8" />
+	<style>
+		@page {
+			size: 5in 3in;
+			margin: 0;
+		}
+		body {
+			padding: 0;
+			margin: 0;
+		}
+		page-container {
+			--page-width: 5in;
+			--page-height: 3in;
+			--page-margin-top: 0.5in;
+			--page-margin-right: 0.5in;
+			--page-margin-bottom: 0.5in;
+			--page-margin-left: 0.5in;
+		}
+		/* Test styles */
+		page-container::part(body) {
+			margin: 0;
+			font: 16px/20px serif;
+		}
+	</style>
+	<script type="module" src="/specs/helpers/page-container.js"></script>
+	<page-container>
+		Bare <b>bold</b> text
+	</page-container>
+	<page-container>
+		<div>Second page</div>
+	</page-container>
+</html>
