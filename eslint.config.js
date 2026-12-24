@@ -21,6 +21,8 @@ export default [
         DOMParser: "readonly",
         URL: "readonly",
         performance: "readonly",
+        CSSLayerBlockRule: "readonly",
+        CSSLayerStatementRule: "readonly",
         CSSPageRule: "readonly",
         CustomEvent: "readonly",
         ResizeObserver: "readonly",

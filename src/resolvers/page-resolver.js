@@ -2,7 +2,7 @@ import { edgePage, propagatedBreakBefore } from "../layout/break-propagation.js"
 import { ConstraintSpace, FRAGMENTATION_PAGE } from "../fragmentation/constraint-space.js";
 import { BREAK_TOKEN_INLINE } from "../fragmentation/tokens.js";
 import { toPx } from "../styles/css-values.js";
-import { walkRules } from "../styles/walk-rules.js";
+import { createLayer, sublayer } from "../styles/rule-cascade.js";
 import { cascadedValue } from "../styles/css-wide-keywords.js";
 import { parseAnPlusB, matchesAnPlusB } from "../styles/an-plus-b.js";
 import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
@@ -26,6 +26,14 @@ export const NAMED_SIZES = {
 };
 
 const MARGIN_SIDES = ["top", "right", "bottom", "left"];
+/** Logical sides, and the `FlowAxes` property that names each physically. */
+const LOGICAL_SIDES = {
+	"block-start": "blockStartSide",
+	"block-end": "blockEndSide",
+	"inline-start": "inlineStartSide",
+	"inline-end": "inlineEndSide",
+};
+const PAGE_SIDES = [...MARGIN_SIDES, ...Object.keys(LOGICAL_SIDES)];
 const BORDER_WIDTH_KEYWORDS = {
 	thin: 1,
 	medium: 3,
@@ -33,7 +41,8 @@ const BORDER_WIDTH_KEYWORDS = {
 };
 
 /**
- * Structured form of a single `@page` at-rule.
+ * Structured form of a single `@page` at-rule. Margins, padding and borders
+ * may also be given by logical side (`block-start`, `inline-end`, …).
  *
  * @returns {PageRule} Structured page rule
  */
@@ -47,12 +56,14 @@ export class PageRule {
 	 * @param {{top: string|null, right: string|null, bottom: string|null, left: string|null}|null} [options.margin] - CSS lengths, or null
 	 * @param {{top: string|null, right: string|null, bottom: string|null, left: string|null}|null} [options.padding] - CSS lengths, or null
 	 * @param {Record<string, {width: string|null, style: string|null, color: string|null}>|null} [options.border] - Per-side border declarations, or null
+	 * @param {string[]} [options.order] - Longhand names in the order they are declared. The later
+	 *   of a physical and a logical name sets the edge both stand for.
 	 * @param {string|null} [options.pageOrientation] - 'rotate-left', 'rotate-right', or null
 	 * @param {string|null} [options.counterReset] - CSS counter-reset value, or null when absent
 	 * @param {string|null} [options.counterIncrement] - CSS counter-increment value, or null when absent
-	 * @param {Record<string, boolean>} [options.important]
-	 * @param {string|null} [options.layer]
-	 * @param {number|number[]|null} [options.layerOrder]
+	 * @param {Record<string, boolean>} [options.important] - Longhands declared `!important`
+	 * @param {unknown} [options.layer] - Identity of the cascade layer the rule sits in
+	 * @param {number|number[]|null} [options.layerOrder] - Position of the layer in the layer order
 	 */
 	constructor({
 		name,
@@ -62,6 +73,7 @@ export class PageRule {
 		margin,
 		padding,
 		border,
+		order = [],
 		pageOrientation,
 		counterReset,
 		counterIncrement,
@@ -76,6 +88,7 @@ export class PageRule {
 		this.margin = margin ?? null;
 		this.padding = padding ?? null;
 		this.border = border ?? null;
+		this.order = order;
 		this.pageOrientation = pageOrientation ?? null;
 		this.counterReset = counterReset ?? null;
 		this.counterIncrement = counterIncrement ?? null;
@@ -203,6 +216,8 @@ export class PageResolver {
 	#boxSize = null;
 	/** @type {FlowAxes|null} The axes `#boxes` was resolved with. */
 	#boxAxes = null;
+	/** @type {FlowAxes|null} The root axes `#boxes` was resolved with. */
+	#boxRootAxes = null;
 
 	/**
 	 * Axes of the principal writing mode (CSS Writing Modes 4 §8), which set
@@ -212,6 +227,15 @@ export class PageResolver {
 	 * @type {FlowAxes}
 	 */
 	axes = HORIZONTAL_AXES;
+
+	/**
+	 * Axes of the root element's own writing mode, which map the logical
+	 * properties of `@page` rules. The page context inherits from the root
+	 * element, whose computed values body does not change.
+	 *
+	 * @type {FlowAxes}
+	 */
+	rootAxes = HORIZONTAL_AXES;
 
 	/**
 	 * @param {(PageRule | object)[]} rules - `@page` rules in document order.
@@ -245,6 +269,7 @@ export class PageResolver {
 	 */
 	static fromStyleSheets(sheets, size) {
 		const rules = [];
+		const unlayered = createLayer();
 		for (const sheet of sheets) {
 			let cssRules;
 			try {
@@ -253,7 +278,7 @@ export class PageResolver {
 				// Cross-origin stylesheet: CSSOM rules are not readable.
 				continue;
 			}
-			collectPageRules(cssRules, rules);
+			collectPageRules(cssRules, rules, unlayered);
 		}
 		return new PageResolver(rules, size);
 	}
@@ -271,10 +296,16 @@ export class PageResolver {
 		const namedPage = rootNode ? resolveNamedPageForBreakToken(rootNode, breakToken) : null;
 		const matchingRules = this.matchRules(pageIndex, namedPage, isBlank);
 		// The page box depends only on which rules matched; pages share it.
-		if (this.#boxRules !== this.pageRules || this.#boxSize !== this.size || this.#boxAxes !== this.axes) {
+		if (
+			this.#boxRules !== this.pageRules ||
+			this.#boxSize !== this.size ||
+			this.#boxAxes !== this.axes ||
+			this.#boxRootAxes !== this.rootAxes
+		) {
 			this.#boxRules = this.pageRules;
 			this.#boxSize = this.size;
 			this.#boxAxes = this.axes;
+			this.#boxRootAxes = this.rootAxes;
 			this.#boxes.clear();
 		}
 		const key = matchingRules.map((rule) => this.pageRules.indexOf(rule)).join(",");
@@ -403,19 +434,17 @@ export class PageResolver {
 			counterIncrement: null,
 		};
 
-		const resolve = (property, read) => {
-			const candidates = matchingRules.map((rule, index) => ({ rule, index, value: read(rule) }))
+		const resolve = (read) => {
+			const candidates = matchingRules.map((rule, index) => ({ rule, index, ...read(rule) }))
 				.filter(({ value }) => value != null)
 				.sort((a, b) => {
-					const importantA = !!a.rule.important[property];
-					const importantB = !!b.rule.important[property];
-					if (importantA !== importantB) return Number(importantB) - Number(importantA);
+					if (a.isImportant !== b.isImportant) return Number(b.isImportant) - Number(a.isImportant);
 					const layersA = Array.isArray(a.rule.layerOrder) ? a.rule.layerOrder : [a.rule.layerOrder ?? Infinity];
 					const layersB = Array.isArray(b.rule.layerOrder) ? b.rule.layerOrder : [b.rule.layerOrder ?? Infinity];
 					for (let index = 0; index < Math.max(layersA.length, layersB.length); index++) {
 						const layerA = layersA[index] ?? Infinity;
 						const layerB = layersB[index] ?? Infinity;
-						if (layerA !== layerB) return importantA ? layerA - layerB : layerB - layerA;
+						if (layerA !== layerB) return a.isImportant ? layerA - layerB : layerB - layerA;
 					}
 					return b.rule.compareSpecificity(a.rule) || b.index - a.index;
 				});
@@ -431,18 +460,18 @@ export class PageResolver {
 		};
 		for (const [field, property] of [["size", "size"], ["pageOrientation", "page-orientation"],
 			["counterReset", "counter-reset"], ["counterIncrement", "counter-increment"]]) {
-			result[field] = resolve(property, (rule) => rule[field]);
+			result[field] = resolve((rule) => ({ value: rule[field], isImportant: !!rule.important[property] }));
 		}
 		for (const property of ["margin", "padding"]) {
 			const edges = Object.fromEntries(MARGIN_SIDES.map((side) => [side,
-				resolve(`${property}-${side}`, (rule) => rule[property]?.[side]),
+				resolve((rule) => this.#declaredEdge(rule, property, side)),
 			]));
 			if (Object.values(edges).some((value) => value != null)) result[property] = edges;
 		}
 		const border = {};
 		for (const side of MARGIN_SIDES) {
 			border[side] = Object.fromEntries(["width", "style", "color"].map((field) => [field,
-				resolve(`border-${side}-${field}`, (rule) => rule.border?.[side]?.[field]),
+				resolve((rule) => this.#declaredEdge(rule, "border", side, field)),
 			]));
 		}
 		if (Object.values(border).some((edge) => Object.values(edge).some((value) => value != null))) {
@@ -450,6 +479,32 @@ export class PageResolver {
 		}
 
 		return result;
+	}
+
+	/**
+	 * The value a rule gives a physical side, by its own name or a logical one.
+	 *
+	 * @param {PageRule} rule
+	 * @param {"margin"|"padding"|"border"} property
+	 * @param {"top"|"right"|"bottom"|"left"} side
+	 * @param {"width"|"style"|"color"} [field] - The part of a border to read
+	 * @returns {{ value: string, isImportant: boolean }|null}
+	 */
+	#declaredEdge(rule, property, side, field) {
+		let winner = null;
+		let last = -1;
+		for (const [name, edge] of Object.entries(rule[property] ?? {})) {
+			if ((this.rootAxes[LOGICAL_SIDES[name]] ?? name) !== side) continue;
+			const value = field ? edge?.[field] : edge;
+			if (value == null) continue;
+			const longhand = field ? `border-${name}-${field}` : `${property}-${name}`;
+			const isImportant = !!rule.important[longhand];
+			const position = rule.order.indexOf(longhand);
+			if (winner && (isImportant - winner.isImportant || position - last) < 0) continue;
+			winner = { value, isImportant };
+			last = position;
+		}
+		return winner;
 	}
 
 	/**
@@ -634,10 +689,11 @@ export class PageResolver {
  */
 export function parsePageRulesFromCSS(cssTexts) {
 	const rules = [];
+	const unlayered = createLayer();
 	for (const text of cssTexts) {
 		const sheet = new CSSStyleSheet();
 		sheet.replaceSync(text);
-		collectPageRules(sheet.cssRules, rules);
+		collectPageRules(sheet.cssRules, rules, unlayered);
 	}
 	return rules;
 }
@@ -648,15 +704,21 @@ export function parsePageRulesFromCSS(cssTexts) {
  *
  * @param {CSSRuleList} cssRules
  * @param {PageRule[]} [out] - accumulator (created if omitted)
+ * @param {import("../styles/rule-cascade.js").CascadeLayer} [layer] - The layer
+ *   the list sits in. Sheets that cascade together share one root layer.
  * @returns {PageRule[]}
  */
-export function collectPageRules(cssRules, out = []) {
-	walkRules(cssRules, (rule) => {
+export function collectPageRules(cssRules, out = [], layer = createLayer()) {
+	for (const rule of cssRules) {
 		if (rule instanceof CSSPageRule) {
-			const parsed = pageRuleFromCSSPageRule(rule);
-			if (parsed) out.push(parsed);
+			out.push(...pageRulesFromCSSPageRule(rule, layer));
+		} else if (rule instanceof CSSLayerStatementRule) {
+			for (const name of rule.nameList) sublayer(layer, name);
+		} else if (rule.cssRules) {
+			const inner = rule instanceof CSSLayerBlockRule ? sublayer(layer, rule.name) : layer;
+			collectPageRules(rule.cssRules, out, inner);
 		}
-	});
+	}
 	return out;
 }
 
@@ -731,40 +793,44 @@ export function parsePageSelector(selectorText) {
 }
 
 /**
- * Create a `PageRule` from a `CSSPageRule` instance. Returns `null` when
- * the selector contains an unknown pseudo-class.
+ * Create a `PageRule` for each selector in a `CSSPageRule`'s list. Returns
+ * none when a selector contains an unknown pseudo-class.
  *
  * @param {CSSPageRule} cssPageRule
- * @returns {PageRule | null}
+ * @param {import("../styles/rule-cascade.js").CascadeLayer} layer
+ * @returns {PageRule[]}
  */
-function pageRuleFromCSSPageRule(cssPageRule) {
-	const parsed = parsePageSelector(cssPageRule.selectorText);
-	if (!parsed) return null;
+function pageRulesFromCSSPageRule(cssPageRule, layer) {
+	const selectors = cssPageRule.selectorText.split(",").map(parsePageSelector);
+	if (selectors.includes(null)) return [];
 
 	const style = cssPageRule.style;
 	const margin = parseMargins(style);
-	const hasMargin = MARGIN_SIDES.some((s) => margin[s]);
-	const padding = parsePhysicalEdges(style, "padding");
+	const padding = parseEdges(style, "padding");
 	const border = parseBorders(style);
 
-	return new PageRule({
-		name: parsed.name,
-		pseudo: parsed.pseudo,
-		nth: parsed.nth,
+	const declarations = {
 		size: style.getPropertyValue("size").trim() || null,
-		margin: hasMargin ? margin : null,
+		margin,
 		padding,
 		border,
+		order: Array.from(style),
 		pageOrientation: style.getPropertyValue("page-orientation").trim() || null,
+		important: Object.fromEntries(
+			Array.from(style, (property) => [property, style.getPropertyPriority(property) === "important"]),
+		),
+		layer,
+		layerOrder: layer.path,
 		counterReset: style.getPropertyValue("counter-reset").trim() || null,
 		counterIncrement: style.getPropertyValue("counter-increment").trim() || null,
-	});
+	};
+	return selectors.map((selector) => new PageRule({ ...selector, ...declarations }));
 }
 
-function parsePhysicalEdges(style, property) {
+function parseEdges(style, property) {
 	const edges = {};
 	let present = false;
-	for (const side of MARGIN_SIDES) {
+	for (const side of PAGE_SIDES) {
 		const value = style.getPropertyValue(`${property}-${side}`).trim() || null;
 		edges[side] = value;
 		if (value != null) present = true;
@@ -775,7 +841,7 @@ function parsePhysicalEdges(style, property) {
 function parseBorders(style) {
 	const border = {};
 	let present = false;
-	for (const side of MARGIN_SIDES) {
+	for (const side of PAGE_SIDES) {
 		const edge = {};
 		for (const field of ["width", "style", "color"]) {
 			const value = style.getPropertyValue(`border-${side}-${field}`).trim() || null;
@@ -792,36 +858,15 @@ function parseBorders(style) {
  * (Firefox doesn't always expand the shorthand in @page rules).
  *
  * @param {CSSStyleDeclaration} style
- * @returns {{ top: string|null, right: string|null, bottom: string|null, left: string|null }}
+ * @returns {Record<string, string|null>|null} Margins by side
  */
 function parseMargins(style) {
-	let top = style.getPropertyValue("margin-top").trim() || null;
-	let right = style.getPropertyValue("margin-right").trim() || null;
-	let bottom = style.getPropertyValue("margin-bottom").trim() || null;
-	let left = style.getPropertyValue("margin-left").trim() || null;
+	const margins = parseEdges(style, "margin");
+	if (margins) return margins;
 
-	if (!top && !right && !bottom && !left) {
-		const shorthand = style.getPropertyValue("margin").trim();
-		if (shorthand) {
-			const parts = shorthand.split(/\s+/);
-			if (parts.length === 1) {
-				top = right = bottom = left = parts[0];
-			} else if (parts.length === 2) {
-				top = bottom = parts[0];
-				right = left = parts[1];
-			} else if (parts.length === 3) {
-				top = parts[0];
-				right = left = parts[1];
-				bottom = parts[2];
-			} else if (parts.length >= 4) {
-				top = parts[0];
-				right = parts[1];
-				bottom = parts[2];
-				left = parts[3];
-			}
-		}
-	}
-
+	const shorthand = style.getPropertyValue("margin").trim();
+	if (!shorthand) return null;
+	const [top, right = top, bottom = top, left = right] = shorthand.split(/\s+/);
 	return { top, right, bottom, left };
 }
 

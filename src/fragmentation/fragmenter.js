@@ -25,6 +25,7 @@ import { DOMMeasurer } from "../measurement/measure.js";
 import { Measurer } from "../measurement/measurer.js";
 import { setTargetDevicePixelRatio } from "../measurement/line-box.js";
 import { FlowContext } from "./flow-context.js";
+import { flowAxes } from "../layout/flow-axes.js";
 import { locate } from "./locate.js";
 import { BlockBreakToken, isAvoidBreakValue } from "./tokens.js";
 import { defaultHandlers } from "../handlers/catalog.js";
@@ -1891,12 +1892,16 @@ export class Fragmenter extends Iterator {
 	/**
 	 * Map the flow's fragmentainer sizes through its principal axes, once
 	 * they are known: the resolver's rect and page-box reads, and the fixed
-	 * `width`/`height` options.
+	 * `width`/`height` options. A page resolver also gets the root element's.
 	 */
 	#adoptFlowAxes() {
 		const { axes } = this.#flowContext;
 		if (this.#resolver instanceof PageResolver || this.#resolver instanceof RegionResolver) {
 			this.#resolver.axes = axes;
+		}
+		if (this.#resolver instanceof PageResolver) {
+			const { writingMode, direction } = getComputedStyle(document.documentElement);
+			this.#resolver.rootAxes = flowAxes(writingMode, direction);
 		}
 		if (this.#fixedSize) this.#constraintSpace = fixedConstraintSpace(this.#options, axes);
 	}

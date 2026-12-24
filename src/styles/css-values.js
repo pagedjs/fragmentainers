@@ -88,7 +88,7 @@ export function cssValue(value, unit = "px") {
 /**
  * Parse a CSS number or length. Bare numbers are treated as px.
  * `calc()` requires native `CSSNumericValue.parse()`. The fallback accepts
- * nonnegative lengths in px, in, cm, mm or pt.
+ * percentages and lengths in absolute units, em or rem.
  *
  * @param {string} str - CSS numeric value
  * @returns {CSSNumericValue|UnitValue|null} Parsed value or null on failure.
@@ -104,9 +104,10 @@ export function parseNumeric(str) {
 			return null;
 		}
 	}
-	const match = str.match(/^([\d.]+)(px|in|cm|mm|pt)?$/);
+	const match = str.match(/^(-?[\d.]+)(px|in|cm|mm|q|pt|pc|em|rem|%)$/i);
 	if (!match) return null;
-	return cssValue(parseFloat(match[1]), match[2] || "px");
+	const unit = match[2] === "%" ? "percent" : match[2].toLowerCase();
+	return cssValue(parseFloat(match[1]), unit);
 }
 
 /**

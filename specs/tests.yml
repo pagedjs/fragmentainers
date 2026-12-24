@@ -14,7 +14,6 @@ css-page:
     skip: "failing on Github"
   - name: layers-004-print
     type: print
-    skip: "@page rules ignore cascade layers"
   - name: fixedpos-010-print
     type: print
 
