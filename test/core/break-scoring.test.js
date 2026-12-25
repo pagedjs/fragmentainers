@@ -460,6 +460,20 @@ test.describe("Nested early breaks", () => {
 		}, rootHtml);
 	}
 
+	test("keeps a heading with its box when many siblings come before it", async ({ page }) => {
+		const line = "<div style='height:5px'></div>";
+		const result = await run(page, `
+			<div>
+				<div>
+					${line.repeat(20)}
+					<div style="break-after:avoid;height:10px"></div>
+					<div style="break-inside:avoid;height:120px">${line.repeat(24)}</div>
+				</div>
+			</div>`);
+		expect(result.threw).toBe(null);
+		expect(result.nestedChildrenP0).toBe(20);
+	});
+
 	test("honors a nested block container's early break", async ({ page }) => {
 		const result = await run(page, `<div style="margin:0;padding:0">${OWNER_HTML}</div>`);
 		expect(result.threw).toBe(null);

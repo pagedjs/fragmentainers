@@ -15,13 +15,7 @@ import {
 } from "../fragmentation/constraint-space.js";
 import { Fragment, hasHandlerLayout } from "../fragmentation/fragment.js";
 import { LayoutOffer, LayoutRequest } from "../layout/layout-request.js";
-import {
-	childBlockAdvance,
-	getMonolithicBlockSize,
-	isClippedAway,
-	isMonolithic,
-	MIN_CHILDREN_FOR_ESTIMATE,
-} from "../layout/layout-helpers.js";
+import { getMonolithicBlockSize, isClippedAway, isMonolithic } from "../layout/layout-helpers.js";
 import {
 	EarlyBreak,
 	BreakScore,
@@ -36,7 +30,6 @@ import { hasFloat } from "../measurement/used-content.js";
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 /** @import { NodeLayout } from "../handlers/registry.js" */
 
-const SCORING_SKIP_THRESHOLD = 0.75;
 const FLOAT_FIT_TOLERANCE = 0.5;
 
 /** The space for a box that is placed whole wherever it lands. */
@@ -1374,18 +1367,6 @@ export class BlockContainerAlgorithm {
 		let lastFitting = null;
 		let prevInFlow = null;
 
-		// A full prefix sum would measure every sibling again on each width
-		// change. Accumulate the same estimate from this page's resume point.
-		const estimateBreaks =
-			node.element &&
-			children.length >= MIN_CHILDREN_FOR_ESTIMATE &&
-			this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE &&
-			!this.#earlyBreak;
-		const scoringStart =
-			(this.#constraintSpace.fragmentainerBlockSize - this.#containerOffsetInFragmentainer) *
-			SCORING_SKIP_THRESHOLD;
-		let estimatedSize = this.#containerBoxStart;
-
 		for (let i = this.#startIndex; i < children.length; i++) {
 			const child = children[i];
 			if (child === this.#trailing?.child) {
@@ -1565,14 +1546,9 @@ export class BlockContainerAlgorithm {
 
 			const nextChild = i < children.length - 1 ? children[i + 1] : null;
 
-			if (estimateBreaks) {
-				estimatedSize += childBlockAdvance(children, i, this.#tableSpacing);
-			}
 			// Breaking before a deferred child would drop the place of the
 			// siblings that carried on past it.
-			if (i >= resumedThrough && (!estimateBreaks || estimatedSize >= scoringStart)) {
-				this.#updateBestEarlyBreak(prevInFlow, child);
-			}
+			if (i >= resumedThrough) this.#updateBestEarlyBreak(prevInFlow, child);
 
 			const result = placed ??
 				(yield new LayoutRequest(child, childConstraint, effectiveChildBreakToken));

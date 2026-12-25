@@ -103,7 +103,7 @@ export function getMonolithicBlockSize(node, constraintSpace) {
  * @param {number} tableSpacing - Block-axis border spacing in px
  * @returns {number} Block advance in px
  */
-export function childBlockAdvance(children, index, tableSpacing) {
+function childBlockAdvance(children, index, tableSpacing) {
 	const child = children[index];
 	if (child.isAbsolutelyPositioned) return 0;
 	const start = child.marginBlockStart || 0;
