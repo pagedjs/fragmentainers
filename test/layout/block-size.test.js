@@ -717,6 +717,61 @@ test.describe("Specified block-size under fragmentation", () => {
 		expect(result.childAlgorithm).toBe("InlineContentAlgorithm");
 		expect(result.text).toBe("Hello world");
 	});
+
+	for (const [name, css, rows] of [
+		["collapsed cell borders", "td { border: 3px solid }", "<tr><td>a<td>b".repeat(4)],
+		["collapsed row borders", "tr { border-top: 2px solid }", "<tr><td>a<td>b".repeat(4)],
+		[
+			"collapsed table, header and cell borders of different widths",
+			"table { border: 2px solid } th { border-bottom: 5px solid } td { border-bottom: 1px solid }",
+			`<thead><tr><th>a<th>b</thead>${"<tr><td>a<td>b".repeat(3)}`,
+		],
+		[
+			"a collapsed border on a cell that spans rows",
+			"td { border: 1px solid } td[rowspan] { border-bottom: 9px solid }",
+			"<tr><td rowspan='2'>a<td>b<tr><td>b",
+		],
+	]) {
+		test(`a table is as tall as in the browser: ${name}`, async ({ page }) => {
+			const [height, expected] = await page.evaluate(async ([css, rows]) => {
+				const { Fragmenter } = await import("/src/index.js");
+				const root = document.createElement("div");
+				root.style.font = "16px/20px monospace";
+				root.innerHTML = `<style>table { border-collapse: collapse } td, th { padding: 4px } ${css}</style><table>${rows}</table>`;
+				document.body.append(root);
+				const expected = root.querySelector("table").getBoundingClientRect().height;
+				root.remove();
+				const flow = new Fragmenter(root, { width: 300, height: 1000, type: "page" });
+				for (const _ of flow);
+				const { blockSize } = flow.fragments[0];
+				flow.destroy();
+				return [blockSize, expected];
+			}, [css, rows]);
+			expect(height).toBe(expected);
+		});
+	}
+
+	test("a split table with collapsed borders does not overflow the page", async ({ page }) => {
+		const heights = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const root = document.createElement("div");
+			root.style.font = "16px/20px monospace";
+			const styles = new CSSStyleSheet();
+			styles.replaceSync("table { border-collapse: collapse } td { padding: 4px; border: 10px solid }");
+			root.innerHTML = `<table>${"<tr><td>a<td>b".repeat(8)}</table>`;
+			const flow = new Fragmenter(root, { width: 300, height: 157, type: "page", styles: [styles] });
+			const heights = Array.from(flow, (el) => {
+				document.body.append(el);
+				const { height } = el.querySelector("table").getBoundingClientRect();
+				el.remove();
+				return height;
+			});
+			flow.destroy();
+			return heights;
+		});
+		expect(heights.length).toBeGreaterThan(1);
+		for (const height of heights) expect(height).toBeLessThanOrEqual(157);
+	});
 });
 
 test("transforms leave the size a box takes in the flow alone", async ({ page }) => {

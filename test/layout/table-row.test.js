@@ -299,6 +299,12 @@ test.describe("Tables with collapsed borders", () => {
 		});
 	}
 
+	test("the first row on a page has no border from the row before the break", async ({ page }) => {
+		const html = `<p>x</p><table>${"<tr><td><p>x</p></td></tr>".repeat(10)}</table>`;
+		const pages = await collapsedPages(page, { css: "tr { border-bottom: 4px solid; }", html, pageSize: 120 });
+		expect(pages.map(({ rows }) => rows)).toEqual([4, 5, 1]);
+	});
+
 	test("what follows starts below the outer halves of the borders", async ({ page }) => {
 		const row = "<tr><td><p>row </p></td></tr>";
 		const html = `<table><caption><p>caption </p></caption>${row}${row}</table><p>after</p>`;

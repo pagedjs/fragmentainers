@@ -273,6 +273,12 @@ export class LayoutNode {
 	get borderBlockEnd() {
 		return 0;
 	}
+	get hasCollapsedBorders() {
+		return false;
+	}
+	get borderFromRowAbove() {
+		return 0;
+	}
 	get borderSpacingBlock() {
 		return 0;
 	}
