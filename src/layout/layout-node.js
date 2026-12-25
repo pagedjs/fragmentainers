@@ -3,6 +3,8 @@ import { EXTENT_TOLERANCE, resolveLineHeight } from "../measurement/line-box.js"
 import { isForcedBreakValue } from "../fragmentation/tokens.js";
 import { computedStyleMap, HAS_TYPED_OM } from "../styles/computed-style-map.js";
 import { hasNonCollapsibleText, typedLengthToPx } from "../styles/css-values.js";
+import { cascadedValue } from "../styles/css-wide-keywords.js";
+import { elementDeclarations } from "../styles/rule-cascade.js";
 import {
 	buildCumulativeHeights,
 	isReplacedElement,
@@ -227,9 +229,16 @@ export class DOMLayoutNode extends LayoutNode {
 		if (values[property] === undefined) {
 			const index = ONE_COLUMN_PROPERTIES.indexOf(property);
 			const authored = index < 0 ? null : this.element.getAttribute("data-one-column")?.split(";")[index];
-			values[property] = authored ?? map.get(property) ?? null;
+			const isCascaded = property === "page" && this.context.pageRules;
+			values[property] = authored ?? (isCascaded ? this.#cascadedPage() : map.get(property)) ?? null;
 		}
 		return values[property];
+	}
+
+	// CSS Page 3 §8.1: `page` does not inherit, and `auto` uses the parent's name.
+	#cascadedPage() {
+		const declarations = elementDeclarations(this.element, this.context.pageRules)("page");
+		return { value: cascadedValue(declarations, { initial: "auto", unresolved: "auto" }) };
 	}
 
 	/**

@@ -11,6 +11,7 @@ import { SourceOrder } from "../fragmentation/source-order.js";
 import "../components/content-measure.js";
 import { hasNonCollapsibleText } from "../styles/css-values.js";
 import { cascadedValue } from "../styles/css-wide-keywords.js";
+import { hasComputedPage } from "../styles/computed-style-map.js";
 import { collectDeclarations, elementDeclarations } from "../styles/rule-cascade.js";
 import { InternalPasses } from "./internal-passes.js";
 import { Measurer } from "./measurer.js";
@@ -806,10 +807,11 @@ export class DOMMeasurer extends Measurer {
 	}
 
 	/**
-	 * Rebuild `context.styleCache` from the measurement sheets as they stand,
-	 * for a caller that knows a rule may have changed. The source carries no
-	 * cache while it holds a `<style>` or `<link>`: those sheets style the
-	 * measurement tree and the cache cannot see their rules.
+	 * Rebuild `context.styleCache` and `context.pageRules` from the
+	 * measurement sheets as they stand, for a caller that knows a rule may
+	 * have changed. The source carries no cache while it holds a `<style>` or
+	 * `<link>`: those sheets style the measurement tree and the cache cannot
+	 * see their rules.
 	 *
 	 * @returns {void}
 	 */
@@ -820,6 +822,7 @@ export class DOMMeasurer extends Measurer {
 				(node.matches(EMBEDDED_SHEETS) || node.querySelector(EMBEDDED_SHEETS) !== null),
 		);
 		this.context.styleCache = embedded ? null : new StyleCache(this.styles);
+		this.context.pageRules = hasComputedPage() ? null : collectDeclarations(this.styles, ["page"]);
 	}
 
 	/**
