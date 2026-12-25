@@ -564,8 +564,8 @@ export class DOMLayoutNode extends LayoutNode {
 	get columnCount() {
 		const v = this.#style("column-count");
 		if (!v) return null;
-		if (v.unit) return v.value;
-		// Firefox Typed OM returns CSSStyleValue (no .unit) for a count
+		if (v.value !== undefined) return v.unit ? v.value : null;
+		// Firefox Typed OM returns CSSStyleValue (no .value) for a count
 		const n = parseInt(v.toString(), 10);
 		return Number.isFinite(n) ? n : null;
 	}

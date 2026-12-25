@@ -13,6 +13,11 @@ export const HAS_TYPED_OM =
 	typeof HTMLElement !== "undefined" &&
 	typeof HTMLElement.prototype.computedStyleMap === "function";
 
+/** Whether the native map can be read as it is: its get() throws for an unsupported property. */
+const SUPPORTS_ALL =
+	HAS_TYPED_OM &&
+	["box-decoration-break", "orphans", "widows"].every((name) => window.CSS.supports(name, "initial"));
+
 const SUPPORTED_NAMES = new Map();
 
 /**
@@ -40,9 +45,9 @@ function supportedName(property) {
 export function computedStyleMap(element) {
 	if (!HAS_TYPED_OM) return createFallbackStyleMap(element);
 	const map = element.computedStyleMap();
+	if (SUPPORTS_ALL) return map;
 	return {
 		get(property) {
-			// The native get() throws a TypeError for an unsupported property.
 			const name = supportedName(property);
 			return name && map.get(name);
 		},
