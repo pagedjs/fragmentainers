@@ -731,6 +731,7 @@ test.describe("Specified block-size under fragmentation", () => {
 			"td { border: 1px solid } td[rowspan] { border-bottom: 9px solid }",
 			"<tr><td rowspan='2'>a<td>b<tr><td>b",
 		],
+		["a row holding only an absolutely positioned box", "", "<tr><td colspan='2'><span style='position:absolute'>1</span><tr><td>a<td>b"],
 	]) {
 		test(`a table is as tall as in the browser: ${name}`, async ({ page }) => {
 			const [height, expected] = await page.evaluate(async ([css, rows]) => {
