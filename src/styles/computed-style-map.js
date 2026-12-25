@@ -49,6 +49,20 @@ export function computedStyleMap(element) {
 	};
 }
 
+/** @type {boolean|undefined} */
+let exposesPage;
+
+/**
+ * Whether computed style reports the `page` property. WebKit parses `page`
+ * but gives it no computed value.
+ *
+ * @returns {boolean}
+ */
+export function hasComputedPage() {
+	exposesPage ??= getComputedStyle(document.documentElement).getPropertyValue("page") !== "";
+	return exposesPage;
+}
+
 /**
  * Fallback style map over getComputedStyle. Exported for testing.
  *
