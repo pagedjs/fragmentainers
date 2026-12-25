@@ -96,6 +96,25 @@ test.describe("Anonymous inline fragmentation", () => {
 			expect(pages).toEqual(["First", "Second"]);
 		});
 	}
+	test("breaks text around an absolutely positioned box as if it were not there", async ({ page }) => {
+		const pages = await page.evaluate(async (words) => {
+			const { Fragmenter } = await import("/src/index.js");
+			const paginate = (marker, height) => {
+				const root = document.createElement("div");
+				root.style.cssText = "font:16px/20px monospace;orphans:3;widows:3";
+				root.innerHTML = `<div>Before</div><div>${words.slice(0, 20).join(" ")} ${marker}${words.slice(20).join(" ")}</div>`;
+				const flow = new Fragmenter(root, { width: 160, height, type: "page" });
+				const text = Array.from(flow, (el) => el.textContent.trim());
+				flow.destroy();
+				return text;
+			};
+			const marker = "<span style='position:absolute'></span>";
+			return [100, 120, 140, 160, 180, 200, 220, 240].map((height) => [paginate(marker, height), paginate("", height)]);
+		}, WORDS);
+
+		for (const [marked, plain] of pages) expect(marked).toEqual(plain);
+	});
+
 	test("splits a block inside nested inlines, with the text around it", async ({ page }) => {
 		const pages = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/index.js");

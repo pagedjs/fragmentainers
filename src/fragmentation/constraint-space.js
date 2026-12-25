@@ -37,6 +37,9 @@ export class ConstraintSpace {
 	 * @param {boolean} [options.isFullyReserved]
 	 * @param {{ delta: number|null, ends: number[], pushedSides: Set<string> }|null} [options.floatContext]
 	 * @param {number} [options.collapsedThrough] - Child's block-start margin already collapsed through to an ancestor.
+	 * @param {number} [options.linesBefore] - Lines of the same paragraph above in this fragmentainer,
+	 *   when an out-of-flow box divides its text.
+	 * @param {number} [options.linesAfter] - Lines of the same paragraph after this text, likewise.
 	 */
 	constructor({
 		availableInlineSize = 0,
@@ -61,6 +64,8 @@ export class ConstraintSpace {
 		isFullyReserved = false,
 		floatContext = null,
 		collapsedThrough = 0,
+		linesBefore = 0,
+		linesAfter = 0,
 	} = {}) {
 		this.availableInlineSize = availableInlineSize;
 		this.availableBlockSize = availableBlockSize;
@@ -93,5 +98,7 @@ export class ConstraintSpace {
 		this.floatContext = floatContext;
 		/** Block-start margin collapsed through from this box into its parent. */
 		this.collapsedThrough = collapsedThrough;
+		this.linesBefore = linesBefore;
+		this.linesAfter = linesAfter;
 	}
 }
