@@ -115,7 +115,9 @@ export class BlockContainerAlgorithm {
 		this.#earlyBreak = earlyBreak;
 		this.#containerBoxStart = (node.paddingBlockStart || 0) + (node.borderBlockStart || 0);
 		this.#containerBoxEnd = (node.paddingBlockEnd || 0) + (node.borderBlockEnd || 0);
-		this.#isClone = node.boxDecorationBreak === BOX_DECORATION_CLONE;
+		// Every fragment of a table with collapsed borders has those of its own edge rows.
+		this.#isClone =
+			node.boxDecorationBreak === BOX_DECORATION_CLONE || (node.isTable && node.hasCollapsedBorders);
 	}
 
 	get node() {
@@ -442,7 +444,6 @@ export class BlockContainerAlgorithm {
 		if (this.#tableSpacing > 0 && node.isTable && contentDone) {
 			this.#blockOffset += this.#tableSpacing;
 		}
-		if (contentDone) this.#blockOffset += node.collapsedBorderOverhang || 0;
 
 		// CSS2 §10.6.7: the root of a formatting context contains its floats.
 		if (this.#ownsFloats && this.#floatContext.ends.length > 0) {
@@ -1521,6 +1522,8 @@ export class BlockContainerAlgorithm {
 
 			const isTaken = this.#constraintSpace.isBreakBeforeTaken && child === edgeChild(node);
 			childConstraint.isBreakBeforeTaken = isTaken || !!childBreakToken;
+			childConstraint.isAtTableBreak = this.#childFragments.length === 0 &&
+				(node.isTable ? !!breakToken : this.#constraintSpace.isAtTableBreak);
 			const position = {
 				token: childBreakToken,
 				isTaken,
