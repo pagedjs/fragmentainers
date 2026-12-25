@@ -55,6 +55,13 @@ export class FlowContext {
 	/** @type {import("../styles/style-cache.js").StyleCache|null} */
 	styleCache = null;
 	/**
+	 * The `page` declarations of the measurement sheets, for a browser that
+	 * reports no computed `page`. Null where computed style has it.
+	 *
+	 * @type {import("../styles/rule-cascade.js").CollectedRules|null}
+	 */
+	pageRules = null;
+	/**
 	 * Cached geometry is valid only for the current layout epoch.
 	 */
 	layoutEpoch = 0;

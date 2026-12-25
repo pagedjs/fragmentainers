@@ -2074,11 +2074,14 @@ export class Fragmenter extends Iterator {
 					const family = rule.style.getPropertyValue("font-family");
 					if (!family) continue;
 					addFamilies(family);
-					this.#fontDisplayEdits.push({
-						style: rule.style,
-						fontDisplay: rule.style.getPropertyValue("font-display"),
-					});
-					rule.style.setProperty("font-display", "block");
+					const fontDisplay = rule.style.getPropertyValue("font-display");
+					try {
+						rule.style.setProperty("font-display", "block");
+					} catch {
+						// Firefox: the descriptors of an @font-face rule are read-only.
+						continue;
+					}
+					this.#fontDisplayEdits.push({ style: rule.style, fontDisplay });
 				} else if (rule.style) {
 					addFamilies(rule.style.getPropertyValue("font-family"));
 				}

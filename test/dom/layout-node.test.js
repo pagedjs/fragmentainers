@@ -25,6 +25,28 @@ test.describe("DOMLayoutNode", () => {
 		});
 	});
 
+	test("resolves page names from the context's page rules", async ({ page }) => {
+		const names = await page.evaluate(async () => {
+			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { FlowContext } = await import("/src/fragmentation/flow-context.js");
+			const { collectDeclarations } = await import("/src/styles/rule-cascade.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync("body .cover { page: cover } p { page: text } .plain { page: auto }");
+			document.body.innerHTML =
+				"<section class='cover'><p></p><p class='plain'></p><p style='page: own'></p></section>";
+			const root = new DOMLayoutNode(document.body.firstElementChild);
+			root.context = new FlowContext();
+			root.context.pageRules = collectDeclarations([sheet], ["page"]);
+			return [root, ...root.children].map((node) => [node.page, node.usedPage]);
+		});
+		expect(names).toEqual([
+			["cover", "cover"],
+			["text", "text"],
+			[null, "cover"],
+			["own", "own"],
+		]);
+	});
+
 	test.describe("debugName", () => {
 		test("formats tag#id.class1.class2", async ({ page }) => {
 			const result = await page.evaluate(async () => {
