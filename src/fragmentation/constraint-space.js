@@ -40,6 +40,7 @@ export class ConstraintSpace {
 	 * @param {number} [options.collapsedThrough] - Child's block-start margin already collapsed through to an ancestor.
 	 * @param {number} [options.linesBefore] - Lines of the same paragraph above in this fragmentainer,
 	 *   when an out-of-flow box divides its text.
+	 * @param {number} [options.openLine] - Block size of the line above that this text continues, likewise.
 	 * @param {number} [options.linesAfter] - Lines of the same paragraph after this text, likewise.
 	 */
 	constructor({
@@ -67,6 +68,7 @@ export class ConstraintSpace {
 		floatContext = null,
 		collapsedThrough = 0,
 		linesBefore = 0,
+		openLine = 0,
 		linesAfter = 0,
 	} = {}) {
 		this.availableInlineSize = availableInlineSize;
@@ -102,6 +104,7 @@ export class ConstraintSpace {
 		/** Block-start margin collapsed through from this box into its parent. */
 		this.collapsedThrough = collapsedThrough;
 		this.linesBefore = linesBefore;
+		this.openLine = openLine;
 		this.linesAfter = linesAfter;
 	}
 }

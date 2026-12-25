@@ -94,6 +94,8 @@ export class BlockContainerAlgorithm {
 	#trailing = null;
 	#childGap = 0;
 	#containerOffsetInFragmentainer = 0;
+	/** Block size of a line that the text after an out-of-flow box continues, which #blockOffset leaves out until then. */
+	#openLine = 0;
 	#cachedBlockSizeLimits = null;
 	// The floats of a formatting context on this page, and the offset between
 	// measured viewport coordinates and fragmentainer coordinates.
@@ -149,6 +151,10 @@ export class BlockContainerAlgorithm {
 		yield* this.runBeforeChildren();
 		const stoppedAt = yield* this.layoutChildren();
 		if (stoppedAt) return yield* this.#layoutToEarlyBreak(stoppedAt);
+		this.#blockOffset += this.#openLine;
+		if (this.#holdsWholeDividedText()) {
+			this.#blockOffset = Math.max(this.#blockOffset, this.#node.blockSize - this.#containerBoxEnd);
+		}
 		if (this.#trailing && this.#hasPlacedContent()) yield* this.#layoutTrailing();
 		return this.#finalize();
 	}
@@ -740,7 +746,7 @@ export class BlockContainerAlgorithm {
 		const { floatContext, isNewFormattingContext, collapsedThrough } = this.#constraintSpace;
 		// Margins collapse through an empty box, so its position says nothing.
 		const previous = this.#childFragments.findLast(({ node, blockSize }) => !node.isOutOfFlow && blockSize > 0);
-		const end = this.#containerOffsetInFragmentainer + this.#blockOffset;
+		const end = this.#containerOffsetInFragmentainer + this.#blockOffset + this.#openLine;
 		if (previous?.node.isInlineNode && previous.childFragments.length > 0) {
 			const lastLine = this.#measuredLineStart(previous.node, previous.node.measureLines().count - 1);
 			context.delta = lastLine - end + previous.childFragments.at(-1).blockSize;
@@ -863,6 +869,41 @@ export class BlockContainerAlgorithm {
 		const start = this.#measuredLineStart(child);
 		if (start === null || lastStart === null) return 0;
 		return Math.abs(start - lastStart) < (child.lineHeight || 0) / 2 ? 1 : 0;
+	}
+
+	/**
+	 * Whether the box only holds text that out-of-flow boxes divide, all of it
+	 * here. Runs measured apart miss the height of a line that has something
+	 * tall in one of them, but the browser's box includes it.
+	 */
+	#holdsWholeDividedText() {
+		if (this.#childFragments.length < 2 || this.#breakToken || this.#childBreakTokens.length > 0) return false;
+		const inFlow = this.#childFragments.filter(({ node }) => !node.isOutOfFlow);
+		if (inFlow.length < 2 || !inFlow.every(({ node }) => node.isInlineNode)) return false;
+		return !this.#node.isTableCell && this.#usedBlockSize() === null;
+	}
+
+	/** The text after a run of text in the same paragraph, which out-of-flow boxes divide. */
+	*#textAfter(index) {
+		const { children } = this.#node;
+		if (!this.#margins.collapses) return;
+		for (let i = index + 1; i < children.length; i++) {
+			if (children[i].isOutOfFlow) continue;
+			if (!children[i].isInlineNode) return;
+			yield children[i];
+		}
+	}
+
+	/** Lines after a run of text in the same paragraph, counted until there are enough for its widows. */
+	#linesAfter(index) {
+		let previous = this.#node.children[index];
+		let count = 0;
+		for (const next of this.#textAfter(index)) {
+			count += next.measureLines().count - this.#sharedLines(previous, next);
+			if (count >= (previous.widows || 2)) break;
+			previous = next;
+		}
+		return count;
 	}
 
 	#setup() {
@@ -1375,6 +1416,7 @@ export class BlockContainerAlgorithm {
 		// The child whose end reached the end of the fragmentainer.
 		let lastFitting = null;
 		let prevInFlow = null;
+		let nextText = null;
 		let linesBefore = 0;
 
 		for (let i = this.#startIndex; i < children.length; i++) {
@@ -1487,19 +1529,8 @@ export class BlockContainerAlgorithm {
 			this.#blockOffset += marginDelta + (isFirstInFlow ? 0 : this.#childGap);
 
 			this.#placeBesideFloats(child);
-			// Out-of-flow boxes divide the text of one paragraph.
-			const isText = child.isInlineNode && this.#margins.collapses;
-			const linesAbove = isText && prevInFlow?.isInlineNode
-				? this.#childFragments.findLast(({ node }) => node === prevInFlow)?.childFragments ?? []
-				: [];
-			if (linesAbove.length > 0) {
-				const shared = this.#sharedLines(prevInFlow, child);
-				linesBefore += linesAbove.length - shared;
-				// Beside floats, the text is already where the browser put it.
-				if (shared && this.#floatContext.ends.length === 0) this.#blockOffset -= linesAbove.at(-1).blockSize;
-			} else {
-				linesBefore = 0;
-			}
+			const continuesText = child === nextText;
+			if (!continuesText) linesBefore = 0;
 			const remainingSpace = this.#remainingSpace(child);
 			const collapseAdj = this.#margins.collapseAdjustment(
 				collapsedThrough,
@@ -1512,10 +1543,8 @@ export class BlockContainerAlgorithm {
 			childConstraint.isNewFormattingContext = node.isFlexContainer;
 			childConstraint.collapsedThrough = collapseAdj;
 			childConstraint.linesBefore = linesBefore;
-			const following = isText ? children.slice(i + 1).find((sibling) => !sibling.isOutOfFlow) : null;
-			if (following?.isInlineNode) {
-				childConstraint.linesAfter = following.measureLines().count - this.#sharedLines(child, following);
-			}
+			childConstraint.openLine = this.#openLine;
+			if (child.isInlineNode) childConstraint.linesAfter = this.#linesAfter(i);
 			if (marginOverflowed) childConstraint.availableBlockSize = 0;
 			const isWaiting = !!childBreakToken?.isDeferred;
 			const { isFullyReserved } = this.#constraintSpace;
@@ -1578,7 +1607,7 @@ export class BlockContainerAlgorithm {
 
 			// Breaking before a deferred child would drop the place of the
 			// siblings that carried on past it.
-			if (i >= resumedThrough && linesAbove.length === 0) this.#updateBestEarlyBreak(prevInFlow, child);
+			if (i >= resumedThrough && !continuesText) this.#updateBestEarlyBreak(prevInFlow, child);
 
 			const result = placed ??
 				(yield new LayoutRequest(child, childConstraint, effectiveChildBreakToken));
@@ -1641,6 +1670,7 @@ export class BlockContainerAlgorithm {
 			result.fragment.blockOffset = this.#blockOffset;
 			this.#childFragments.push(result.fragment);
 			this.#blockOffset += result.fragment.blockSize;
+			if (result.fragment.blockSize > 0) this.#openLine = 0;
 
 			// CSS2 §8.3.1 §3.4: an in-flow, zero-height box with no border/padding
 			// that does not establish a BFC self-collapses — its start+end margins
@@ -1702,6 +1732,13 @@ export class BlockContainerAlgorithm {
 					BlockBreakToken.createBreakBefore(breakChild, true, breakAfter),
 				);
 				break;
+			}
+			nextText = child.isInlineNode ? this.#textAfter(i).next().value : null;
+			if (nextText && result.fragment.childFragments.length > 0) {
+				const shared = this.#sharedLines(child, nextText);
+				linesBefore += result.fragment.childFragments.length - shared;
+				if (shared) this.#openLine = result.fragment.childFragments.at(-1).blockSize;
+				this.#blockOffset -= this.#openLine;
 			}
 			// A box taken out of flow needs no room, so handlers still see
 			// the children up to the next one that stays in flow.
