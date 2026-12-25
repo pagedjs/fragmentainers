@@ -122,6 +122,8 @@ export class Fragment {
 		this.blockEndFill = 0;
 		this.isLast = false;
 		this.isFloat = false;
+		/** Whether the box is absolutely positioned and takes no space in its container. */
+		this.isAbsolute = !!node?.isAbsolutelyPositioned;
 		this.needsBlockClip = false;
 		/** CSS Fragmentation §5.3: each fragment occupies a slice of the specified block size. */
 		this.hasFixedBlockSize = false;
@@ -153,11 +155,6 @@ export class Fragment {
 		this.gridRowStart = null;
 		/** @type {number|null} */
 		this.gridRowEnd = null;
-	}
-
-	/** Whether the box is absolutely positioned and takes no space in its container. */
-	get isAbsolute() {
-		return !!this.node?.isAbsolutelyPositioned;
 	}
 
 	/**
@@ -1059,6 +1056,7 @@ function* shownListItems(fragment, inputBreakToken) {
  */
 export function cloneWithCanvases(element, isDeep) {
 	const clone = element.cloneNode(isDeep);
+	if (!isDeep && clone.localName !== "canvas") return clone;
 	const findCanvases = (root) => (root.localName === "canvas" ? [root] : root.querySelectorAll("canvas"));
 	const canvases = findCanvases(clone);
 	if (canvases.length === 0) return clone;

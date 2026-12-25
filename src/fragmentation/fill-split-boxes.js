@@ -20,7 +20,7 @@ export function fillSplitBoxes(root, blockEnd) {
 
 /** The insets box-decoration-break: clone repeats at the end of a piece (§5.4). */
 function clonedBlockEnd({ node, breakToken }) {
-	if (node.boxDecorationBreak !== BOX_DECORATION_CLONE || !breakToken?.continuesOwnBox) return 0;
+	if (!breakToken?.continuesOwnBox || node.boxDecorationBreak !== BOX_DECORATION_CLONE) return 0;
 	return node.paddingBlockEnd + node.borderBlockEnd;
 }
 

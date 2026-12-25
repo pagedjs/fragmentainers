@@ -993,12 +993,14 @@ export class BlockContainerAlgorithm {
 		const resumesBelowSpacing =
 			this.#breakToken &&
 			(!this.#hasConsumedExtent() || this.#childFragments.some((fragment) => fragment.isRepeated));
-		const reservesEnd = this.#reservesEnd(child);
+		const boxEnd = this.#reservedBoxEnd();
+		const edgeSpacing = this.#node.isTable ? this.#tableSpacing : 0;
+		// Sizing the child measures its lines, so only a box with an end inset or table spacing asks.
+		const reservesEnd = (boxEnd > 0 || edgeSpacing > 0) && this.#reservesEnd(child);
 		const keepsSpacing = (reservesEnd || this.#isAtBlockEnd) && !resumesBelowSpacing;
-		const tableEdgeEnd = this.#node.isTable && keepsSpacing ? this.#tableSpacing : 0;
 		return (
-			this.#constraintSpace.availableBlockSize - this.#blockOffset - (reservesEnd ? this.#reservedBoxEnd() : 0) -
-			tableEdgeEnd - this.#trailingSize()
+			this.#constraintSpace.availableBlockSize - this.#blockOffset - (reservesEnd ? boxEnd : 0) -
+			(keepsSpacing ? edgeSpacing : 0) - this.#trailingSize()
 		);
 	}
 
@@ -1683,9 +1685,10 @@ export class BlockContainerAlgorithm {
 			// `float` has no effect on flex items.
 			if (!child.isOutOfFlow || (child.isFloating && !this.#margins.collapses)) prevInFlow = child;
 
-			const breakAfter = propagatedBreakAfter(child);
 			// Siblings that carried on past a deferred child are past its break.
-			if (nextChild && breakAfter && i >= resumedThrough && !breakToken?.hasSeenAllChildren) {
+			const canBreakAfter = nextChild && i >= resumedThrough && !breakToken?.hasSeenAllChildren;
+			const breakAfter = canBreakAfter ? propagatedBreakAfter(child) : null;
+			if (breakAfter) {
 				const breakChild = this.#moveToBoxAfter(i);
 				if (!breakChild) continue;
 

@@ -225,8 +225,9 @@ export class DOMLayoutNode extends LayoutNode {
 		}
 		const values = this.#styleValues;
 		if (values[property] === undefined) {
-			const authored = this.element.getAttribute("data-one-column")?.split(";");
-			values[property] = authored?.[ONE_COLUMN_PROPERTIES.indexOf(property)] ?? map.get(property) ?? null;
+			const index = ONE_COLUMN_PROPERTIES.indexOf(property);
+			const authored = index < 0 ? null : this.element.getAttribute("data-one-column")?.split(";")[index];
+			values[property] = authored ?? map.get(property) ?? null;
 		}
 		return values[property];
 	}
@@ -379,6 +380,7 @@ export class DOMLayoutNode extends LayoutNode {
 	// CSS2 §8.3.1: a last child's margin stays inside a box that its
 	// min-block-size makes taller than its content.
 	get hasMinBlockSize() {
+		if (typedLengthToPx(this.#style("min-block-size")) == null) return false;
 		const { min } = this.blockSizeLimits();
 		return min > 0 && this.blockSize <= min;
 	}

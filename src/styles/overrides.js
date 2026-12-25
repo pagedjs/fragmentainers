@@ -151,8 +151,10 @@ li[data-split-from] {
 }
 
 /* As in Chromium, the cells of a split row are not aligned within its pieces. */
-tr:is([data-split-from], [data-split-to]) > :is(td, th),
-:is(td, th):is([data-split-from], [data-split-to]) {
+tr:is([data-split-from], [data-split-to]) > td,
+tr:is([data-split-from], [data-split-to]) > th,
+td:is([data-split-from], [data-split-to]),
+th:is([data-split-from], [data-split-to]) {
   vertical-align: top !important;
 }
 
@@ -217,13 +219,15 @@ ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
    and closes its quotation in every fragment, silently at the breaks. A q
    draws its own marks unless its pseudo is materialized. Out of flow, the
    empty pseudo takes no gap in a flex or grid container. */
-:is([data-split-from], [data-inline-split-from]):is(q:not([data-frag-resolved-before]), [data-frag-resolved-before="quote"])::before {
+[data-split-from]:is(q:not([data-frag-resolved-before]), [data-frag-resolved-before="quote"])::before,
+[data-inline-split-from]:is(q:not([data-frag-resolved-before]), [data-frag-resolved-before="quote"])::before {
   all: unset !important;
   position: absolute !important;
   content: no-open-quote !important;
 }
 
-:is([data-split-to], [data-inline-split-to]):is(q:not([data-frag-resolved-after]), [data-frag-resolved-after="quote"])::after {
+[data-split-to]:is(q:not([data-frag-resolved-after]), [data-frag-resolved-after="quote"])::after,
+[data-inline-split-to]:is(q:not([data-frag-resolved-after]), [data-frag-resolved-after="quote"])::after {
   all: unset !important;
   position: absolute !important;
   content: no-close-quote !important;

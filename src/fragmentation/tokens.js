@@ -439,7 +439,7 @@ export function isAvoidBreakValue(value, fragmentationType = "page") {
  */
 function precedesFirstLine(breakToken) {
 	if (!isContinuation(breakToken)) return true;
-	const first = breakToken.node.children.find((child) => !child.isFloating && !child.isOutOfFlow);
+	const first = breakToken.node.children.find((child) => !child.isOutOfFlow);
 	const token = first && findChildBreakToken(breakToken, first);
 	return !!token && precedesFirstLine(token);
 }
