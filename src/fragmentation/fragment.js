@@ -298,7 +298,8 @@ export class Fragment {
 			const el = cloneSource(node.element, false);
 			this.#applySplitAttributes(el, inputBreakToken, cloneMap);
 			cloneMap.track(el, node.element);
-			if (node.boxDecorationBreak === "clone") {
+			// The wrapper of a slice would become a cell of its own in the row.
+			if (node.boxDecorationBreak === "clone" || node.isTableCell) {
 				this.#appendSizedFragment(el, parentEl, inputBreakToken);
 			} else {
 				this.#appendWithBlockSlice(el, parentEl, inputBreakToken);

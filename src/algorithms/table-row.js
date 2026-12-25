@@ -128,15 +128,28 @@ export class TableRowAlgorithm {
 			// is already stretched to the row's tallest cell.
 			let cellBlockSize = result.fragment.blockSize;
 			if (
-				!effectiveCellBreakToken &&
+				!effectiveCellBreakToken?.consumedBlockSize &&
+				!effectiveCellBreakToken?.isAtBlockEnd &&
 				!result.breakToken &&
 				!result.fragment.isBlockSizeSet &&
 				cell.intrinsicBlockSize > cellBlockSize
 			) {
-				cellBlockSize = hasHandlerLayout(result.fragment)
+				cellBlockSize = effectiveCellBreakToken || hasHandlerLayout(result.fragment)
 					? Math.max(cellBlockSize, specifiedMinimum(cell))
 					: cell.intrinsicBlockSize;
 				result.fragment.blockSize = cellBlockSize;
+				const { availableBlockSize, fragmentationType } = this.#constraintSpace;
+				if (cellBlockSize > availableBlockSize && !this.#node.joiningCells?.has(cell)) {
+					// CSS Fragmentation §5.3: the rest of the height continues.
+					cellBlockSize = availableBlockSize;
+					result.breakToken = new BlockBreakToken(cell);
+					result.breakToken.consumedBlockSize = cellBlockSize;
+					result.breakToken.hasSeenAllChildren = true;
+					result.breakScore = applyBreakInsideAvoid(cell, BreakScore.PERFECT, fragmentationType);
+					result.fragment.breakToken = result.breakToken;
+					result.fragment.blockSize = cellBlockSize;
+					result.fragment.hasFixedBlockSize = true;
+				}
 			}
 			this.#maxCellBlockSize = Math.max(this.#maxCellBlockSize, cellBlockSize);
 
