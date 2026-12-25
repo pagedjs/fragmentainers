@@ -31,12 +31,17 @@ export class ConstraintSpace {
 	 *   and to `true` when unfragmented, where there is no next one.
 	 * @param {boolean} [options.isBreakBeforeTaken] - Whether the flow already broke before this box,
 	 *   which uses up the `break-before` and `page` values of its first in-flow child.
+	 * @param {boolean} [options.isAtTableBreak] - Whether the table this box is in broke right above it.
 	 * @param {boolean} [options.isLastResort] - Whether another break would give the box no more room, so
 	 *   it places something even where nothing fits.
 	 * @param {number} [options.bodyMarginBlockStart]
 	 * @param {boolean} [options.isFullyReserved]
 	 * @param {{ delta: number|null, ends: number[], pushedSides: Set<string> }|null} [options.floatContext]
 	 * @param {number} [options.collapsedThrough] - Child's block-start margin already collapsed through to an ancestor.
+	 * @param {number} [options.linesBefore] - Lines of the same paragraph above in this fragmentainer,
+	 *   when an out-of-flow box divides its text.
+	 * @param {number} [options.openLine] - Block size of the line above that this text continues, likewise.
+	 * @param {number} [options.linesAfter] - Lines of the same paragraph after this text, likewise.
 	 */
 	constructor({
 		availableInlineSize = 0,
@@ -56,11 +61,15 @@ export class ConstraintSpace {
 		isAtFragmentainerStart = fragmentationType === FRAGMENTATION_NONE ||
 			blockOffsetInFragmentainer <= fragmentainerContentStart,
 		isBreakBeforeTaken = false,
+		isAtTableBreak = false,
 		isLastResort = false,
 		bodyMarginBlockStart = 0,
 		isFullyReserved = false,
 		floatContext = null,
 		collapsedThrough = 0,
+		linesBefore = 0,
+		openLine = 0,
+		linesAfter = 0,
 	} = {}) {
 		this.availableInlineSize = availableInlineSize;
 		this.availableBlockSize = availableBlockSize;
@@ -78,6 +87,7 @@ export class ConstraintSpace {
 		this.fragmentainerContentStart = fragmentainerContentStart;
 		this.isAtFragmentainerStart = isAtFragmentainerStart;
 		this.isBreakBeforeTaken = isBreakBeforeTaken;
+		this.isAtTableBreak = isAtTableBreak;
 		this.isLastResort = isLastResort;
 		/**
 		 * Whether handlers reserved the whole fragmentainer. The root then only
@@ -93,5 +103,8 @@ export class ConstraintSpace {
 		this.floatContext = floatContext;
 		/** Block-start margin collapsed through from this box into its parent. */
 		this.collapsedThrough = collapsedThrough;
+		this.linesBefore = linesBefore;
+		this.openLine = openLine;
+		this.linesAfter = linesAfter;
 	}
 }

@@ -15,13 +15,7 @@ import {
 } from "../fragmentation/constraint-space.js";
 import { Fragment, hasHandlerLayout } from "../fragmentation/fragment.js";
 import { LayoutOffer, LayoutRequest } from "../layout/layout-request.js";
-import {
-	childBlockAdvance,
-	getMonolithicBlockSize,
-	isClippedAway,
-	isMonolithic,
-	MIN_CHILDREN_FOR_ESTIMATE,
-} from "../layout/layout-helpers.js";
+import { getMonolithicBlockSize, isClippedAway, isMonolithic } from "../layout/layout-helpers.js";
 import {
 	EarlyBreak,
 	BreakScore,
@@ -36,7 +30,6 @@ import { hasFloat } from "../measurement/used-content.js";
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 /** @import { NodeLayout } from "../handlers/registry.js" */
 
-const SCORING_SKIP_THRESHOLD = 0.75;
 const FLOAT_FIT_TOLERANCE = 0.5;
 
 /** The space for a box that is placed whole wherever it lands. */
@@ -101,6 +94,8 @@ export class BlockContainerAlgorithm {
 	#trailing = null;
 	#childGap = 0;
 	#containerOffsetInFragmentainer = 0;
+	/** Block size of a line that the text after an out-of-flow box continues, which #blockOffset leaves out until then. */
+	#openLine = 0;
 	#cachedBlockSizeLimits = null;
 	// The floats of a formatting context on this page, and the offset between
 	// measured viewport coordinates and fragmentainer coordinates.
@@ -122,7 +117,9 @@ export class BlockContainerAlgorithm {
 		this.#earlyBreak = earlyBreak;
 		this.#containerBoxStart = (node.paddingBlockStart || 0) + (node.borderBlockStart || 0);
 		this.#containerBoxEnd = (node.paddingBlockEnd || 0) + (node.borderBlockEnd || 0);
-		this.#isClone = node.boxDecorationBreak === BOX_DECORATION_CLONE;
+		// Every fragment of a table with collapsed borders has those of its own edge rows.
+		this.#isClone =
+			node.boxDecorationBreak === BOX_DECORATION_CLONE || (node.isTable && node.hasCollapsedBorders);
 	}
 
 	get node() {
@@ -154,6 +151,10 @@ export class BlockContainerAlgorithm {
 		yield* this.runBeforeChildren();
 		const stoppedAt = yield* this.layoutChildren();
 		if (stoppedAt) return yield* this.#layoutToEarlyBreak(stoppedAt);
+		this.#blockOffset += this.#openLine;
+		if (this.#holdsWholeDividedText()) {
+			this.#blockOffset = Math.max(this.#blockOffset, this.#node.blockSize - this.#containerBoxEnd);
+		}
 		if (this.#trailing && this.#hasPlacedContent()) yield* this.#layoutTrailing();
 		return this.#finalize();
 	}
@@ -449,7 +450,6 @@ export class BlockContainerAlgorithm {
 		if (this.#tableSpacing > 0 && node.isTable && contentDone) {
 			this.#blockOffset += this.#tableSpacing;
 		}
-		if (contentDone) this.#blockOffset += node.collapsedBorderOverhang || 0;
 
 		// CSS2 §10.6.7: the root of a formatting context contains its floats.
 		if (this.#ownsFloats && this.#floatContext.ends.length > 0) {
@@ -746,7 +746,7 @@ export class BlockContainerAlgorithm {
 		const { floatContext, isNewFormattingContext, collapsedThrough } = this.#constraintSpace;
 		// Margins collapse through an empty box, so its position says nothing.
 		const previous = this.#childFragments.findLast(({ node, blockSize }) => !node.isOutOfFlow && blockSize > 0);
-		const end = this.#containerOffsetInFragmentainer + this.#blockOffset;
+		const end = this.#containerOffsetInFragmentainer + this.#blockOffset + this.#openLine;
 		if (previous?.node.isInlineNode && previous.childFragments.length > 0) {
 			const lastLine = this.#measuredLineStart(previous.node, previous.node.measureLines().count - 1);
 			context.delta = lastLine - end + previous.childFragments.at(-1).blockSize;
@@ -861,6 +861,49 @@ export class BlockContainerAlgorithm {
 		if (!isMoved) return;
 		const measured = axes.blockStart(child.element.getBoundingClientRect());
 		this.#blockOffset = Math.max(this.#blockOffset, measured - context.delta - this.#containerOffsetInFragmentainer);
+	}
+
+	/** Lines that text shares with the text before it: an out-of-flow box between them does not end its line. */
+	#sharedLines(previous, child) {
+		const lastStart = this.#measuredLineStart(previous, previous.measureLines().count - 1);
+		const start = this.#measuredLineStart(child);
+		if (start === null || lastStart === null) return 0;
+		return Math.abs(start - lastStart) < (child.lineHeight || 0) / 2 ? 1 : 0;
+	}
+
+	/**
+	 * Whether the box only holds text that out-of-flow boxes divide, all of it
+	 * here. Runs measured apart miss the height of a line that has something
+	 * tall in one of them, but the browser's box includes it.
+	 */
+	#holdsWholeDividedText() {
+		if (this.#childFragments.length < 2 || this.#breakToken || this.#childBreakTokens.length > 0) return false;
+		const inFlow = this.#childFragments.filter(({ node }) => !node.isOutOfFlow);
+		if (inFlow.length < 2 || !inFlow.every(({ node }) => node.isInlineNode)) return false;
+		return !this.#node.isTableCell && this.#usedBlockSize() === null;
+	}
+
+	/** The text after a run of text in the same paragraph, which out-of-flow boxes divide. */
+	*#textAfter(index) {
+		const { children } = this.#node;
+		if (!this.#margins.collapses) return;
+		for (let i = index + 1; i < children.length; i++) {
+			if (children[i].isOutOfFlow) continue;
+			if (!children[i].isInlineNode) return;
+			yield children[i];
+		}
+	}
+
+	/** Lines after a run of text in the same paragraph, counted until there are enough for its widows. */
+	#linesAfter(index) {
+		let previous = this.#node.children[index];
+		let count = 0;
+		for (const next of this.#textAfter(index)) {
+			count += next.measureLines().count - this.#sharedLines(previous, next);
+			if (count >= (previous.widows || 2)) break;
+			previous = next;
+		}
+		return count;
 	}
 
 	#setup() {
@@ -1373,18 +1416,8 @@ export class BlockContainerAlgorithm {
 		// The child whose end reached the end of the fragmentainer.
 		let lastFitting = null;
 		let prevInFlow = null;
-
-		// A full prefix sum would measure every sibling again on each width
-		// change. Accumulate the same estimate from this page's resume point.
-		const estimateBreaks =
-			node.element &&
-			children.length >= MIN_CHILDREN_FOR_ESTIMATE &&
-			this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE &&
-			!this.#earlyBreak;
-		const scoringStart =
-			(this.#constraintSpace.fragmentainerBlockSize - this.#containerOffsetInFragmentainer) *
-			SCORING_SKIP_THRESHOLD;
-		let estimatedSize = this.#containerBoxStart;
+		let nextText = null;
+		let linesBefore = 0;
 
 		for (let i = this.#startIndex; i < children.length; i++) {
 			const child = children[i];
@@ -1496,6 +1529,8 @@ export class BlockContainerAlgorithm {
 			this.#blockOffset += marginDelta + (isFirstInFlow ? 0 : this.#childGap);
 
 			this.#placeBesideFloats(child);
+			const continuesText = child === nextText;
+			if (!continuesText) linesBefore = 0;
 			const remainingSpace = this.#remainingSpace(child);
 			const collapseAdj = this.#margins.collapseAdjustment(
 				collapsedThrough,
@@ -1507,12 +1542,17 @@ export class BlockContainerAlgorithm {
 			// CSS Flexbox §4: a flex item establishes a formatting context.
 			childConstraint.isNewFormattingContext = node.isFlexContainer;
 			childConstraint.collapsedThrough = collapseAdj;
+			childConstraint.linesBefore = linesBefore;
+			childConstraint.openLine = this.#openLine;
+			if (child.isInlineNode) childConstraint.linesAfter = this.#linesAfter(i);
 			if (marginOverflowed) childConstraint.availableBlockSize = 0;
 			const isWaiting = !!childBreakToken?.isDeferred;
 			const { isFullyReserved } = this.#constraintSpace;
 
 			const isTaken = this.#constraintSpace.isBreakBeforeTaken && child === edgeChild(node);
 			childConstraint.isBreakBeforeTaken = isTaken || !!childBreakToken;
+			childConstraint.isAtTableBreak = this.#childFragments.length === 0 &&
+				(node.isTable ? !!breakToken : this.#constraintSpace.isAtTableBreak);
 			const position = {
 				token: childBreakToken,
 				isTaken,
@@ -1565,14 +1605,9 @@ export class BlockContainerAlgorithm {
 
 			const nextChild = i < children.length - 1 ? children[i + 1] : null;
 
-			if (estimateBreaks) {
-				estimatedSize += childBlockAdvance(children, i, this.#tableSpacing);
-			}
 			// Breaking before a deferred child would drop the place of the
 			// siblings that carried on past it.
-			if (i >= resumedThrough && (!estimateBreaks || estimatedSize >= scoringStart)) {
-				this.#updateBestEarlyBreak(prevInFlow, child);
-			}
+			if (i >= resumedThrough && !continuesText) this.#updateBestEarlyBreak(prevInFlow, child);
 
 			const result = placed ??
 				(yield new LayoutRequest(child, childConstraint, effectiveChildBreakToken));
@@ -1635,6 +1670,7 @@ export class BlockContainerAlgorithm {
 			result.fragment.blockOffset = this.#blockOffset;
 			this.#childFragments.push(result.fragment);
 			this.#blockOffset += result.fragment.blockSize;
+			if (result.fragment.blockSize > 0) this.#openLine = 0;
 
 			// CSS2 §8.3.1 §3.4: an in-flow, zero-height box with no border/padding
 			// that does not establish a BFC self-collapses — its start+end margins
@@ -1696,6 +1732,13 @@ export class BlockContainerAlgorithm {
 					BlockBreakToken.createBreakBefore(breakChild, true, breakAfter),
 				);
 				break;
+			}
+			nextText = child.isInlineNode ? this.#textAfter(i).next().value : null;
+			if (nextText && result.fragment.childFragments.length > 0) {
+				const shared = this.#sharedLines(child, nextText);
+				linesBefore += result.fragment.childFragments.length - shared;
+				if (shared) this.#openLine = result.fragment.childFragments.at(-1).blockSize;
+				this.#blockOffset -= this.#openLine;
 			}
 			// A box taken out of flow needs no room, so handlers still see
 			// the children up to the next one that stays in flow.

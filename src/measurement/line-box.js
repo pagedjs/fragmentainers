@@ -80,9 +80,13 @@ export function getTargetDevicePixelRatio() {
  * line's first rect. Rects on one visual line (main text plus `<sub>`,
  * `<sup>`, `<small>` or smaller font-size runs) overlap in the block axis; a
  * rect on the next line does not. Majority overlap (more than half the
- * shorter box) tolerates baseline shifts without merging adjacent lines.
+ * shorter box) tolerates baseline shifts without merging adjacent lines. An
+ * inline box with `font-size: 0` has no extent, and is on the line around it.
  */
 function sharesLine(start, end, line) {
+	if (start === end || line.anchorBlockStart === line.anchorBlockEnd) {
+		return Math.min(end, line.anchorBlockEnd) === Math.max(start, line.anchorBlockStart);
+	}
 	return overlapsMostly(start, end, line.anchorBlockStart, line.anchorBlockEnd);
 }
 
@@ -158,6 +162,12 @@ function reduceRectsToLines(rects, axes) {
 		}
 		if (line) {
 			extendLine(line, box);
+			if (line.anchorBlockStart === line.anchorBlockEnd) {
+				line.anchorBlockStart = blockStart;
+				line.anchorBlockEnd = blockEnd;
+				line.anchorCenter = blockCenter(box);
+				maxAnchorBlockEnd = Math.max(maxAnchorBlockEnd, blockEnd);
+			}
 		} else {
 			if (blockEnd > maxAnchorBlockEnd) maxAnchorBlockEnd = blockEnd;
 			lines.push(startLine(box));

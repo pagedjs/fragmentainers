@@ -100,6 +100,8 @@ export function measureCellContentBlockSize(
 	// Perpendicular cell: its lines stack across the flow, so its extent
 	// along the flow is the content span, not a line count.
 	if (hasBlockChild || perpendicular) return spanStart === Infinity ? 0 : spanEnd - spanStart;
+	// Only out-of-flow children, whose text has lines that take no space here.
+	if (!inlineOnly && spanStart === Infinity) return 0;
 	const measured = measureLines(element, axes);
 	if (measured.count === 0) return 0;
 	return measured.count * ((measured.lineHeight > 0 ? measured.lineHeight : 0) || lineHeight());

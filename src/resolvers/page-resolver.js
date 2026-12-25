@@ -350,11 +350,12 @@ export class PageResolver {
 		const padding = this.resolvePadding(resolved.padding, orientedSize);
 		const borderWidths = this.resolveBorderWidths(resolved.border);
 		const contentBox = {
+			// Added up first, as rounding could otherwise make left and right pages
+			// with mirrored margins differ in width.
 			width: Math.max(
 				0,
 				orientedSize.width -
-					margins.left -
-					margins.right -
+					(margins.left + margins.right) -
 					borderWidths.left -
 					borderWidths.right -
 					padding.left -
