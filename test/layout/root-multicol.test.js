@@ -43,6 +43,31 @@ for (const count of ["auto", "1", "2"]) {
 	});
 }
 
+test("steps through forced breaks beside a box that overflows them", async ({ page }) => {
+	const pages = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync(`
+			@page { size: 300px 100px; margin: 0; }
+			body { margin: 0; column-count: 1; }
+			section { height: 20px; }
+			p { height: 100px; margin: 0; }
+			.break { break-before: page; }
+		`);
+		const source = document.createElement("template");
+		source.innerHTML = `
+			<section><p>1</p><p>2</p><p>3</p></section>
+			<p class="break">A</p>
+			<p class="break">B</p>
+		`;
+		const flow = new Fragmenter(source.content, { styles: [sheet] });
+		const pages = [...flow].map((el) => [...el.querySelectorAll("p")].map((p) => p.textContent).join(" "));
+		flow.destroy();
+		return pages;
+	});
+	expect(pages).toEqual(["1", "2 A", "3 B"]);
+});
+
 test("keeps multicol flow threads transparent during composition", async ({ page }) => {
 	const result = await page.evaluate(async () => {
 		const { Fragment } = await import("/src/fragmentation/fragment.js");

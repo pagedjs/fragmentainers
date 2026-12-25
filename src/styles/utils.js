@@ -7,13 +7,21 @@
  * @returns {string|null} rule text, or null if no properties pass the filter
  */
 export function buildRule(selector, style, filter) {
-	const parts = [];
+	const declarations = new Set();
 	for (let i = 0; i < style.length; i++) {
-		const prop = style[i];
-		if (filter && !filter(prop)) continue;
+		if (filter && !filter(style[i])) continue;
+		const prop = declaredName(style, style[i]);
 		const pri = style.getPropertyPriority(prop);
-		parts.push(`${prop}: ${style.getPropertyValue(prop)}${pri ? " !important" : ""}`);
+		declarations.add(`${prop}: ${style.getPropertyValue(prop)}${pri ? " !important" : ""}`);
 	}
-	if (!parts.length) return null;
-	return `${selector} { ${parts.join("; ")}; }`;
+	if (!declarations.size) return null;
+	return `${selector} { ${[...declarations].join("; ")}; }`;
+}
+
+// CSSOM: the longhands of a shorthand that contains `var()` serialize as "",
+// so the shorthand is copied.
+function declaredName(style, longhand) {
+	let name = longhand;
+	while (name && !style.getPropertyValue(name)) name = name.slice(0, Math.max(name.lastIndexOf("-"), 0));
+	return name || longhand;
 }

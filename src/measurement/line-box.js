@@ -17,8 +17,16 @@
  */
 
 import { computedStyleMap } from "../styles/computed-style-map.js";
-import { INLINE_ATOMIC, INLINE_CONTROL, INLINE_TEXT } from "./collect-inlines.js";
+import {
+	INLINE_ATOMIC,
+	INLINE_CLOSE_TAG,
+	INLINE_CONTROL,
+	INLINE_OPEN_TAG,
+	INLINE_TEXT,
+	hasPseudoContent,
+} from "./collect-inlines.js";
 import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
+import { endsWithPreservedBreak } from "../fragmentation/inline-break.js";
 
 /** @import { FlowAxes } from "../layout/flow-axes.js" */
 
@@ -75,8 +83,12 @@ export function getTargetDevicePixelRatio() {
  * shorter box) tolerates baseline shifts without merging adjacent lines.
  */
 function sharesLine(start, end, line) {
-	const overlap = Math.min(end, line.anchorBlockEnd) - Math.max(start, line.anchorBlockStart);
-	const minExtent = Math.min(end - start, line.anchorBlockEnd - line.anchorBlockStart);
+	return overlapsMostly(start, end, line.anchorBlockStart, line.anchorBlockEnd);
+}
+
+function overlapsMostly(start, end, otherStart, otherEnd) {
+	const overlap = Math.min(end, otherEnd) - Math.max(start, otherStart);
+	const minExtent = Math.min(end - start, otherEnd - otherStart);
 	return minExtent > 0 && overlap > minExtent / 2;
 }
 
@@ -92,6 +104,7 @@ function emptyLines() {
 		blockStarts: [],
 		inkBlockStarts: [],
 		inkBlockSizes: [],
+		boundaries: [],
 	};
 }
 
@@ -103,6 +116,8 @@ function emptyLines() {
  * @property {number[]} blockStarts - Anchor block-start offset of each line
  * @property {number[]} inkBlockStarts - Ink block-start offset of each line
  * @property {number[]} inkBlockSizes - Ink block extent of each line
+ * @property {number[]} boundaries - Block offset before each line that the
+ *   centers of its glyphs and boxes lie after, and those of earlier lines do not
  */
 
 /**
@@ -124,19 +139,10 @@ function reduceRectsToLines(rects, axes) {
 
 	const lines = [];
 	let maxAnchorBlockEnd = -Infinity;
-	// DOMRect fields are accessor calls into Blink: read each one once.
 	for (let i = 0; i < rects.length; i++) {
-		const rect = rects[i];
-		const width = rect.width;
-		const height = rect.height;
-		if (width === 0 && height === 0) continue;
-		const top = rect.top;
-		const left = rect.left;
-		const box = { top, left, width, height, bottom: top + height, right: left + width };
-		const blockStart = axes.blockStart(box);
-		const blockEnd = axes.blockEnd(box);
-		const lineLeft = axes.lineLeft(box);
-		const lineRight = axes.lineRight(box);
+		const box = flowBox(rects[i], axes);
+		if (!box) continue;
+		const { blockStart, blockEnd, lineLeft, lineRight } = box;
 		// Nested inline rects can arrive out of order. Only rects before the
 		// furthest anchor block-end can overlap a previously measured line.
 		let line;
@@ -151,26 +157,57 @@ function reduceRectsToLines(rects, axes) {
 					);
 		}
 		if (line) {
-			if (blockStart < line.blockStart) line.blockStart = blockStart;
-			if (blockEnd > line.blockEnd) line.blockEnd = blockEnd;
-			if (lineLeft < line.lineLeft) line.lineLeft = lineLeft;
-			if (lineRight > line.lineRight) line.lineRight = lineRight;
+			extendLine(line, box);
 		} else {
 			if (blockEnd > maxAnchorBlockEnd) maxAnchorBlockEnd = blockEnd;
-			lines.push({
-				anchorBlockStart: blockStart,
-				anchorBlockEnd: blockEnd,
-				blockStart,
-				blockEnd,
-				lineLeft,
-				lineRight,
-			});
+			lines.push(startLine(box));
 		}
 	}
+	return summarizeLines(lines);
+}
 
+/** A rect's edges on the flow's axes, or null when it is empty. */
+function flowBox(rect, axes) {
+	// DOMRect fields are accessor calls into Blink: read each one once.
+	const { width, height, top, left } = rect;
+	if (width === 0 && height === 0) return null;
+	const box = { top, left, width, height, bottom: top + height, right: left + width };
+	return {
+		blockStart: axes.blockStart(box),
+		blockEnd: axes.blockEnd(box),
+		lineLeft: axes.lineLeft(box),
+		lineRight: axes.lineRight(box),
+	};
+}
+
+function blockCenter({ blockStart, blockEnd }) {
+	return (blockStart + blockEnd) / 2;
+}
+
+function startLine(box) {
+	const center = blockCenter(box);
+	return {
+		anchorBlockStart: box.blockStart,
+		anchorBlockEnd: box.blockEnd,
+		anchorCenter: center,
+		lastCenter: center,
+		...box,
+	};
+}
+
+function extendLine(line, box) {
+	if (box.blockStart < line.blockStart) line.blockStart = box.blockStart;
+	if (box.blockEnd > line.blockEnd) line.blockEnd = box.blockEnd;
+	if (box.lineLeft < line.lineLeft) line.lineLeft = box.lineLeft;
+	if (box.lineRight > line.lineRight) line.lineRight = box.lineRight;
+	line.lastCenter = Math.max(line.lastCenter, blockCenter(box));
+}
+
+/** @returns {MeasuredLines} */
+function summarizeLines(lines) {
 	if (lines.length === 0) return emptyLines();
 
-	lines.sort((a, b) => a.anchorBlockStart - b.anchorBlockStart);
+	lines.sort((a, b) => a.anchorCenter - b.anchorCenter);
 	const blockStarts = lines.map((line) => line.anchorBlockStart);
 	const last = blockStarts.length - 1;
 	const lineHeight = blockStarts.length >= 2 ? blockStarts[last] - blockStarts[last - 1] : 0;
@@ -186,6 +223,15 @@ function reduceRectsToLines(rects, axes) {
 		// edge closest to the line box.
 		inkBlockStarts: lines.map((line) => line.blockStart),
 		inkBlockSizes: lines.map((line) => line.blockEnd - line.blockStart),
+		// Leading is split evenly over and under a glyph (CSS2 §10.8.1), so its
+		// center lies inside its line box wherever `vertical-align` puts it and
+		// however far its ink reaches out of that box. Only relative positioning
+		// can move a box past the start of the next line.
+		boundaries: lines.map((line, index) =>
+			index === 0
+				? -Infinity
+				: Math.min(lines[index - 1].lastCenter, line.anchorCenter - 2 * LINE_START_TOLERANCE),
+		),
 	};
 }
 
@@ -203,27 +249,104 @@ export function measureLines(element, axes = HORIZONTAL_AXES) {
 }
 
 /**
- * Measure rendered line boxes spanning a contiguous run of DOM nodes — used
- * by anonymous block boxes, which wrap inline content without a backing
- * element (CSS 2.1 §9.2.1.1).
+ * Measure the line boxes of an inline formatting context from its items.
  *
- * @param {Node[]} nodes - the anonymous block's inline child nodes
- * @param {FlowAxes} [axes] - Axes of the flow the nodes are laid out in
- * @param {object[]} [items] - Inline items of the nodes
+ * The items lie on the lines in tree order, so each one is on the line of the
+ * item before it or starts the next. `vertical-align` moves a box anywhere
+ * within its line (CSS2 §10.8.1), so a box that comes after the line's end on
+ * the inline axis is on that line at any block offset. An atomic inline is one
+ * box: the lines of its content are its own. A ruby annotation lies between
+ * the lines (CSS Ruby 1), so its boxes are left out.
+ *
+ * @param {object[]} items - Inline items in the measured layout
+ * @param {string} textContent - InlineItemsData.textContent
+ * @param {FlowAxes} axes - Axes of the flow the items are laid out in
+ * @param {string} direction - Computed `direction` of the block container
  * @returns {MeasuredLines}
  */
-export function measureLinesAcrossNodes(nodes, axes = HORIZONTAL_AXES, items = []) {
-	if (!nodes || nodes.length === 0) return emptyLines();
+export function measureItemLines(items, textContent, axes, direction) {
 	const range = measurementRange();
-	range.setStartBefore(nodes[0]);
-	range.setEndAfter(nodes[nodes.length - 1]);
-	const rects = [...range.getClientRects()];
-	for (const { type, element } of items) {
-		if (type === INLINE_ATOMIC && !nodes.includes(element) && !isOutOfFlow(element)) {
-			rects.push(...element.getClientRects());
+	const lines = [];
+	const generated = new Map();
+	let line = null;
+	// Text offsets of an unbroken inline box, which holds its items on one line.
+	let unbrokenStart = 0;
+	let unbrokenEnd = 0;
+	// Generated content can wrap, and no item shows the lines it takes up. The
+	// inline axis then does not tell which line the next item is on.
+	let isAfterItem = true;
+
+	const isAfterLine = (box) =>
+		direction === "rtl"
+			? box.lineRight <= line.lineLeft + LINE_START_TOLERANCE
+			: box.lineLeft >= line.lineRight - LINE_START_TOLERANCE;
+
+	for (const item of items) {
+		const { type, element, domNode, startOffset, endOffset } = item;
+		if (type === INLINE_CLOSE_TAG) {
+			if (generated.has(element)) isAfterItem = false;
+			continue;
+		}
+		if (item.isAnnotation) continue;
+		if (type === INLINE_ATOMIC && isOutOfFlow(element)) continue;
+		if (type === INLINE_TEXT) range.selectNodeContents(domNode);
+		const rects = (type === INLINE_TEXT ? range : (element ?? domNode)).getClientRects();
+		// CSS2 §10.6.1: the padding and border of an inline box do not change the
+		// height of its line, so only its content is measured.
+		if (type === INLINE_OPEN_TAG && endOffset > startOffset) {
+			if (rects.length > 1) {
+				if (hasPseudoContent(element, "before") || hasPseudoContent(element, "after")) {
+					generated.set(element, { rects, firstLine: Math.max(0, lines.length - 1) });
+					isAfterItem = false;
+				}
+			} else if (startOffset >= unbrokenEnd) {
+				unbrokenStart = startOffset;
+				unbrokenEnd = endOffset;
+			}
+			continue;
+		}
+		const isInUnbroken = startOffset > unbrokenStart && startOffset < unbrokenEnd;
+		let isFirst = true;
+		for (let i = 0; i < rects.length; i++) {
+			const box = flowBox(rects[i], axes);
+			if (!box) continue;
+			// The boxes of one item have the same `vertical-align`, so those after
+			// the first show by their block offset alone where the item wraps. A
+			// large glyph on a short line reaches over the line before it, but its
+			// center does not.
+			const continuesLine = line && (
+				isInUnbroken ||
+				(isFirst && isAfterItem && isAfterLine(box)) ||
+				(sharesLine(box.blockStart, box.blockEnd, line) &&
+					(isAfterLine(box) || blockCenter(box) <= line.blockEnd))
+			);
+			if (continuesLine) {
+				extendLine(line, box);
+			} else {
+				line = startLine(box);
+				lines.push(line);
+			}
+			isFirst = false;
+		}
+		if (!isFirst) isAfterItem = true;
+		if (type === INLINE_CONTROL || (type === INLINE_TEXT && endsWithPreservedBreak(item, textContent))) line = null;
+	}
+
+	for (const { rects, firstLine } of generated.values()) {
+		for (const rect of rects) {
+			const box = flowBox(rect, axes);
+			if (!box) continue;
+			let index = firstLine;
+			while (
+				index < lines.length &&
+				!overlapsMostly(box.blockStart, box.blockEnd, lines[index].blockStart, lines[index].blockEnd)
+			) {
+				index++;
+			}
+			if (index === lines.length) lines.push(startLine(box));
 		}
 	}
-	return reduceRectsToLines(rects, axes);
+	return summarizeLines(lines);
 }
 
 // Sub-pixel slack. Layout snaps line positions to 1/64 px, and a computed
@@ -237,30 +360,31 @@ export const EXTENT_TOLERANCE = 0.0625;
  *
  * A line box is never shorter than the block's strut (CSS Inline §4.3), so an
  * advance below it means the ink anchor of that line sits at a different
- * offset inside its line box than the anchor of the line before it — the error
- * is a transfer between two adjacent advances, not a change in their sum.
- * Moving the deficit back off the surplus lines restores each line's own
- * extent and leaves the total untouched. With no surplus to draw on the strut
- * is the value in doubt, and the advances are left as measured.
+ * offset inside its line box than the anchor of the line before it. What the
+ * advance lacks was added to the one where that offset changed, so it goes
+ * back from the nearest line with a surplus. That is mostly a line after it,
+ * whose ink reaches up. After the last line comes the first, because the last
+ * advance is the extent of the content box without the others. The total stays
+ * the same. With no surplus to draw on the strut is the value in doubt, and the
+ * advances are left as measured.
  */
 function liftShortLines(advances, strut) {
-	if (!(strut > 0) || advances.length < 2) return advances;
-
-	let deficit = 0;
+	const count = advances.length;
 	let surplus = 0;
-	for (const advance of advances) {
-		if (advance < strut - EXTENT_TOLERANCE) deficit += strut - advance;
-		else if (advance > strut) surplus += advance - strut;
-	}
-	if (deficit <= 0 || surplus <= 0) return advances;
+	for (const advance of advances) surplus += Math.max(0, advance - strut);
 
-	const moved = Math.min(deficit, surplus);
-	const grow = moved / deficit;
-	const shrink = moved / surplus;
-	for (let i = 0; i < advances.length; i++) {
-		const advance = advances[i];
-		if (advance < strut - EXTENT_TOLERANCE) advances[i] = advance + (strut - advance) * grow;
-		else if (advance > strut) advances[i] = advance - (advance - strut) * shrink;
+	for (let i = 0; i < count; i++) {
+		const isShort = () => surplus > EXTENT_TOLERANCE && advances[i] < strut - EXTENT_TOLERANCE;
+		for (let distance = 1; distance < count && isShort(); distance++) {
+			for (const other of [(i + distance) % count, (i - distance + count) % count]) {
+				const moved = Math.min(strut - advances[i], advances[other] - strut);
+				if (moved > 0) {
+					advances[i] += moved;
+					advances[other] -= moved;
+					surplus -= moved;
+				}
+			}
+		}
 	}
 	return advances;
 }
@@ -295,7 +419,11 @@ export function computeLineExtents(measured, lineHeight, totalExtent = null) {
 	const count = starts.length;
 	if (count === 0) return [];
 
-	const strut = lineHeight > 0 ? lineHeight : 0;
+	// `line-height: normal` can be measured off a taller line, but few lines
+	// are taller than the strut.
+	const gaps = starts.slice(1).map((start, i) => start - starts[i]).sort((a, b) => a - b);
+	const medianGap = count > 2 ? gaps[gaps.length >> 1] : Infinity;
+	const strut = Math.max(0, Math.min(lineHeight || 0, medianGap));
 	const advances = new Array(count);
 	let spanned = 0;
 	// A measured gap is a rendered line box height, so the smallest of them
@@ -303,10 +431,11 @@ export function computeLineExtents(measured, lineHeight, totalExtent = null) {
 	// measured off a line that carries something taller than the font.
 	let strutFloor = strut;
 	for (let i = 0; i < count - 1; i++) {
-		const advance = Math.max(0, starts[i + 1] - starts[i]);
+		// Below zero where the ink of the next line reaches over this whole line.
+		const advance = starts[i + 1] - starts[i];
 		advances[i] = advance;
 		spanned += advance;
-		if (advance < strutFloor) strutFloor = advance;
+		strutFloor = Math.max(0, Math.min(strutFloor, advance));
 	}
 
 	const lastInk = measured.inkBlockSizes?.[count - 1] ?? 0;
@@ -320,17 +449,6 @@ export function computeLineExtents(measured, lineHeight, totalExtent = null) {
 	// No trustworthy content box: the last line advances like the one before it.
 	advances[count - 1] = count > 1 ? Math.max(strut, advances[count - 2]) : strut;
 	return liftShortLines(advances, strut);
-}
-
-/**
- * Count the number of rendered line boxes in an element.
- *
- * @param {Element} element
- * @param {FlowAxes} [axes] - Axes of the flow the element is laid out in
- * @returns {number}
- */
-export function countLines(element, axes = HORIZONTAL_AXES) {
-	return measureLines(element, axes).count;
 }
 
 /**
@@ -399,13 +517,13 @@ function renderedRect(rects, axes) {
 	return best;
 }
 
-function charBlockStart(range, axes, textNode, offset, missing = Infinity) {
+function charBlockCenter(range, axes, textNode, offset) {
 	const safeEnd = Math.min(offset + 1, textNode.textContent.length);
-	if (offset >= safeEnd) return Infinity;
+	if (offset >= safeEnd) return null;
 	range.setStart(textNode, offset);
 	range.setEnd(textNode, safeEnd);
 	const rect = renderedRect(range.getClientRects(), axes);
-	return rect ? axes.blockStart(rect) : missing;
+	return rect && (axes.blockStart(rect) + axes.blockEnd(rect)) / 2;
 }
 
 /**
@@ -442,17 +560,17 @@ function isOutOfFlow(element) {
 	return style.float !== "none" || style.position === "absolute" || style.position === "fixed";
 }
 
-// Sub-pixel slack when comparing a box's center with a measured line start.
+// Sub-pixel slack when comparing positions on two lines.
 const LINE_START_TOLERANCE = 0.0625;
 
 /**
  * @typedef {object} InlineOffsetMeasurer
- * @property {(textNode: Text, offset: number) => number} charBlockStart
- *   Block-start offset of the glyph at `offset`, Infinity past the end.
+ * @property {(textNode: Text, offset: number) => number} charBlockCenter
+ *   Block-axis center of the glyph at `offset`, Infinity past the end.
  * @property {(element: Element) => number} boxBlockCenter
  *   Block-axis center of an atomic inline's or `<br>`'s box, Infinity when it
  *   renders none.
- * @property {(items: object[], lineBlockStarts: number[], targetLineIndex: number) => (number|null)} offsetAtLine
+ * @property {(items: object[], boundaries: number[], targetLineIndex: number) => (number|null)} offsetAtLine
  */
 
 /**
@@ -465,26 +583,26 @@ export function createMeasurer(axes = HORIZONTAL_AXES) {
 	const range = document.createRange();
 
 	return {
-		charBlockStart: (textNode, offset) => charBlockStart(range, axes, textNode, offset),
+		charBlockCenter: (textNode, offset) => charBlockCenter(range, axes, textNode, offset) ?? Infinity,
 
 		boxBlockCenter: (element) => boxBlockCenter(element, axes),
 
 		/**
 		 * Flat textContent offset of the first character or box that renders
 		 * on `targetLineIndex`. Binary-searches the text against the measured
-		 * block start of that line, then steps back over the atomic inlines and
+		 * boundary of that line, then steps back over the atomic inlines and
 		 * `<br>`s that start the line ahead of its first character.
 		 *
 		 * `getClientRects()` works for offscreen elements, so this works
 		 * for `content-measure`'s offscreen layout harness.
 		 *
 		 * @param {Object[]} items - InlineItemsData.items
-		 * @param {number[]} lineBlockStarts - measureLines(element).blockStarts
-		 * @param {number} targetLineIndex - index into lineBlockStarts (>= 1)
+		 * @param {number[]} boundaries - The lines' MeasuredLines.boundaries
+		 * @param {number} targetLineIndex - index into boundaries (>= 1)
 		 * @returns {number|null}
 		 */
-		offsetAtLine(items, lineBlockStarts, targetLineIndex) {
-			if (targetLineIndex <= 0 || targetLineIndex >= lineBlockStarts.length) return null;
+		offsetAtLine(items, boundaries, targetLineIndex) {
+			if (targetLineIndex <= 0 || targetLineIndex >= boundaries.length) return null;
 
 			const textItems = [];
 			const textItemIndexes = [];
@@ -516,18 +634,14 @@ export function createMeasurer(axes = HORIZONTAL_AXES) {
 			};
 
 			// The search needs a test that turns true once, at the line start. A
-			// raised or lowered run (`<sup>`, `<sub>`) anchoring the target line
-			// leaves the rest of that line before `lineBlockStarts[target]`, so the
-			// threshold sits halfway between the two line starts. A character with
-			// no rect (collapsed white space, a `pre-line` newline) takes the line
-			// of the nearest rendered character before it.
-			const threshold =
-				(lineBlockStarts[targetLineIndex - 1] + lineBlockStarts[targetLineIndex]) / 2;
+			// character with no rect (collapsed white space, a `pre-line` newline)
+			// takes the line of the nearest rendered character before it.
+			const boundary = boundaries[targetLineIndex] + LINE_START_TOLERANCE;
 			const onTargetLine = (index) => {
 				for (let i = index; i >= 0; i--) {
 					const { item, local } = locate(i);
-					const start = charBlockStart(range, axes, item.domNode, local, null);
-					if (start !== null) return start > threshold;
+					const center = charBlockCenter(range, axes, item.domNode, local);
+					if (center !== null) return center > boundary;
 				}
 				return false;
 			};
@@ -554,11 +668,10 @@ export function createMeasurer(axes = HORIZONTAL_AXES) {
 			// or lines after it when that line holds no text at all. Walk back
 			// from the character over white space that renders nothing, and
 			// take the earliest box at or after the line start.
-			const lineStart = lineBlockStarts[targetLineIndex] - LINE_START_TOLERANCE;
 			for (;;) {
 				if (local > 0) {
 					local -= 1;
-					if (charBlockStart(range, axes, items[itemIndex].domNode, local, null) !== null) break;
+					if (charBlockCenter(range, axes, items[itemIndex].domNode, local) !== null) break;
 					continue;
 				}
 				itemIndex -= 1;
@@ -568,11 +681,11 @@ export function createMeasurer(axes = HORIZONTAL_AXES) {
 					local = item.endOffset - item.startOffset;
 				} else if (item.type === INLINE_ATOMIC || item.type === INLINE_CONTROL) {
 					const element = item.element ?? item.domNode;
-					// Out of flow: the box sits on no line, so it neither ends the
-					// walk nor starts the line.
-					if (item.type === INLINE_ATOMIC && isOutOfFlow(element)) continue;
+					// Out of flow, or an annotation: the box sits on no line, so it
+					// neither ends the walk nor starts the line.
+					if (item.isAnnotation || (item.type === INLINE_ATOMIC && isOutOfFlow(element))) continue;
 					const center = boxBlockCenter(element, axes, null);
-					if (center === null || center < lineStart) break;
+					if (center === null || center < boundary) break;
 					offset = item.startOffset;
 				}
 			}

@@ -388,6 +388,11 @@ test.describe("Breaks weighed across boxes", () => {
 			`<table><tr><td>a</td></tr><tr><td>b</td></tr><tr><td class="whole"><div>${nested}</div></td></tr></table>`,
 			["ab", "cdef"],
 		],
+		"a row stays on the page of a forced break in one of its cells": [
+			`<p>a<br>b<br>c<br>d</p>
+			<table><tr class="whole"><td></td><td><p>e</p><p style="break-before: page">f</p></td></tr></table>`,
+			["abcde", "f"],
+		],
 	};
 	for (const [name, [html, expected]] of Object.entries(cases)) {
 		test(name, async ({ page }) => {

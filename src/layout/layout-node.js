@@ -1,5 +1,6 @@
 import { measureCellContentBlockSize } from "../measurement/block-size.js";
 import { EXTENT_TOLERANCE, resolveLineHeight } from "../measurement/line-box.js";
+import { isForcedBreakValue } from "../fragmentation/tokens.js";
 import { computedStyleMap, HAS_TYPED_OM } from "../styles/computed-style-map.js";
 import { hasNonCollapsibleText, typedLengthToPx } from "../styles/css-values.js";
 import {
@@ -18,12 +19,14 @@ import { placeCells } from "./table-grid.js";
 export const BOX_DECORATION_SLICE = "slice";
 export const BOX_DECORATION_CLONE = "clone";
 
-const INLINE_DISPLAYS = new Set([
+/** Computed `display` values of inline-level boxes. */
+export const INLINE_DISPLAYS = new Set([
 	"inline",
 	"inline-block",
 	"inline-table",
 	"inline-flex",
 	"inline-grid",
+	"ruby",
 	"math",
 	"inline math",
 ]);
@@ -41,6 +44,10 @@ const TABLE_TRACK_DISPLAYS = new Set([
 
 const NOT_ON_INLINES =
 	/^(?:margin|padding|border|overflow|column|break|page$|contain$|(?:min-|max-)?block-size)/;
+
+// What [data-one-column] overrides in the measurement container. The attribute
+// holds the author's values.
+const ONE_COLUMN_PROPERTIES = ["column-fill", "block-size", "max-block-size"];
 
 const HAS_LOGICAL_OVERFLOW =
 	typeof window !== "undefined" && window.CSS.supports("overflow-block", "hidden");
@@ -97,13 +104,18 @@ export class DOMLayoutNode extends LayoutNode {
 	/** @type {ReturnType<typeof placeCells>|null} */
 	#placedCells = null;
 	#isInlineFormattingContext = null;
-	/** @type {{ epoch: number, rect: DOMRect|null, intrinsicBlockSize: number|null, cumulativeHeights: Float64Array|null, padding: number[]|null, lineHeight: number|null, markerLine: number|null, tableData: { inlineSize: number, columnWidths: Array<number|null> }|null, gridRows: { rows: Array<{ start: number, end: number }>, childRows: number[] }|null }|null} */
+	/** @type {{ epoch: number, rect: DOMRect|null, intrinsicBlockSize: number|null, cumulativeHeights: Float64Array|null, padding: number[]|null, lineHeight: number|null, markerLine: number|null, tableData: { inlineSize: number, columnWidths: Array<number|null> }|null, gridRows: { rows: Array<{ start: number, end: number }>, childRows: number[], hasSpanningItems: boolean }|null }|null} */
 	#box = null;
 	/** @type {number|undefined} */
 	#borderSpacingBlock = undefined;
 	#breakBeforeOverride = null;
 	#breakInsideOverride = null;
 	#pageOverride = undefined;
+	#columnSpanOverride = null;
+	/** @type {LayoutNode[]|null} Children searched for column spanners */
+	#scannedChildren = null;
+	/** @type {number|null} Container width the spanners are measured against */
+	#spanningInlineSize = null;
 
 	/**
 	 * @param {Element} element - Element represented by the layout node
@@ -212,7 +224,11 @@ export class DOMLayoutNode extends LayoutNode {
 			return cached === undefined ? map.get(property) : cached;
 		}
 		const values = this.#styleValues;
-		if (values[property] === undefined) values[property] = map.get(property) ?? null;
+		if (values[property] === undefined) {
+			const index = ONE_COLUMN_PROPERTIES.indexOf(property);
+			const authored = index < 0 ? null : this.element.getAttribute("data-one-column")?.split(";")[index];
+			values[property] = authored ?? map.get(property) ?? null;
+		}
 		return values[property];
 	}
 
@@ -338,7 +354,7 @@ export class DOMLayoutNode extends LayoutNode {
 			d === "inline-table" ||
 			d === "table-cell" ||
 			d === "table-caption" ||
-			(INLINE_DISPLAYS.has(d) && d !== "inline")
+			this.isAtomicInline
 		) {
 			return true;
 		}
@@ -361,11 +377,19 @@ export class DOMLayoutNode extends LayoutNode {
 		return false;
 	}
 
-	// A non-zero used min-block-size blocks last-child margin collapse
-	// (CSS2 §8.3.1 §3.3). Percent/auto resolve to null here → treated as 0.
+	// CSS2 §8.3.1: a last child's margin stays inside a box that its
+	// min-block-size makes taller than its content.
 	get hasMinBlockSize() {
-		const v = typedLengthToPx(this.#style("min-block-size"));
-		return v != null && v > 0;
+		if (typedLengthToPx(this.#style("min-block-size")) == null) return false;
+		const { min } = this.blockSizeLimits();
+		return min > 0 && this.blockSize <= min;
+	}
+
+	// Only a container of a limited height wraps its column (CSS Flexbox §9.3).
+	get hasFlexColumns() {
+		if (!this.isFlexContainer || !this.flexDirection.startsWith("column") || this.flexWrap === "nowrap") return false;
+		const { specified, max } = this.blockSizeLimits();
+		return specified !== null || max < Infinity;
 	}
 
 	get isMathRoot() {
@@ -389,6 +413,10 @@ export class DOMLayoutNode extends LayoutNode {
 		return cssKeyword(this.#style(OVERFLOW_BLOCK), "visible") === "hidden";
 	}
 
+	get clipsBlockOverflow() {
+		return cssKeyword(this.#style(OVERFLOW_BLOCK), "visible") !== "visible";
+	}
+
 	get hasExplicitBlockSize() {
 		if (!HAS_TYPED_OM) return false;
 		// A resolvable px length is an explicit block-size; percent (auto-behaving)
@@ -409,8 +437,16 @@ export class DOMLayoutNode extends LayoutNode {
 		return this.display === "table-row";
 	}
 
+	/** Whether this is the group its table lays out before the body groups. */
 	get isTableHeaderGroup() {
-		return this.display === "table-header-group";
+		return this.display === "table-header-group" &&
+			this.#parent?.children.find(({ display }) => display === "table-header-group") === this;
+	}
+
+	/** Whether this is the group its table lays out after the body groups. */
+	get isTableFooterGroup() {
+		return this.display === "table-footer-group" &&
+			this.#parent?.children.findLast(({ display }) => display === "table-footer-group") === this;
 	}
 
 	get isTableSection() {
@@ -448,6 +484,19 @@ export class DOMLayoutNode extends LayoutNode {
 		const [horizontal, vertical = horizontal] = (style.borderSpacing || "").split(/\s+/);
 		this.#borderSpacingBlock = parseFloat(this.#axes.isVertical ? horizontal : vertical) || 0;
 		return this.#borderSpacingBlock;
+	}
+
+	/**
+	 * Block space the outer halves of collapsed borders take around the rows of
+	 * a table (CSS2 §17.6.2), beyond the borders of the table itself.
+	 */
+	get collapsedBorderOverhang() {
+		if (!this.isTable || this.#style("border-collapse")?.value !== "collapse") return 0;
+		const aroundRows = this.children.reduce((size, child) => {
+			const margins = child.display === "table-caption" ? child.marginBlockStart + child.marginBlockEnd : 0;
+			return size - child.blockSize - margins;
+		}, this.blockSize);
+		return Math.max(0, aroundRows - this.borderBlockStart - this.borderBlockEnd);
 	}
 
 	get isFlexContainer() {
@@ -518,7 +567,7 @@ export class DOMLayoutNode extends LayoutNode {
 	 * rows are, and for a `grid-auto-flow: column` grid of several rows, whose
 	 * items cannot be composed row by row.
 	 *
-	 * @returns {{ rows: Array<{ start: number, end: number }>, childRows: number[] }|null}
+	 * @returns {{ rows: Array<{ start: number, end: number }>, childRows: number[], hasSpanningItems: boolean }|null}
 	 */
 	get gridRows() {
 		return boxValue(
@@ -548,9 +597,10 @@ export class DOMLayoutNode extends LayoutNode {
 			return row;
 		});
 		const free = blockStart + contentSize - rows.at(-1).end;
-		if (free < -EXTENT_TOLERANCE || style.rowGap.endsWith("%")) return null;
-		if (free > EXTENT_TOLERANCE && /center|end|space/.test(style.alignContent)) return null;
-		if (this.children.some(spansRows)) return null;
+		const { specified, max } = this.blockSizeLimits();
+		const isAutoSized = specified === null && max === Infinity;
+		if ((free < -EXTENT_TOLERANCE && isAutoSized) || style.rowGap.endsWith("%")) return null;
+		if (Math.abs(free) > EXTENT_TOLERANCE && /center|end|space/.test(style.alignContent)) return null;
 
 		// Cached rects can date from another fragmentainer's layout.
 		const origin = axes.blockStart(this.element.getBoundingClientRect());
@@ -558,7 +608,7 @@ export class DOMLayoutNode extends LayoutNode {
 			const rect = child.isInlineNode ? child.contentRect : child.element.getBoundingClientRect();
 			return startingRow(rows, axes.blockStart(rect) - origin, axes.blockEnd(rect) - origin);
 		});
-		return { rows, childRows };
+		return { rows, childRows, hasSpanningItems: this.children.some(spansRows) };
 	}
 
 	/**
@@ -568,9 +618,49 @@ export class DOMLayoutNode extends LayoutNode {
 	 * @returns {void}
 	 */
 	measureAsOneColumn() {
-		if (this.element.hasAttribute("data-one-column")) return;
-		this.element.setAttribute("data-one-column", "");
-		this.context.layoutEpoch++;
+		const { children } = this;
+		const isMeasured = this.element.hasAttribute("data-one-column");
+		if (isMeasured && this.#scannedChildren === children) return;
+		this.#scannedChildren = children;
+		this.#spanningInlineSize = null;
+		const authored = ONE_COLUMN_PROPERTIES.map((property) => this.#style(property)).join(";");
+		const spanners = children.filter((child) => !child.isColumnSpanner && child.columnSpan === "all");
+		for (const { element } of spanners) element.setAttribute("data-column-spanner", "");
+		if (!isMeasured) this.element.setAttribute("data-one-column", authored);
+		if (!isMeasured || spanners.length > 0) this.context.layoutEpoch++;
+	}
+
+	/**
+	 * Measure the children that span all columns against the container's width.
+	 *
+	 * @param {number} contentInlineSize - The container's content box, in CSS pixels
+	 * @returns {void}
+	 */
+	measureSpanners(contentInlineSize) {
+		if (this.#spanningInlineSize === contentInlineSize) return;
+		this.#spanningInlineSize = contentInlineSize;
+		const spanners = this.children.filter((child) => child.isColumnSpanner && child.element.isConnected);
+		// Without a size from here, the browser has the box span the columns.
+		for (const { element } of spanners) element.removeAttribute("data-spanner-inline-size");
+		const sizes = spanners.map(({ element }) => parseFloat(getComputedStyle(element).inlineSize));
+		for (const [i, { element }] of spanners.entries()) {
+			// Computed style drops digits. A size cut short would wrap the last word.
+			element.setAttribute("data-spanner-inline-size", Math.round(sizes[i] * 64) / 64);
+		}
+		if (spanners.length > 0) this.context.layoutEpoch++;
+	}
+
+	get columnSpan() {
+		return this.#columnSpanOverride ?? cssKeyword(this.#style("column-span"), "none");
+	}
+
+	set columnSpan(value) {
+		this.#columnSpanOverride = value;
+	}
+
+	/** Whether this box is a child of a multicol container that spans its columns. */
+	get isColumnSpanner() {
+		return this.element.hasAttribute("data-column-spanner");
 	}
 
 	get columnFill() {
@@ -583,6 +673,12 @@ export class DOMLayoutNode extends LayoutNode {
 
 	get marginBlockEnd() {
 		return this.#boxStyle?.marginBlockEnd ?? 0;
+	}
+
+	/** Used inline margins of a laid-out box, both sides added up. */
+	get marginInlineSize() {
+		const { marginInlineStart, marginInlineEnd } = getComputedStyle(this.element);
+		return parseFloat(marginInlineStart) + parseFloat(marginInlineEnd);
 	}
 
 	get paddingBlockStart() {
@@ -689,8 +785,15 @@ export class DOMLayoutNode extends LayoutNode {
 
 	// Fragmentation CSS
 
+	get isAtomicInline() {
+		return this.display !== "inline" && INLINE_DISPLAYS.has(this.display);
+	}
+
+	// CSS Page 3 §8.1: `page` applies to boxes that create class A break
+	// points, which inline-level boxes do not.
 	get page() {
 		if (this.#pageOverride !== undefined) return this.#pageOverride;
+		if (this.isAtomicInline) return null;
 		const val = cssKeyword(this.#style("page"), "auto");
 		return val && val !== "auto" ? val : null;
 	}
@@ -704,8 +807,9 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	get breakBefore() {
-		if (this.#breakBeforeOverride !== null) return this.#breakBeforeOverride;
-		return cssKeyword(this.#style("break-before"), "auto");
+		const value = this.#breakBeforeOverride ?? cssKeyword(this.#style("break-before"), "auto");
+		// CSS Multicol §6: a spanner ends the row of columns before it.
+		return this.isColumnSpanner && !isForcedBreakValue(value) ? "column" : value;
 	}
 
 	set breakBefore(value) {
@@ -713,6 +817,7 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	get breakAfter() {
+		if (this.isColumnSpanner) return "column";
 		return cssKeyword(this.#style("break-after"), "auto");
 	}
 
@@ -809,7 +914,7 @@ export class DOMLayoutNode extends LayoutNode {
 		return flow;
 	}
 
-	/** @returns {LayoutNode[]} */
+	/** @returns {LayoutNode[]} In layout order, which for a table is not always the source order */
 	get children() {
 		if (this.#children !== null) return this.#children;
 
@@ -867,6 +972,7 @@ export class DOMLayoutNode extends LayoutNode {
 			}
 		}
 
+		if (this.isTable) this.#children = inTableOrder(this.#children);
 		return this.#children;
 	}
 
@@ -972,7 +1078,11 @@ export class DOMLayoutNode extends LayoutNode {
 		// The computed size, not the resolved one: getComputedStyle reports a
 		// cell's row-stretched used size.
 		const sizeProperty = axes.isVertical ? "width" : "height";
-		const specified = typedLengthToPx(this.#style(sizeProperty)) ?? 0;
+		const ownSize = this.#toBorderBox(typedLengthToPx(this.#style(sizeProperty)) ?? 0);
+		// CSS 2.1 §17.5.3: a row's `height` is a minimum for its cells too.
+		// The rendered box is smaller when quirks mode counts the insets in
+		// `height`, or when borders collapse.
+		const specified = Math.min(Math.max(ownSize, this.#parent?.computedBlockSize() ?? 0), this.blockSize);
 		const min = typedLengthToPx(this.#style(`min-${sizeProperty}`)) ?? 0;
 		return Math.max(contentBlockSize + insets, specified, min);
 	}
@@ -1152,6 +1262,25 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 }
 
+/**
+ * CSS2 §17.2, §17.4.1: a table shows its top captions, its first header group,
+ * its body, its first footer group and its bottom captions, in that order.
+ * Further header and footer groups are part of the body.
+ *
+ * @param {LayoutNode[]} children - In source order
+ * @returns {LayoutNode[]}
+ */
+function inTableOrder(children) {
+	const header = children.find(({ display }) => display === "table-header-group");
+	const footer = children.find(({ display }) => display === "table-footer-group");
+	const rank = (child) => {
+		if (child.display === "table-caption") return child.styleMap.get("caption-side")?.value === "bottom" ? 4 : 0;
+		if (child === header) return 1;
+		return child === footer ? 3 : 2;
+	};
+	return children.toSorted((a, b) => rank(a) - rank(b));
+}
+
 /** Whether a grid item is placed over more than one row. */
 function spansRows(item) {
 	if (item.isInlineNode) return false;
@@ -1174,7 +1303,7 @@ function startingRow(rows, start, end) {
 	return Math.max(0, rows.findLastIndex((row) => row.start <= start + EXTENT_TOLERANCE));
 }
 
-const BLOCK_DISPLAYS = new Set([
+export const BLOCK_DISPLAYS = new Set([
 	"block",
 	"flow-root",
 	"flex",
@@ -1222,6 +1351,20 @@ function classifyNode(node, display) {
 	if (tag === "br") return INLINE_LEVEL;
 	if (SKIP_DISPLAYS.has(display)) return SKIPPED;
 	return BLOCK_DISPLAYS.has(display) ? BLOCK_LEVEL : INLINE_LEVEL;
+}
+
+/**
+ * Whether a connected node belongs in an anonymous block with its inline
+ * siblings. An inline element broken by a block (CSS2 §9.2.1.1) does not.
+ *
+ * @param {Node} node
+ * @returns {boolean}
+ */
+export function isInlineContent(node) {
+	if (node.nodeType !== Node.ELEMENT_NODE) return classifyNode(node, null) === INLINE_LEVEL;
+	const style = getComputedStyle(node);
+	if (style.display === "contents" || classifyNode(node, style.display) !== INLINE_LEVEL) return false;
+	return style.display !== "inline" || !isBrokenByBlock(node, style);
 }
 
 /**

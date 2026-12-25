@@ -44,7 +44,7 @@ function collapsesAway(text, from, to, whiteSpace = "normal") {
  * @param {string} textContent - InlineItemsData.textContent
  * @returns {boolean}
  */
-function endsWithPreservedBreak(item, textContent) {
+export function endsWithPreservedBreak(item, textContent) {
 	const whiteSpace = item.whiteSpace || "normal";
 	if (COLLAPSES_BREAKS.has(whiteSpace)) return false;
 	let last = item.endOffset - 1;

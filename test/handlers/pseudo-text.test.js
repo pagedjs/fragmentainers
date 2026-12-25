@@ -169,6 +169,17 @@ test.describe("Text of materialized pseudo elements", () => {
 			.toEqual([["1", "2", "1", "2"], ["3", "3", "4"]]);
 	});
 
+	test("table rows count in source order, wherever their group is shown", async ({ page }) => {
+		const css = `@page { size: 300px 150px; margin: 0; } table { counter-reset: n; border-spacing: 0; }
+			td { font: 10px/30px monospace; padding: 0; } tr { counter-increment: n; } td::before { content: counter(n); }`;
+		const foot = "<tfoot><tr><td></td></tr></tfoot>";
+		const rows = `<tbody>${"<tr><td></td></tr>".repeat(6)}</tbody>`;
+		expect(texts(await compose(page, `<table>${foot}${rows}</table>`, css)))
+			.toEqual([["2", "3", "4", "5", "1"], ["6", "7", "1"]]);
+		expect(texts(await compose(page, `<table>${rows}${foot}</table>`, css)))
+			.toEqual([["1", "2", "3", "4", "7"], ["5", "6", "7"]]);
+	});
+
 	test("a custom-named counter counts across pages like any other", async ({ page }) => {
 		const pages = await compose(
 			page,

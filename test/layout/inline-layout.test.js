@@ -579,4 +579,20 @@ test.describe("Inline content layout (browser)", () => {
 		expect(result.blockStarts[1]).toBeGreaterThan(result.blockStarts[0]);
 		expect(result.blockStarts[2]).toBeGreaterThan(result.blockStarts[1]);
 	});
+
+	for (const [label, box] of [
+		["starts with a tall image", '<svg style="width: 40px; height: 60px"></svg> box'],
+		["holds a box with lines of its own", 'zz <b><span style="display: inline-block">a<br>b<br>box</span></b>'],
+	]) {
+		test(`breaks after the whole of a line that ${label}`, async ({ page }) => {
+			const text = await page.evaluate(async (box) => {
+				const { Fragmenter } = await import("/src/index.js");
+				const template = document.createElement("template");
+				template.innerHTML = `<p style="margin: 0; font: 16px/20px monospace">one two<br>${box} three<br>four<br>five<br>six</p>`;
+				const flow = new Fragmenter(template.content, { width: 300, height: 95 });
+				return [...flow].map((element) => element.textContent);
+			}, box);
+			expect(text).toEqual([expect.stringMatching(/box three$/), "fourfivesix"]);
+		});
+	}
 });

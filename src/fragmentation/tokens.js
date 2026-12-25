@@ -33,11 +33,6 @@ export class BreakToken {
 		 */
 		this.isDeferred = false;
 		/**
-		 * The node is absolutely positioned. It continues in a flow parallel to
-		 * the content after it (CSS Fragmentation §2.1).
-		 */
-		this.isAbsolute = false;
-		/**
 		 * CSS break value retained for page-side selection.
 		 * @type {string|null}
 		 */
@@ -69,6 +64,11 @@ export class BreakToken {
 		return !this.isAtBlockEnd;
 	}
 
+	/** An absolutely positioned node continues in a flow parallel to the content after it (§2.1). */
+	get isAbsolute() {
+		return !!this.node?.isAbsolutelyPositioned;
+	}
+
 	/**
 	 * The box continues, and the content after it waits for the rest of it.
 	 */
@@ -92,7 +92,6 @@ export class BreakToken {
 			this.isForcedBreak === other.isForcedBreak &&
 			this.forcedBreakValue === other.forcedBreakValue &&
 			this.isDeferred === other.isDeferred &&
-			this.isAbsolute === other.isAbsolute &&
 			this.isRepeated === other.isRepeated &&
 			this.isAtBlockEnd === other.isAtBlockEnd &&
 			this.hasSeenAllChildren === other.hasSeenAllChildren &&
@@ -349,6 +348,49 @@ export function findChildBreakToken(parentBreakToken, childNode, taken = null) {
 	return null;
 }
 
+/** Whether a box goes on with more than absolutely positioned boxes. */
+function takesRoom(token) {
+	return !token.isAbsolute && (!token.isAtBlockEnd || token.childBreakTokens.some(takesRoom));
+}
+
+/**
+ * The column spanner that a multicol container's content resumes at. It is
+ * below everything before it, the rest of a float included (CSS Multicol §6).
+ *
+ * @param {BlockBreakToken} breakToken - Token of the multicol container's flow thread
+ * @returns {LayoutNode|null} The spanner, or null while other content goes on
+ */
+export function resumedSpanner(breakToken) {
+	const waiting = breakToken.childBreakTokens.filter(takesRoom);
+	return waiting.length === 1 && waiting[0].node.isColumnSpanner ? waiting[0].node : null;
+}
+
+/**
+ * Whether a box resuming from `inputBreakToken` already has a fragment.
+ * A shell does not count: BlockContainerAlgorithm zeroes the box's block
+ * offset when nothing was placed, so a fragment that composed as an empty
+ * shell leaves a token with no consumed extent and not at its block-end.
+ *
+ * @param {BreakToken|null} inputBreakToken
+ * @returns {boolean}
+ */
+export function isContinuation(inputBreakToken) {
+	if (!inputBreakToken || inputBreakToken.isBreakBefore) return false;
+	if (inputBreakToken.type === BREAK_TOKEN_INLINE) return inputBreakToken.textOffset > 0;
+	return inputBreakToken.consumedBlockSize > 0 || inputBreakToken.isAtBlockEnd;
+}
+
+/** Whether every in-flow branch of a token stops at a forced break. */
+export function hasOnlyForcedInFlowBreaks(token) {
+	if (!token?.continuesInFlow) return false;
+	if (token.isForcedBreak) return true;
+	// A row's items are as tall as the row, so one without content left only
+	// goes on because another does.
+	const children = token.childBreakTokens?.filter((child) =>
+		child.continuesInFlow && !(child.hasSeenAllChildren && child.childBreakTokens.length === 0)) || [];
+	return children.length > 0 && children.every(hasOnlyForcedInFlowBreaks);
+}
+
 /**
  * Check if a CSS break-before/break-after value is a forced break.
  * Values like "page", "column", "always", "left", "right" force a
@@ -386,4 +428,29 @@ export function isAvoidBreakValue(value, fragmentationType = "page") {
 	if (fragmentationType === "column" && value === "avoid-column") return true;
 	if (fragmentationType === "region" && value === "avoid-region") return true;
 	return false;
+}
+
+/**
+ * Whether a box has yet to place its first formatted line, or the box it would
+ * be in. Floats and absolutely positioned boxes can come before it.
+ *
+ * @param {BreakToken} breakToken - The token the box resumes from
+ * @returns {boolean}
+ */
+function precedesFirstLine(breakToken) {
+	if (!isContinuation(breakToken)) return true;
+	const first = breakToken.node.children.find((child) => !child.isOutOfFlow);
+	const token = first && findChildBreakToken(breakToken, first);
+	return !!token && precedesFirstLine(token);
+}
+
+/**
+ * The value of the attribute that marks the rest of a split box, by which the
+ * override rules tell whether the box's `::first-line` is still to come.
+ *
+ * @param {BreakToken} breakToken - The token the box resumes from
+ * @returns {""|"before-first-line"}
+ */
+export function splitValue(breakToken) {
+	return precedesFirstLine(breakToken) ? "before-first-line" : "";
 }

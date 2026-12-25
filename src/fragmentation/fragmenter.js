@@ -18,13 +18,15 @@ import {
 	walkFragmentTree,
 } from "./counter-state.js";
 import { ConstraintSpace, FRAGMENTATION_COLUMN } from "./constraint-space.js";
-import { Fragment, writePseudoTexts } from "./fragment.js";
+import { Fragment, cloneWithCanvases, writePseudoTexts } from "./fragment.js";
+import { fillSplitBoxes } from "./fill-split-boxes.js";
 import "../components/content-measure.js";
 import "../components/fragment-container.js";
 import { DOMMeasurer } from "../measurement/measure.js";
 import { Measurer } from "../measurement/measurer.js";
 import { setTargetDevicePixelRatio } from "../measurement/line-box.js";
 import { FlowContext } from "./flow-context.js";
+import { flowAxes } from "../layout/flow-axes.js";
 import { locate } from "./locate.js";
 import { BlockBreakToken, isAvoidBreakValue } from "./tokens.js";
 import { defaultHandlers } from "../handlers/catalog.js";
@@ -205,6 +207,7 @@ function fragmentTreesEqual(left, right) {
 		left.blockSize !== right.blockSize ||
 		left.inlineSize !== right.inlineSize ||
 		left.blockOffset !== right.blockOffset ||
+		left.blockEndFill !== right.blockEndFill ||
 		left.isBlank !== right.isBlank ||
 		left.isFirst !== right.isFirst ||
 		left.isLast !== right.isLast ||
@@ -212,7 +215,6 @@ function fragmentTreesEqual(left, right) {
 		left.truncateMarginBlockStart !== right.truncateMarginBlockStart ||
 		left.truncateMarginBlockEnd !== right.truncateMarginBlockEnd ||
 		left.needsBlockClip !== right.needsBlockClip ||
-		left.isAbsolute !== right.isAbsolute ||
 		left.hasFixedBlockSize !== right.hasFixedBlockSize ||
 		left.collapsedMarginStart !== right.collapsedMarginStart ||
 		left.isBlockSizeSet !== right.isBlockSizeSet ||
@@ -405,6 +407,35 @@ async function loadImage(img, signal) {
 		await abortable(loaded, signal).catch(() => {});
 	}
 	if (img.complete && img.naturalWidth === 0) img.remove();
+}
+
+/**
+ * Load an image `<object>` off-screen and set its natural size on the source.
+ * Every insertion makes the browser load an object again, at 300x150 until
+ * then, so waiting for the source itself would not help. A typed object that
+ * fails to load loses its `data` and `type`, which shows its fallback content.
+ */
+async function loadObject(object, signal) {
+	const probe = new Image();
+	probe.src = object.getAttribute("data");
+	const host = document.createElement("content-measure");
+	host.style.inlineSize = "1000px";
+	host.injectFragment(probe);
+	document.body.append(host);
+	await loadImage(probe, signal);
+	if (probe.naturalWidth > 0) {
+		const { width, height } = probe.getBoundingClientRect();
+		object.style.contain = "size";
+		object.style.containIntrinsicSize = `${width}px ${height}px`;
+		object.style.aspectRatio = `${width} / ${height}`;
+		// An SVG with no width of its own fills its container and not its
+		// naturalWidth, which is a whole number even for a fractional width.
+		if (width - probe.naturalWidth >= 1 && !object.hasAttribute("width")) object.setAttribute("width", "100%");
+	} else if (probe.complete && object.type) {
+		object.removeAttribute("data");
+		object.removeAttribute("type");
+	}
+	host.remove();
 }
 
 /**
@@ -613,7 +644,7 @@ export class Fragmenter extends Iterator {
 		// Normalize Element → DocumentFragment (clone into fragment)
 		if (!options.measurer && content.nodeType === 1 /* ELEMENT_NODE */) {
 			const frag = document.createDocumentFragment();
-			frag.appendChild(content.cloneNode(true));
+			frag.appendChild(cloneWithCanvases(content, true));
 			this.#content = frag;
 		} else {
 			this.#content = content;
@@ -1228,7 +1259,7 @@ export class Fragmenter extends Iterator {
 			.map((flow) => flow.snapshot());
 		fragment.pushedBreakMark = this.#pushedBreaks.length;
 
-		if (this.#startIndex === 0 && this.#fragments.length === 1) {
+		if (this.#startIndex === 0 && !fragment.isBlank && !previous.mainDone && previous.breakToken === null) {
 			fragment.isFirst = true;
 		}
 
@@ -1357,6 +1388,7 @@ export class Fragmenter extends Iterator {
 		let afterResult = null;
 		let result;
 		let mainLimit = Infinity;
+		let blockEnd = 0;
 		const pushFlowAnchor = (flow, anchor) => {
 			const limit = flow.getBreak({ fragment: result.fragment, anchor, breakToken });
 			if (limit != null) {
@@ -1391,6 +1423,8 @@ export class Fragmenter extends Iterator {
 					blockOffsetInFragmentainer:
 						constraintSpace.blockOffsetInFragmentainer + totalReservedStart,
 					fragmentationType: constraintSpace.fragmentationType,
+					reservedBlockStart: totalReservedStart,
+					reservedBlockEnd: totalReservedEnd,
 				});
 				// The content is composed below the block-start reservation with the
 				// body margin still collapsed into its first child's.
@@ -1400,6 +1434,8 @@ export class Fragmenter extends Iterator {
 				adjustedSpace.isFullyReserved =
 					totalReservedStart + reservedBlockEnd + postReservedEnd >= constraintSpace.availableBlockSize;
 			}
+
+			blockEnd = adjustedSpace.fragmentainerBlockSize + flowTotal;
 
 			const layoutRoot = () => {
 				const run = (box, space) => runLayoutGenerator(new RootAlgoClass(rootNode, space, breakToken));
@@ -1632,7 +1668,9 @@ export class Fragmenter extends Iterator {
 				fragment,
 				breakToken: flowInputTokens[i],
 			});
+			blockEnd -= flows[i].getReservation({ fragment });
 		}
+		fillSplitBoxes(result.fragment, blockEnd);
 		if (settledFlows.length > 0) {
 			result.fragment.flowFragments = settledFlows;
 		}
@@ -1862,12 +1900,16 @@ export class Fragmenter extends Iterator {
 	/**
 	 * Map the flow's fragmentainer sizes through its principal axes, once
 	 * they are known: the resolver's rect and page-box reads, and the fixed
-	 * `width`/`height` options.
+	 * `width`/`height` options. A page resolver also gets the root element's.
 	 */
 	#adoptFlowAxes() {
 		const { axes } = this.#flowContext;
 		if (this.#resolver instanceof PageResolver || this.#resolver instanceof RegionResolver) {
 			this.#resolver.axes = axes;
+		}
+		if (this.#resolver instanceof PageResolver) {
+			const { writingMode, direction } = getComputedStyle(document.documentElement);
+			this.#resolver.rootAxes = flowAxes(writingMode, direction);
 		}
 		if (this.#fixedSize) this.#constraintSpace = fixedConstraintSpace(this.#options, axes);
 	}
@@ -2069,6 +2111,8 @@ export class Fragmenter extends Iterator {
 	/**
 	 * For images missing a `width` or `height` attribute, a load error removes
 	 * the image from the flow, while a timeout or abort leaves it in place.
+	 * An image `<object>` missing either one gets its natural size, or shows its
+	 * fallback content on a load error.
 	 *
 	 * @param {{ signal?: AbortSignal, timeout?: number }} [options] - See `preload()`.
 	 * @returns {Promise<void[]>}
@@ -2081,6 +2125,11 @@ export class Fragmenter extends Iterator {
 		for (const img of images) {
 			if (img.complete && img.naturalWidth > 0) continue;
 			promises.push(loadImage(img, signal));
+		}
+		for (const object of this.#content.querySelectorAll(
+			'object[data]:is([type^="image/"], :not([type])):not([width][height])',
+		)) {
+			promises.push(loadObject(object, signal));
 		}
 		return Promise.all(promises);
 	}

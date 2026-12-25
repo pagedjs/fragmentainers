@@ -264,7 +264,7 @@ test.describe("layoutFlexContainer", () => {
 		expect(result.algorithmDataType).toBe("FlexData");
 	});
 
-	test("column flex uses flow thread (sequential fragmentation)", async ({ page }) => {
+	test("column flex lays out its items in sequence", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { runLayoutGenerator, getLayoutAlgorithm } =
 				await import("/src/layout/layout-driver.js");
@@ -331,7 +331,6 @@ test.describe("layoutFlexContainer", () => {
 
 			const out = {
 				hasBreakToken: !!result.breakToken,
-				algorithmDataType: result.breakToken?.algorithmData?.type ?? null,
 			};
 
 			container.remove();
@@ -339,7 +338,6 @@ test.describe("layoutFlexContainer", () => {
 		});
 
 		expect(result.hasBreakToken).toBe(true);
-		expect(result.algorithmDataType).toBe("FlexData");
 	});
 
 	test("empty flex container produces zero-height fragment", async ({ page }) => {
@@ -378,7 +376,7 @@ test.describe("layoutFlexContainer", () => {
 		expect(result.breakToken).toBe(null);
 	});
 
-	test("does not infinitely recurse (flow thread pattern for column)", async ({ page }) => {
+	test("does not infinitely recurse for column flex", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { runLayoutGenerator, getLayoutAlgorithm } =
 				await import("/src/layout/layout-driver.js");
@@ -548,6 +546,15 @@ test.describe("layoutFlexContainer", () => {
 		expect(result.nativeBlockSize).toBe(result.blockSizes[0]);
 	});
 
+	test("lines wrap at the container's content width, item margins included", async ({ page }) => {
+		const items = '<div style="height:60px;width:100px;margin:0 25px"></div>'.repeat(4);
+		const result = await layoutContainer(page, 400, `
+			<div style="display:flex;flex-wrap:wrap;box-sizing:border-box;width:400px;padding:0 50px">${items}</div>
+		`);
+
+		expect(result.blockSizes).toEqual([120]);
+	});
+
 	test("row-gap is dropped where the container breaks between lines", async ({ page }) => {
 		const result = await layoutContainer(page, 100, `
 			<div style="display:flex;flex-wrap:wrap;row-gap:50px">
@@ -598,6 +605,25 @@ test.describe("layoutFlexContainer", () => {
 		// 60px + the 50px gap leaves no room: the second item starts the next page
 		expect(result.blockSizes).toEqual([60, 60]);
 		expect(result.done).toBe(true);
+	});
+
+	test("a column container's insets and height count across fragmentainers", async ({ page }) => {
+		const padded = await layoutContainer(page, 100, `
+			<div style="display:flex;flex-direction:column;padding:10px 0;border:5px solid">
+				<div style="height:60px;flex:none"></div>
+				<div style="height:60px;flex:none"></div>
+			</div>
+		`);
+		expect(padded.blockSizes).toEqual([100, 50]);
+		expect(padded.done).toBe(true);
+
+		const sized = await layoutContainer(page, 100, `
+			<div style="display:flex;flex-direction:column;height:150px">
+				<div style="height:20px;flex:none"></div>
+			</div>
+		`);
+		expect(sized.blockSizes).toEqual([100, 50]);
+		expect(sized.done).toBe(true);
 	});
 
 	test("column flex does not collapse a child's margin through its item", async ({ page }) => {

@@ -207,7 +207,7 @@ test.describe("Specified block-size under fragmentation", () => {
 				childTokens: 1,
 			});
 			expect(sib.blockOffset).toBe(div.blockOffset + 30);
-			expect(sib.blockSize).toBe(72);
+			expect(sib.blockSize).toBe(82);
 			expect(sib.token.atEnd).toBe(false);
 
 			// Page 2: the box contributes no extent and its remaining
@@ -227,7 +227,7 @@ test.describe("Specified block-size under fragmentation", () => {
 			expect(sibRest.token).toBe(null);
 
 			expect(html[0]).toMatch(
-				/^<div><p>1<\/p>(<p>\d<\/p>){5}<\/div><p class="sib" data-split-to="" aria-owns="[^"]+">one<br>/,
+				/^<div><p>1<\/p>(<p>\d<\/p>){5}<\/div><p class="sib" data-split-to="" data-block-end-fill="10" aria-owns="[^"]+">one<br>/,
 			);
 			expect(html[1]).toMatch(
 				/^<div data-split-from="" data-past-block-end=""><p>7<\/p><p>8<\/p><\/div><p class="sib" data-split-from="" id="[^"]+" role="generic">five<br>six<\/p>$/,
@@ -237,24 +237,24 @@ test.describe("Specified block-size under fragmentation", () => {
 		test("a continuation of the box is composed at the rest of its block-size", async ({
 			page,
 		}) => {
-			// 150px box: 108px of paragraphs on page 1, the last two on page 2
-			// inside the 42px that are left, followed by the sibling.
+			// 150px box: it fills the 112px of page 1, and the last two paragraphs
+			// are on page 2 inside the 38px that are left, followed by the sibling.
 			const { pages, html } = await layout(
 				page,
 				`<div>${paragraphs(8)}</div><p class="sib">after</p>`,
 				"div, p { margin: 0; } div { height: 150px; }",
 			);
 			expect(pages.length).toBe(2);
-			expect(pages[0][0].token.consumed).toBe(108);
+			expect(pages[0][0].token.consumed).toBe(112);
 
 			const [divRest, sib] = pages[1];
-			expect(divRest.blockSize).toBe(42);
+			expect(divRest.blockSize).toBe(38);
 			expect(divRest.children.length).toBe(2);
 			expect(divRest.token).toBe(null);
-			expect(sib.blockOffset).toBe(42);
+			expect(sib.blockOffset).toBe(38);
 
 			expect(html[1]).toMatch(
-				/^<div data-split-from="" data-block-size="42"><p>7<\/p><p>8<\/p><\/div><p class="sib">after<\/p>$/,
+				/^<div data-split-from="" data-block-size="38"><p>7<\/p><p>8<\/p><\/div><p class="sib">after<\/p>$/,
 			);
 		});
 
@@ -284,7 +284,7 @@ test.describe("Specified block-size under fragmentation", () => {
 			expect(metrics[0].box.width).toBe(140);
 			expect(metrics[1].box.width).toBe(140);
 			expect(metrics[1].box.boxSizing).toBe("content-box");
-			expect(metrics[1].sib.top - metrics[1].box.top).toBe(42);
+			expect(metrics[1].sib.top - metrics[1].box.top).toBe(30);
 		});
 
 		test("a border-box continuation keeps its border-box fragment height", async ({ page }) => {
@@ -295,12 +295,46 @@ test.describe("Specified block-size under fragmentation", () => {
 				"body, div, p { margin: 0; } div { box-sizing: border-box; height: 150px; padding-block: 10px; } p { line-height: 18px; }",
 				{ height: 120, margin: 0 },
 			);
-			expect(pages.map((pageFragments) => pageFragments[0].blockSize)).toEqual([100, 50]);
+			expect(pages.map((pageFragments) => pageFragments[0].blockSize)).toEqual([120, 30]);
 			expect(metrics).toHaveLength(2);
 			expect(metrics[1].box.boxSizing).toBe("border-box");
-			expect(metrics[1].box.height).toBe(50);
-			expect(metrics[1].sib.top - metrics[1].box.top).toBe(50);
+			expect(metrics[1].box.height).toBe(30);
+			expect(metrics[1].sib.top - metrics[1].box.top).toBe(30);
 		});
+	});
+
+	test("each piece of a split box fills its page except the last", async ({ page }) => {
+		const { metrics } = await layout(
+			page,
+			`<div data-test="outer"><div data-test="inner"><p>1</p><p class="whole">2</p></div></div>
+			<p data-test="sib">after</p>`,
+			`body, p { margin: 0; } div { border: 2px solid; padding: 3px; }
+			div p { height: 60px; } .whole { break-inside: avoid; margin-top: 10px; }`,
+			{ height: 120, margin: 0 },
+		);
+		expect(metrics).toHaveLength(2);
+		const [first, last] = metrics;
+		expect(first.outer.top + first.outer.height).toBe(120);
+		expect(first.inner.top + first.inner.height).toBe(120);
+		expect(last.inner.height).toBe(65);
+		expect(last.outer.height).toBe(70);
+		expect(last.sib.top).toBe(70);
+	});
+
+	test("a box that reaches its maximum by filling the page closes there", async ({ page }) => {
+		const { metrics } = await layout(
+			page,
+			`<div data-test="box"><p>1</p><p data-test="rest">2</p></div>
+			<section><div data-test="inner"><p>3</p><p>4</p></div></section>`,
+			`body, p { margin: 0; } div { max-height: 100px; border-bottom: 5px solid; } p { height: 70px; break-inside: avoid; }
+			section { break-before: page; padding-bottom: 30px; }`,
+			{ height: 120, margin: 0 },
+		);
+		const box = (name) => metrics.filter((page) => page[name]).map((page) => [page[name].height, page[name].borderBlockEnd]);
+		expect(box("box")).toEqual([[105, 5], [0, 0]]);
+		expect(metrics[1].rest.height).toBe(70);
+		// Only the padding of the section is below this box, which moves to the next page.
+		expect(box("inner")).toEqual([[105, 5], [0, 0]]);
 	});
 
 	test("block-size limits resolve to border-box px", async ({ page }) => {
@@ -401,6 +435,51 @@ test.describe("Specified block-size under fragmentation", () => {
 		expect(metrics[0].sib.top - metrics[0].box.top).toBe(30);
 	});
 
+	test("content after a split box with a min-height follows its last line", async ({ page }) => {
+		const { metrics } = await layout(
+			page,
+			'<div data-test="box"><p></p><p></p></div><p data-test="sib">after</p>',
+			"body, div, p { margin: 0; } div { min-height: 100px; } div > p { height: 80px; }",
+			{ height: 100, margin: 0 },
+		);
+		expect(metrics[1].box.height).toBe(60);
+		expect(metrics[1].sib.top).toBe(60);
+	});
+
+	test("the last margin in a split box taller than its min-height collapses through it", async ({ page }) => {
+		const { metrics } = await layout(
+			page,
+			'<div data-test="box"><p>a<br>b<br>c</p><p>d<br>e<br>f</p></div><p data-test="sib">after</p>',
+			"body, p { margin: 0; line-height: 20px; } div { min-height: 20px; } div > p { margin-bottom: 20px; }",
+			{ height: 100, margin: 0 },
+		);
+		expect(metrics[1].box.height).toBe(60);
+		expect(metrics[1].sib.top).toBe(80);
+	});
+
+	test("a margin at the start of a continued box with a min-height counts once", async ({ page }) => {
+		const { metrics } = await layout(
+			page,
+			'<div><p></p><p style="break-before: page; margin-top: 30px"></p></div><p data-test="sib">after</p>',
+			"body, div, p { margin: 0; } div { min-height: 20px; } p { height: 20px; }",
+			{ height: 100, margin: 0 },
+		);
+		expect(metrics[1].sib.top).toBe(50);
+	});
+
+	for (const display of ["block", "flex"]) {
+		test(`content after a ${display} box that breaks at its max-height stays on the page`, async ({ page }) => {
+			const item = '<p style="width: 100%; height: 60px; break-inside: avoid">text</p>';
+			const { metrics } = await layout(
+				page,
+				`<section style="display: ${display}; flex-wrap: wrap; max-height: 80px">${item}${item}</section><p data-test="sib">after</p>`,
+				"body, p { margin: 0; }",
+				{ height: 100, margin: 0 },
+			);
+			expect(metrics.map(({ sib }) => sib?.top)).toEqual([80, undefined]);
+		});
+	}
+
 	test("min-height wins over max-height on an auto-height box", async ({ page }) => {
 		const { pages, metrics } = await layout(
 			page,
@@ -481,7 +560,7 @@ test.describe("Specified block-size under fragmentation", () => {
 			{ height: 120, margin: 0 },
 		);
 		expect(pages).toHaveLength(2);
-		expect(pages[0][0].blockSize).toBe(108);
+		expect(pages[0][0].blockSize).toBe(120);
 		expect(pages[1][0].blockSize).toBe(36);
 		expect(pages[1][1].blockOffset).toBe(36);
 		expect(metrics[1].table.height).toBe(36);
@@ -571,7 +650,7 @@ test.describe("Specified block-size under fragmentation", () => {
 				<td class="short" data-test="short">short</td>
 				<td class="long"><div></div></td>
 			</tr></tbody></table><p data-test="sib">after</p>`,
-			"body, table, tr, td, p, div { margin: 0; } table { border-spacing: 0; } .short { height: 180px; padding: 10px 0; border: 5px solid; box-decoration-break: clone; } .long { padding: 0; } .long > div { height: 300px; }",
+			"body, table, tr, td, p, div { margin: 0; } table { border-spacing: 0; } .short { height: 170px; padding: 10px 0; border: 5px solid; box-decoration-break: clone; } .long { padding: 0; } .long > div { height: 300px; }",
 			{ height: 200, margin: 0 },
 		);
 		expect(pages).toHaveLength(2);
@@ -638,4 +717,25 @@ test.describe("Specified block-size under fragmentation", () => {
 		expect(result.childAlgorithm).toBe("InlineContentAlgorithm");
 		expect(result.text).toBe("Hello world");
 	});
+});
+
+test("transforms leave the size a box takes in the flow alone", async ({ page }) => {
+	const result = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync(`@page { size: 300px; margin: 0 }
+			canvas { display: block; transform: rotate(90deg) }
+			p { margin: 0; font: 16px/20px serif; scale: 2 }`);
+		const content = document.createRange().createContextualFragment(
+			"<canvas width=200 height=100></canvas><canvas width=200 height=100></canvas><p>a<br>b</p>",
+		);
+		const flow = new Fragmenter(content, { styles: [sheet] });
+		document.body.append(...flow);
+		const pages = flow.fragments.length;
+		const { transform } = getComputedStyle(document.querySelector("fragment-container canvas"));
+		const [{ childFragments }] = flow.fragments;
+		flow.destroy();
+		return { pages, sizes: childFragments.map(({ blockSize }) => blockSize), isRotated: transform !== "none" };
+	});
+	expect(result).toEqual({ pages: 1, sizes: [100, 100, 40], isRotated: true });
 });

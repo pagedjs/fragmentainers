@@ -3,7 +3,7 @@ export { HandlerRegistry } from "./handlers/registry.js";
 export { HandlerList } from "./handlers/handler-list.js";
 export { SourceStamps } from "./fragmentation/source-stamps.js";
 export { defaultHandlers } from "./handlers/catalog.js";
-export { RepeatedTableHeader } from "./handlers/repeated-header.js";
+export { RepeatedTableHeader, RepeatedTableFooter } from "./handlers/repeated-header.js";
 export { FixedPosition } from "./handlers/fixed-position.js";
 export { isPseudoElement } from "./measurement/passes/pseudo-elements.js";
 export { hideRepeated } from "./fragmentation/split-elements.js";

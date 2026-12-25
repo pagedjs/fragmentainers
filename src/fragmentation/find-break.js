@@ -16,16 +16,16 @@ import { findChildBreakToken } from "./tokens.js";
 function extentBeforeLine(fragment, breakToken, item) {
 	const node = fragment.node;
 	const items = node.measuredItems;
-	const blockStarts = node.lineBlockStarts();
-	const starts = blockStarts.map((_, index) =>
-		index === 0 ? 0 : node.measurer.offsetAtLine(items, blockStarts, index),
+	const boundaries = node.lineBoundaries();
+	const starts = boundaries.map((_, index) =>
+		index === 0 ? 0 : node.measurer.offsetAtLine(items, boundaries, index),
 	);
 	const lineAt = (offset) =>
 		Math.max(0, starts.findLastIndex((start) => start != null && start <= offset));
 
 	const first = lineAt(breakToken?.textOffset ?? 0);
 	let keep = lineAt(item.startOffset) - first;
-	keep = Math.min(keep, blockStarts.length - first - (node.widows || 2));
+	keep = Math.min(keep, boundaries.length - first - (node.widows || 2));
 	if (keep < (node.orphans || 2)) keep = 0;
 
 	let extent = 0;

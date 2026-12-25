@@ -552,7 +552,7 @@ export class HandlerRegistry {
 	 * Collect all non-null `beforeChildren` descriptors in registration order.
 	 *
 	 * @param {{ node: LayoutNode, constraintSpace: ConstraintSpace, breakToken: BreakToken|null }} container
-	 * @returns {Array<{ child: LayoutNode, constraintSpace?: ConstraintSpace, isRepeated?: boolean }>}
+	 * @returns {Array<{ child: LayoutNode, constraintSpace?: ConstraintSpace, isRepeated?: boolean, isAtEnd?: boolean }>}
 	 */
 	beforeChildren({ node, constraintSpace, breakToken }) {
 		this.#ensureReady();

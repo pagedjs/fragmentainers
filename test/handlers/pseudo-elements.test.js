@@ -185,14 +185,6 @@ test.describe("PseudoElements style reads", () => {
 		expect(reads).toEqual(["frag-pseudo::before", "n::before", "t::after"]);
 	});
 
-	test("reads both pseudos of a q host for its UA quotes", async ({ page }) => {
-		const { reads } = await inspectPseudoHosts(page, {
-			css: ".x::before { content: \"a\"; }",
-			html: "<q id=\"quote\" class=\"x\"></q><span id=\"span\" class=\"x\"></span>",
-		});
-		expect(reads).toEqual(["quote::after", "quote::before", "span::before"]);
-	});
-
 	test("skips already materialized pseudos", async ({ page }) => {
 		const { reads } = await inspectPseudoHosts(page, {
 			css: ".x::before { content: \"a\"; }",
@@ -671,6 +663,46 @@ test.describe("PseudoElements through a flow", () => {
 		// The paragraph's own pseudos open its first fragment and close its last.
 		expect(result).toEqual(["[Pone [AearlyA]L2L3", "L4L5 [AlateA]L6P]"]);
 	});
+});
+
+test.describe("quotation marks across pages", () => {
+	const Q = "<p>a <q>b<br>c<br>d <q>e</q><br>f</q></p>";
+	const BLOCKQUOTE = "blockquote::before { content: open-quote; } blockquote::after { content: close-quote; }";
+	for (const { name, css, html, expected } of [
+		{ name: "a q", css: "", html: Q, expected: "a “bcd ‘e’f”" },
+		{
+			name: "a q beside a nested rule that quotes a string",
+			css: ".x { &[title=\"t\"]::before { content: \"x\"; } }",
+			html: Q,
+			expected: "a “bcd ‘e’f”",
+		},
+		{
+			name: "a blockquote with author marks",
+			css: BLOCKQUOTE,
+			html: "<blockquote><p>a</p><p>b</p><p>c <q>d</q></p></blockquote>",
+			expected: "“abc ‘d’”",
+		},
+	]) {
+		test(`opens and closes ${name} once`, async ({ page }) => {
+			const pages = await page.evaluate(async ({ css, html }) => {
+				const { Fragmenter } = await import("/src/index.js");
+				const sheet = new CSSStyleSheet();
+				sheet.replaceSync(`p, blockquote { margin: 0; font: 20px/20px serif; orphans: 1; widows: 1; } ${css}`);
+				const template = document.createElement("template");
+				template.innerHTML = html;
+				const flow = new Fragmenter(template.content, { width: 300, height: 40, type: "page", styles: [sheet] });
+				const fragments = [...flow];
+				document.body.replaceChildren(...fragments);
+				return fragments.length;
+			}, { css, html });
+			expect(pages).toBeGreaterThan(1);
+			// Only the accessibility tree has the marks the browser chose.
+			const client = await page.context().newCDPSession(page);
+			const { nodes } = await client.send("Accessibility.getFullAXTree");
+			const text = nodes.filter((node) => node.role?.value === "StaticText").map((node) => node.name.value);
+			expect(text.join("")).toBe(expected);
+		});
+	}
 });
 
 test.describe("registry rule injection", () => {

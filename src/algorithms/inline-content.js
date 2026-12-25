@@ -156,17 +156,17 @@ function hasContentItems(items) {
  * runs under the standard dispatch protocol; it returns the final
  * `{ fragment, breakToken, breakScore }` on its first `.next()`.
  */
-// Sub-pixel slack when snapping a character's ink block start onto a line's.
+// Sub-pixel slack when snapping a character or a box to its line.
 const LINE_SNAP_TOLERANCE = 0.0625;
 
 /**
- * Index of the last line starting at or before block offset `offset` — the
- * line a character whose ink starts at `offset` renders on.
+ * Index of the line that holds a character or a box with its block-axis
+ * center at `center`.
  */
-function lineIndexAtBlockStart(blockStarts, offset) {
-	if (!Number.isFinite(offset)) return blockStarts.length;
-	for (let i = blockStarts.length - 1; i >= 0; i--) {
-		if (offset >= blockStarts[i] - LINE_SNAP_TOLERANCE) return i;
+function lineIndexAtCenter(boundaries, center) {
+	if (!Number.isFinite(center)) return boundaries.length;
+	for (let i = boundaries.length - 1; i >= 0; i--) {
+		if (center > boundaries[i] + LINE_SNAP_TOLERANCE) return i;
 	}
 	return 0;
 }
@@ -183,6 +183,7 @@ export class InlineContentAlgorithm {
 	// Cross-phase state (set during layout, consumed by #buildOutput)
 	#lineFragments = [];
 	#blockOffset = 0;
+	#isContinuation;
 	#itemIndex;
 	#textOffset;
 	#consumedLines = 0;
@@ -199,6 +200,7 @@ export class InlineContentAlgorithm {
 	constructor(node, constraintSpace, breakToken) {
 		this.#node = node;
 		this.#constraintSpace = constraintSpace;
+		this.#isContinuation = breakToken != null;
 		this.#itemIndex = breakToken?.itemIndex ?? 0;
 		this.#textOffset = breakToken?.textOffset ?? 0;
 	}
@@ -246,9 +248,15 @@ export class InlineContentAlgorithm {
 			: availableBlockSize;
 	}
 
+	/** Whether another break would give the lines no more room. */
+	#mustPlaceLine() {
+		const { blockOffsetInFragmentainer, isAtFragmentainerStart, isLastResort } = this.#constraintSpace;
+		return (isAtFragmentainerStart && blockOffsetInFragmentainer <= 0) || isLastResort;
+	}
+
 	#insufficientSpace() {
 		const lineHeight = this.#node.lineHeight || DEFAULT_OVERFLOW_THRESHOLD;
-		return this.#availableBlockSpace(lineHeight) < lineHeight && this.#constraintSpace.blockOffsetInFragmentainer > 0;
+		return this.#availableBlockSpace(lineHeight) < lineHeight && !this.#mustPlaceLine();
 	}
 
 	#buildInsufficientSpaceFragment() {
@@ -302,21 +310,21 @@ export class InlineContentAlgorithm {
 		// than divided by a nominal line height, so lines of differing extent
 		// do not accumulate an error in the resume index.
 		let resumeLine = 0;
-		let liveStarts;
+		let boundaries;
 		if (this.#textOffset > 0) {
 			// Resume and break probes share one set of viewport coordinates.
-			liveStarts = this.#node.lineBlockStarts();
+			boundaries = this.#node.lineBoundaries();
 			const loc = findItemAtOffset(this.#node.measuredItems, this.#textOffset);
 			if (loc) {
-				const charStart = measurer.charBlockStart(loc.item.domNode, loc.localOffset);
-				resumeLine = lineIndexAtBlockStart(liveStarts, charStart);
+				const center = measurer.charBlockCenter(loc.item.domNode, loc.localOffset);
+				resumeLine = lineIndexAtCenter(boundaries, center);
 			} else {
 				// The token resumes at a box that starts its line: an atomic inline
 				// or a `<br>`, which has no glyph to snap.
 				const box = findBoxAtOffset(inlineItems.items, this.#textOffset);
 				if (box) {
 					const center = measurer.boxBlockCenter(box.element ?? box.domNode);
-					resumeLine = lineIndexAtBlockStart(liveStarts, center);
+					resumeLine = lineIndexAtCenter(boundaries, center);
 				}
 			}
 		}
@@ -356,9 +364,7 @@ export class InlineContentAlgorithm {
 			fittingExtent = next;
 			fittingLines += 1;
 		}
-		// Guarantee at least one line for progress when at top of page
-		const minLines =
-			this.#remainingLines > 0 && this.#constraintSpace.blockOffsetInFragmentainer === 0 ? 1 : 0;
+		const minLines = this.#remainingLines > 0 && this.#mustPlaceLine() ? 1 : 0;
 		let linesToPlace = Math.max(minLines, Math.min(this.#remainingLines, fittingLines));
 
 		// Orphans/widows (CSS Fragmentation §4.4 Rule 3)
@@ -376,7 +382,7 @@ export class InlineContentAlgorithm {
 			}
 		}
 
-		if (linesToPlace <= 0 && this.#constraintSpace.blockOffsetInFragmentainer > 0) {
+		if (linesToPlace <= 0 && !this.#mustPlaceLine()) {
 			// Signal to *layout(): no lines fit at this point in the fragmentainer
 			// → caller should produce a zero-height continuation fragment.
 			return null;
@@ -395,16 +401,15 @@ export class InlineContentAlgorithm {
 		const breakLineIndex = this.#consumedLines + linesToPlace;
 		let breakFlatOffset = measurer.offsetAtLine(
 			this.#node.measuredItems,
-			liveStarts ?? this.#node.lineBlockStarts(),
+			boundaries ?? this.#node.lineBoundaries(),
 			breakLineIndex,
 		);
-		if (breakFlatOffset == null) {
-			// No DOM text offset covers the break: the run is atomic inlines end to
-			// end, or its text renders through a native pseudo whose line count came
-			// from the height fallback. Either way the run cannot be split.
-			if (this.#constraintSpace.blockOffsetInFragmentainer > 0) return null;
-			// Top of the fragmentainer: with no earlier one to push back to, the run
-			// overflows — refusing it would stall the fragmentation loop.
+		if (breakFlatOffset == null || breakFlatOffset <= this.#textOffset) {
+			// No text offset covers the break, as in a run of atomic inlines or a
+			// native pseudo that wraps, so the run cannot be split. A continuation
+			// starts as high as it can already, so it is placed here and overflows:
+			// refusing it would stall the fragmentation loop.
+			if (!this.#isContinuation && !this.#mustPlaceLine()) return null;
 			for (let i = linesToPlace; i < this.#remainingLines; i++) {
 				this.#lineFragments.push(new Fragment(null, this.#lineExtent(this.#consumedLines + i)));
 			}

@@ -5,8 +5,10 @@ import {
 } from "../fragmentation/constraint-space.js";
 import { Fragment } from "../fragmentation/fragment.js";
 import { applyBreakInsideAvoid, BreakScore } from "../fragmentation/break-scoring.js";
-import { FlowThreadNode } from "../layout/flow-thread-node.js";
-import { layoutItem, LayoutRequest } from "../layout/layout-request.js";
+import { forcedBreakBetween } from "../layout/break-propagation.js";
+import { isClippedAway } from "../layout/layout-helpers.js";
+import { layoutItem } from "../layout/layout-request.js";
+import { containingBlockOffset, layoutAbsoluteChildren } from "./absolute-children.js";
 import { BlockContainerAlgorithm } from "./block-container.js";
 
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
@@ -22,7 +24,7 @@ export const ALGORITHM_FLEX_LINE = "FlexLineData";
  * direction with breaks between lines.
  *
  * Column direction: items are sequential in the block direction,
- * delegated to a flow thread (same Chromium pattern as multicol).
+ * delegated to block layout.
  *
  * @returns {FlexAlgorithm} Flex container layout algorithm
  */
@@ -33,7 +35,6 @@ export class FlexAlgorithm {
 
 	// Row-direction cross-iteration state
 	#lineFragments = [];
-	#absoluteBreakTokens = [];
 	#blockOffset = 0;
 	#startLine = 0;
 	#containerBreakToken = null;
@@ -77,25 +78,38 @@ export class FlexAlgorithm {
 	*layout() {
 		const isRowDirection =
 			this.#node.flexDirection === "row" || this.#node.flexDirection === "row-reverse";
-		if (!isRowDirection) return yield* this.layoutColumnFlow();
 		const token = this.#breakToken;
 		const hasOnlyOwnExtent = token?.hasSeenAllChildren && token.childBreakTokens.length === 0;
-		if (this.#node.children.length === 0 || token?.isComplete || hasOnlyOwnExtent) {
+		if (!isRowDirection || this.#node.children.length === 0 || token?.isComplete || hasOnlyOwnExtent) {
+			if (this.#node.hasFlexColumns) return yield* this.#layoutColumns();
 			return yield* new BlockContainerAlgorithm(this.#node, this.#constraintSpace, token).layout();
 		}
 
-		const flexLines = groupFlexLines(
-			this.#node.children,
-			this.#node.flexWrap,
-			this.#constraintSpace,
-			this.#node.columnGap ?? 0,
-		);
+		const flexLines = groupFlexLines(this.#node);
 		yield* this.layoutRowLines(flexLines);
-		return this.#buildOutput();
+		return yield* this.#buildOutput(flexLines.length);
+	}
+
+	/**
+	 * Lay out a wrapping column container. Block layout stacks the columns, so
+	 * the container is kept whole unless it is taller than the fragmentainer.
+	 */
+	*#layoutColumns() {
+		const node = this.#node;
+		const isWhole = !this.#breakToken && node.blockSize <= this.#constraintSpace.availableBlockSize;
+		const space = isWhole
+			? Object.assign(new ConstraintSpace(), this.#constraintSpace, {
+				availableBlockSize: Infinity,
+				fragmentainerBlockSize: Infinity,
+				fragmentationType: FRAGMENTATION_NONE,
+			})
+			: this.#constraintSpace;
+		const result = yield* new BlockContainerAlgorithm(node, space, this.#breakToken).layout();
+		if (!isWhole) result.breakScore = Math.max(result.breakScore, BreakScore.VIOLATING_BREAK_AVOID);
+		return result;
 	}
 
 	*layoutRowLines(flexLines) {
-		yield* this.#resumeAbsoluteChildren();
 		const rowGap = this.#node.rowGap ?? 0;
 		for (let lineIdx = this.#startLine; lineIdx < flexLines.length; lineIdx++) {
 			const lineItems = flexLines[lineIdx];
@@ -111,15 +125,10 @@ export class FlexAlgorithm {
 					: null;
 
 			// Lay out this flex line as parallel flows (table-row pattern)
-			const absBefore = this.#absoluteBreakTokens.length;
 			const lineResult = yield* this.layoutFlexLine(lineItems, this.#blockOffset, lineBreakToken);
 
-			if (
-				this.#lineFragments.some((fragment) => !fragment.isAbsolute) &&
-				lineResult.breakScore > BreakScore.PERFECT
-			) {
+			if (this.#lineFragments.length > 0 && lineResult.breakScore > BreakScore.PERFECT) {
 				for (const item of lineItems) this.#node.context.handlers.discardLayout(item);
-				this.#absoluteBreakTokens.length = absBefore;
 				this.#blockOffset -= rowGap;
 				this.#hasSeenAllChildren = false;
 				this.#containerBreakToken = this.#buildContainerBreakTokenForLine(lineIdx, [], lineItems[0]);
@@ -141,67 +150,27 @@ export class FlexAlgorithm {
 
 			if (lineIdx + 1 >= flexLines.length) break;
 
+			const nextItems = flexLines[lineIdx + 1];
+			const forcedBreak = forcedBreakBetween(lineItems, nextItems);
+
 			// Class A break between flex lines: if next line doesn't fit, bail.
 			// The gutter is suppressed at the break, as between grid tracks
 			// (CSS Grid 2 §11.1).
 			if (
 				this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE &&
-				this.#blockOffset + rowGap >=
-					this.#constraintSpace.availableBlockSize - this.#reservedBoxEnd()
+				(forcedBreak || this.#blockOffset + rowGap >=
+					this.#constraintSpace.availableBlockSize - this.#reservedBoxEnd())
 			) {
 				this.#hasSeenAllChildren = false;
 				this.#containerBreakToken = this.#buildContainerBreakTokenForLine(
 					lineIdx + 1,
-					[],
-					flexLines[lineIdx + 1][0],
+					forcedBreak ? [forcedBreak] : [],
+					nextItems[0],
 				);
 				break;
 			}
 			this.#blockOffset += rowGap;
 		}
-
-		if (this.#absoluteBreakTokens.length > 0) {
-			if (this.#containerBreakToken) {
-				this.#containerBreakToken.childBreakTokens.push(...this.#absoluteBreakTokens);
-			} else {
-				this.#containerBreakToken = this.#buildContainerBreakTokenForLine(
-					flexLines.length,
-					[...this.#absoluteBreakTokens],
-				);
-			}
-		}
-	}
-
-	*#resumeAbsoluteChildren() {
-		for (const token of this.#breakToken?.childBreakTokens ?? []) {
-			if (!token.isAbsolute) continue;
-			const item = token.node;
-			const itemConstraint = new ConstraintSpace({
-				availableInlineSize: item.inlineSize ?? this.#constraintSpace.availableInlineSize,
-				availableBlockSize: this.#constraintSpace.availableBlockSize,
-				fragmentainerBlockSize: this.#constraintSpace.fragmentainerBlockSize,
-				blockOffsetInFragmentainer: this.#constraintSpace.blockOffsetInFragmentainer,
-				containingBlockOffset: this.#constraintSpace.blockOffsetInFragmentainer,
-				fragmentationType: this.#constraintSpace.fragmentationType,
-			});
-			const result = yield* layoutItem(item, itemConstraint, token);
-			if (!result.fragment) continue;
-			result.fragment.isAbsolute = true;
-			this.#lineFragments.push(result.fragment);
-			if (result.breakToken) {
-				result.breakToken.isAbsolute = true;
-				this.#absoluteBreakTokens.push(result.breakToken);
-			}
-		}
-	}
-
-	#containingBlockOffset() {
-		if (!this.#node.establishesAbsoluteContainingBlock) {
-			return this.#constraintSpace.containingBlockOffset;
-		}
-		if (this.#isAtBlockEnd) return this.#constraintSpace.blockOffsetInFragmentainer;
-		const borderStart = this.#breakToken?.consumedBlockSize ? 0 : this.#node.borderBlockStart || 0;
-		return this.#constraintSpace.blockOffsetInFragmentainer + borderStart;
 	}
 
 	*layoutFlexLine(lineItems, blockOffset, lineBreakToken = null) {
@@ -219,10 +188,6 @@ export class FlexAlgorithm {
 
 		for (let i = 0; i < itemCount; i++) {
 			const item = lineItems[i];
-			if (lineBreakToken && item.isAbsolutelyPositioned) {
-				itemBreakTokens.push(null);
-				continue;
-			}
 			const itemBreakToken = findChildBreakToken(lineBreakToken, item);
 			const effectiveItemBreakToken = itemBreakToken?.isBreakBefore ? null : itemBreakToken;
 			// Margins adjoining a break are truncated (CSS Fragmentation §5.2):
@@ -239,8 +204,9 @@ export class FlexAlgorithm {
 				),
 				fragmentainerBlockSize: this.#constraintSpace.fragmentainerBlockSize,
 				blockOffsetInFragmentainer: itemOffset,
-				containingBlockOffset: this.#containingBlockOffset(),
+				containingBlockOffset: containingBlockOffset(this.#node, this.#constraintSpace, this.#breakToken),
 				fragmentationType: this.#constraintSpace.fragmentationType,
+				isNewFormattingContext: true,
 				fragmentainerContentStart:
 					this.#constraintSpace.isAtFragmentainerStart && this.#lineFragments.length === 0
 						? itemOffset
@@ -257,17 +223,6 @@ export class FlexAlgorithm {
 
 			itemFragments.push(result.fragment);
 			const marginEnd = result.breakToken ? 0 : item.marginBlockEnd || 0;
-			// An absolutely positioned child is not an item and takes no space (CSS Flexbox §4.1).
-			if (item.isAbsolutelyPositioned) {
-				result.fragment.isAbsolute = true;
-				if (result.breakToken) {
-					result.breakToken.isAbsolute = true;
-					this.#absoluteBreakTokens.push(result.breakToken);
-				}
-				itemBreakTokens.push(null);
-				continue;
-			}
-
 			maxItemBlockSize = Math.max(
 				maxItemBlockSize,
 				marginStart + result.fragment.blockSize + marginEnd,
@@ -290,7 +245,7 @@ export class FlexAlgorithm {
 		// Parallel flow rule: completed items need isAtBlockEnd tokens
 		if (anyBroke) {
 			for (let i = 0; i < itemBreakTokens.length; i++) {
-				if (itemBreakTokens[i] === null && !lineItems[i].isAbsolutelyPositioned) {
+				if (itemBreakTokens[i] === null) {
 					const doneToken = new BlockBreakToken(lineItems[i]);
 					doneToken.isAtBlockEnd = true;
 					doneToken.hasSeenAllChildren = true;
@@ -315,44 +270,6 @@ export class FlexAlgorithm {
 		}
 
 		return { fragment: lineFragment, breakToken: lineToken, anyBroke, breakScore };
-	}
-
-	*layoutColumnFlow() {
-		const flowThread = new FlowThreadNode(this.#node);
-
-		const contentToken = this.#breakToken?.childBreakTokens?.[0] ?? null;
-		let space = this.#constraintSpace;
-		if (this.#node.establishesAbsoluteContainingBlock) {
-			space = Object.assign(new ConstraintSpace(), space, {
-				containingBlockOffset: this.#containingBlockOffset(),
-			});
-		}
-		const result = yield new LayoutRequest(flowThread, space, contentToken);
-
-		const fragment = new Fragment(
-			this.#node,
-			result.fragment.blockSize,
-			result.fragment.childFragments,
-		);
-		fragment.inlineSize = this.#constraintSpace.availableInlineSize;
-
-		if (result.breakToken) {
-			const containerToken = new BlockBreakToken(this.#node);
-			containerToken.consumedBlockSize =
-				(this.#breakToken?.consumedBlockSize || 0) + result.fragment.blockSize;
-			containerToken.sequenceNumber = (this.#breakToken?.sequenceNumber ?? -1) + 1;
-			containerToken.childBreakTokens = [result.breakToken];
-			containerToken.hasSeenAllChildren = result.breakToken.hasSeenAllChildren;
-			containerToken.isAtBlockEnd = result.breakToken.isAtBlockEnd;
-			containerToken.algorithmData = { type: ALGORITHM_FLEX, flexLineIndex: 0, resumeItem: null };
-			fragment.breakToken = containerToken;
-		}
-
-		const { fragmentationType } = this.#constraintSpace;
-		const breakScore = result.breakToken
-			? applyBreakInsideAvoid(this.#node, result.breakScore, fragmentationType)
-			: BreakScore.PERFECT;
-		return { fragment, breakToken: fragment.breakToken || null, breakScore };
 	}
 
 	/**
@@ -407,7 +324,7 @@ export class FlexAlgorithm {
 
 	#hasPlacedContent() {
 		return this.#lineFragments.some(
-			(line) => !line.isAbsolute && (line.blockSize > 0 || line.childFragments.some((f) => f.breakToken?.isAtBlockEnd)),
+			(line) => line.blockSize > 0 || line.childFragments.some((f) => f.breakToken?.isAtBlockEnd),
 		);
 	}
 
@@ -424,9 +341,10 @@ export class FlexAlgorithm {
 	 * (CSS2 §10.7, CSS Fragmentation §2.1 & §5.3).
 	 *
 	 * @param {boolean} contentDone - Whether all in-flow lines completed
+	 * @param {number} lineCount - Index the container resumes at once every line is placed
 	 * @returns {boolean} Whether this box broke inside its own remaining extent
 	 */
-	#applyBlockSize(contentDone) {
+	#applyBlockSize(contentDone, lineCount) {
 		if (this.#breakToken?.continuesAsOverflow) {
 			this.#blockOffset = 0;
 			return false;
@@ -450,7 +368,8 @@ export class FlexAlgorithm {
 		const autoMax = Math.max(limits.min, limits.max);
 		if (explicitUsed == null && Number.isFinite(autoMax)) {
 			const maxRemaining = Math.max(0, autoMax - consumed);
-			if (this.#blockOffset >= maxRemaining) {
+			// A broken box fills the fragmentainer (CSS Fragmentation §5.3), up to its maximum.
+			if (this.#blockOffset >= maxRemaining || (!contentDone && maxRemaining <= availableBlockSize)) {
 				this.#hasFixedBlockSize = true;
 				this.#blockOffset = maxRemaining;
 				if (!contentDone) this.#isAtBlockEnd = true;
@@ -480,7 +399,7 @@ export class FlexAlgorithm {
 			if (explicitUsed == null) return false;
 			this.#blockOffset = availableBlockSize;
 			if (!this.#containerBreakToken) {
-				this.#containerBreakToken = this.#buildContainerBreakTokenForLine(0, []);
+				this.#containerBreakToken = this.#buildContainerBreakTokenForLine(lineCount, []);
 				this.#containerBreakToken.hasSeenAllChildren = true;
 			}
 			this.#needsBlockClip = true;
@@ -497,14 +416,14 @@ export class FlexAlgorithm {
 		const contentExtent = this.#blockOffset - this.#boxEnd;
 		this.#blockOffset = Math.max(availableBlockSize, contentExtent);
 		if (!this.#containerBreakToken) {
-			this.#containerBreakToken = this.#buildContainerBreakTokenForLine(0, []);
+			this.#containerBreakToken = this.#buildContainerBreakTokenForLine(lineCount, []);
 			this.#containerBreakToken.hasSeenAllChildren = true;
 		}
 		this.#needsBlockClip = true;
 		return true;
 	}
 
-	#buildOutput() {
+	*#buildOutput(lineCount) {
 		const { fragmentationType } = this.#constraintSpace;
 		const consumed = this.#breakToken?.consumedBlockSize || 0;
 		const contentDone = this.#inFlowContentDone();
@@ -513,7 +432,7 @@ export class FlexAlgorithm {
 			this.#blockOffset += this.#boxEnd;
 		}
 
-		const didSelfBreak = this.#applyBlockSize(contentDone);
+		const didSelfBreak = this.#applyBlockSize(contentDone, lineCount);
 
 		if (!didSelfBreak && this.#containerBreakToken && !this.#hasPlacedContent()) {
 			this.#blockOffset = 0;
@@ -523,10 +442,21 @@ export class FlexAlgorithm {
 		fragment.inlineSize = this.#constraintSpace.availableInlineSize;
 		fragment.hasFixedBlockSize = this.#hasFixedBlockSize;
 		fragment.needsBlockClip = this.#needsBlockClip;
+		const isAtBlockEnd = !didSelfBreak && (this.#isAtBlockEnd || contentDone);
+		const absoluteTokens = yield* layoutAbsoluteChildren(
+			fragment,
+			this.#constraintSpace,
+			this.#breakToken,
+			!isAtBlockEnd,
+		);
+		if (absoluteTokens.length > 0) {
+			this.#containerBreakToken ??= this.#buildContainerBreakTokenForLine(lineCount, []);
+			this.#containerBreakToken.childBreakTokens.push(...absoluteTokens);
+		}
 		if (this.#containerBreakToken) {
 			this.#containerBreakToken.consumedBlockSize = consumed + this.#blockOffset;
 			this.#containerBreakToken.hasSeenAllChildren = this.#hasSeenAllChildren;
-			if (!didSelfBreak && (this.#isAtBlockEnd || contentDone)) {
+			if (isAtBlockEnd) {
 				this.#containerBreakToken.isAtBlockEnd = true;
 				// A break between lines carries no line token; keep a break-before
 				// token so continuesAsOverflow stays true and isComplete stays false.
@@ -539,7 +469,7 @@ export class FlexAlgorithm {
 					];
 				}
 			}
-			fragment.breakToken = this.#containerBreakToken;
+			if (!isClippedAway(this.#containerBreakToken)) fragment.breakToken = this.#containerBreakToken;
 		}
 		const breakScore = fragment.breakToken
 			? applyBreakInsideAvoid(this.#node, this.#breakScore, fragmentationType)
@@ -553,8 +483,9 @@ export class FlexAlgorithm {
  * For nowrap: all items on one line.
  * For wrap: split when cumulative inline size exceeds available space.
  */
-function groupFlexLines(children, flexWrap, constraintSpace, gap) {
-	if (flexWrap === "nowrap") {
+function groupFlexLines(node) {
+	const children = node.children.filter((child) => !child.isAbsolutelyPositioned);
+	if (node.flexWrap === "nowrap") {
 		return [children];
 	}
 
@@ -565,15 +496,12 @@ function groupFlexLines(children, flexWrap, constraintSpace, gap) {
 	const lines = [];
 	let currentLine = [];
 	let currentWidth = 0;
-	let hasItem = false;
-	const available = constraintSpace.availableInlineSize;
+	const available = node.inlineSize - node.edges.inlineStart - node.edges.inlineEnd;
+	const gap = node.columnGap ?? 0;
 
 	for (const child of children) {
-		if (child.isAbsolutelyPositioned) {
-			currentLine.push(child);
-			continue;
-		}
-		const itemWidth = child.inlineSize ?? available / children.length;
+		const itemWidth = (child.inlineSize ?? available / children.length) + (child.marginInlineSize ?? 0);
+		const hasItem = currentLine.length > 0;
 		const cumulative = hasItem ? currentWidth + gap + itemWidth : itemWidth;
 		if (hasItem && cumulative > available + 0.5) {
 			lines.push(currentLine);
@@ -583,7 +511,6 @@ function groupFlexLines(children, flexWrap, constraintSpace, gap) {
 			currentLine.push(child);
 			currentWidth = cumulative;
 		}
-		hasItem = true;
 	}
 
 	if (currentLine.length > 0) lines.push(currentLine);

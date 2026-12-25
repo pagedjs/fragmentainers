@@ -962,6 +962,20 @@ const SHELL_HTML =
 	"<ol><li>alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi</li></ol>";
 
 test.describe("block-start decorations across fragmentainers", () => {
+	test("a sliced box is rounded only at its own start and end", async ({ page }) => {
+		const radii = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync("p { margin: 0; font: 16px/20px monospace; border: 1px solid; border-radius: 8px; }");
+			const template = document.createElement("template");
+			template.innerHTML = `<p>${"line<br>".repeat(8)}</p>`;
+			const pages = [...new Fragmenter(template.content, { width: 200, height: 70, styles: [sheet] })];
+			document.body.append(...pages);
+			return pages.map((el) => getComputedStyle(el.querySelector("p")).borderRadius);
+		});
+		expect(radii).toEqual(["8px 8px 0px 0px", "0px", "0px 0px 8px 8px"]);
+	});
+
 	test("a box whose first slice is an empty shell resumes without data-split-from", async ({
 		page,
 	}) => {
@@ -1155,5 +1169,26 @@ test("inline content can start inside an element without a clone map", async ({ 
 		Fragment.buildInlineContent(items, text, 6, text.length, host);
 		return host.innerHTML;
 	});
-	expect(html).toBe("<b>world</b>");
+	expect(html).toBe("<b data-inline-split-from=\"\">world</b>");
+});
+
+test("a canvas keeps its drawing", async ({ page }) => {
+	const pixels = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const content = document.createElement("div");
+		content.innerHTML = `
+			<canvas width="10" height="10" style="display: block"></canvas>
+			<p>text <canvas width="10" height="10"></canvas></p>
+			<canvas width="0" height="10"></canvas>`;
+		for (const canvas of content.querySelectorAll("canvas")) {
+			const context = canvas.getContext("2d");
+			context.fillStyle = "rgb(255, 0, 0)";
+			context.fillRect(0, 0, 10, 10);
+		}
+		const [fragment] = new Fragmenter(content, { width: 200, height: 200, styles: [] });
+		return Array.from(fragment.querySelectorAll('canvas[width="10"]'), (canvas) => [
+			...canvas.getContext("2d").getImageData(5, 5, 1, 1).data,
+		]);
+	});
+	expect(pixels).toEqual([[255, 0, 0, 255], [255, 0, 0, 255]]);
 });

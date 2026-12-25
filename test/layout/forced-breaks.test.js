@@ -306,4 +306,43 @@ test.describe("Phase 8: Forced breaks", () => {
 
 		expect(result.pageCount).toBe(1);
 	});
+
+	test("a forced break where the page has no room left keeps the margin after it", async ({ page }) => {
+		const offsets = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const offsetAfter = (height) => {
+				const template = document.createElement("template");
+				template.innerHTML = `<main>
+					<div style="height:${height}px"></div>
+					<div style="height:50px;margin-top:80px;break-before:page"></div>
+				</main>`;
+				const flow = new Fragmenter(template.content, { width: 300, height: 300 });
+				flow.flow();
+				const [main] = flow.fragments[1].childFragments;
+				flow.destroy();
+				return main.childFragments[0].blockOffset;
+			};
+			return { marginOverflows: offsetAfter(260), pageIsFull: offsetAfter(300) };
+		});
+
+		expect(offsets).toEqual({ marginOverflows: 80, pageIsFull: 80 });
+	});
+});
+
+test("break-after on a last child propagates to the boxes it ends", async ({ page }) => {
+	const pages = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync("@page { size: 300px } .last { break-after: page }");
+		const content = document.createRange().createContextualFragment(`
+			<section><div><p>one</p><p class="last">two</p></div></section>
+			<section><p>three</p><p class="last">four</p></section>
+		`);
+		const flow = new Fragmenter(content, { styles: [sheet] });
+		document.body.append(...flow);
+		const text = [...document.querySelectorAll("fragment-container")].map((el) => el.textContent.replace(/\s+/g, " ").trim());
+		flow.destroy();
+		return text;
+	});
+	expect(pages).toEqual(["onetwo", "threefour"]);
 });

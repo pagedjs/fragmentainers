@@ -336,10 +336,7 @@ export class PseudoElements {
 		if (!this.#hosts) return { before: "*", after: "*" };
 		const selectors = {};
 		for (const which of PSEUDOS) {
-			const own = [...this.#hosts[which]];
-			const other = this.#hosts[which === "before" ? "after" : "before"];
-			if (other.size > 0) own.push(`q:is(${[...other].join(", ")})`);
-			selectors[which] = own.length > 0 ? own.join(", ") : null;
+			selectors[which] = this.#hosts[which].size > 0 ? [...this.#hosts[which]].join(", ") : null;
 		}
 		return selectors;
 	}
@@ -379,11 +376,14 @@ function readPseudo(entry) {
 	const content = pseudoStyle.content;
 	entry.text = null;
 	if (!content || content === "none" || content === "normal") return;
+	// The UA stylesheet gives `q` its marks, which the browser draws.
+	if (entry.el.localName === "q" && /^(?:open|close)-quote$/.test(content)) return;
 	entry.text = parseContentValue(content).text;
+	entry.quotes = content.includes(entry.which === "before" ? "open-quote" : "close-quote");
 	entry.display = pseudoStyle.display;
 }
 
-function materializePseudo({ el, which, synthetic, text, display, relocates }) {
+function materializePseudo({ el, which, synthetic, text, quotes, display, relocates }) {
 	if (!relocates) {
 		synthetic.textContent = text;
 		if (display && display !== "inline") {
@@ -397,5 +397,5 @@ function materializePseudo({ el, which, synthetic, text, display, relocates }) {
 		}
 	}
 
-	el.setAttribute(`data-frag-resolved-${which}`, "");
+	el.setAttribute(`data-frag-resolved-${which}`, quotes ? "quote" : "");
 }

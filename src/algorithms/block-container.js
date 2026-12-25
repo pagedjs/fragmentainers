@@ -1,9 +1,12 @@
-import { edgeChild, edgePage, propagatedBreakBefore } from "../layout/break-propagation.js";
+import { containingBlockOffset } from "./absolute-children.js";
+import { edgeChild, edgePage, propagatedBreakAfter, propagatedBreakBefore } from "../layout/break-propagation.js";
 import {
 	BlockBreakToken,
 	findChildBreakToken,
+	hasOnlyForcedInFlowBreaks,
 	isAvoidBreakValue,
 	isForcedBreakValue,
+	resumedSpanner,
 } from "../fragmentation/tokens.js";
 import {
 	ConstraintSpace,
@@ -15,6 +18,7 @@ import { LayoutOffer, LayoutRequest } from "../layout/layout-request.js";
 import {
 	childBlockAdvance,
 	getMonolithicBlockSize,
+	isClippedAway,
 	isMonolithic,
 	MIN_CHILDREN_FOR_ESTIMATE,
 } from "../layout/layout-helpers.js";
@@ -27,6 +31,7 @@ import {
 } from "../fragmentation/break-scoring.js";
 import { BOX_DECORATION_CLONE } from "../layout/layout-node.js";
 import { MarginState, firstThroughCollapseChild, isSelfCollapsing } from "../layout/margin-collapsing.js";
+import { hasFloat } from "../measurement/used-content.js";
 
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 /** @import { NodeLayout } from "../handlers/registry.js" */
@@ -83,6 +88,7 @@ export class BlockContainerAlgorithm {
 	#hasSeenAllChildren = false;
 	#isAtBlockEnd = false;
 	#hasFixedBlockSize = false;
+	#isPastMinimum = false;
 
 	// The box's own block insets (padding + border) and how breaks treat them
 	#containerBoxStart = 0;
@@ -91,6 +97,8 @@ export class BlockContainerAlgorithm {
 
 	// Derived from #node/#constraintSpace during #setup, used in layoutChildren + #finalize
 	#tableSpacing = 0;
+	// The child a handler places after the others, on every fragment of the box.
+	#trailing = null;
 	#childGap = 0;
 	#containerOffsetInFragmentainer = 0;
 	#cachedBlockSizeLimits = null;
@@ -146,6 +154,7 @@ export class BlockContainerAlgorithm {
 		yield* this.runBeforeChildren();
 		const stoppedAt = yield* this.layoutChildren();
 		if (stoppedAt) return yield* this.#layoutToEarlyBreak(stoppedAt);
+		if (this.#trailing && this.#hasPlacedContent()) yield* this.#layoutTrailing();
 		return this.#finalize();
 	}
 
@@ -221,7 +230,10 @@ export class BlockContainerAlgorithm {
 			return { specified: null, min: 0, max: Infinity };
 		}
 		const limits = node.blockSizeLimits();
-		if (node.isTable || node.isTableSection) {
+		// The columns of a flex container are stacked here, so its height does
+		// not cap them either.
+		const stacksColumns = node.hasFlexColumns && this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE;
+		if (node.isTable || node.isTableSection || stacksColumns) {
 			// CSS2 §17.5.3: the height of a table or a row group is a minimum,
 			// never a cap on its rows. min/max-height behavior on them is
 			// undefined, so do not turn a maximum into fixed-size parallel
@@ -293,8 +305,8 @@ export class BlockContainerAlgorithm {
 	 * block-end counts: its extent is placed, on this fragmentainer or an
 	 * earlier one.
 	 */
-	#hasPlacedContent() {
-		return this.#childFragments.some(
+	#hasPlacedContent(fragments = this.#childFragments) {
+		return fragments.some(
 			(f) => !f.isAbsolute && (f.blockSize > 0 || f.breakToken?.isAtBlockEnd),
 		);
 	}
@@ -363,11 +375,14 @@ export class BlockContainerAlgorithm {
 		const intrinsic = (node.isTableCell ? node.intrinsicBlockSize : node.blockSize) || 0;
 		// Monolithic content is normally placed whole or pushed by the parent;
 		// slicing its rendering is the page-mode last resort of §4.4.
-		return this.#layoutExtent(
-			intrinsic - consumed,
-			consumed,
-			this.#constraintSpace.fragmentationType === FRAGMENTATION_PAGE,
-		);
+		return {
+			...this.#layoutExtent(
+				intrinsic - consumed,
+				consumed,
+				this.#constraintSpace.fragmentationType === FRAGMENTATION_PAGE,
+			),
+			breakScore: BreakScore.LAST_RESORT,
+		};
 	}
 
 	#layoutLeaf() {
@@ -384,7 +399,7 @@ export class BlockContainerAlgorithm {
 	#layoutRemainingExtent() {
 		const node = this.#node;
 		const consumed = this.#breakToken.consumedBlockSize;
-		const extent = this.#ownExtent() ?? node.blockSize ?? 0;
+		const extent = this.#ownExtent() ?? (node.isTableCell ? node.intrinsicBlockSize : node.blockSize) ?? 0;
 		const remaining = extent - consumed;
 		if (remaining <= 0) return this.#buildEmptyFragment();
 		// A clone continuation wraps the rest of the box in its own
@@ -434,6 +449,7 @@ export class BlockContainerAlgorithm {
 		if (this.#tableSpacing > 0 && node.isTable && contentDone) {
 			this.#blockOffset += this.#tableSpacing;
 		}
+		if (contentDone) this.#blockOffset += node.collapsedBorderOverhang || 0;
 
 		// CSS2 §10.6.7: the root of a formatting context contains its floats.
 		if (this.#ownsFloats && this.#floatContext.ends.length > 0) {
@@ -457,13 +473,15 @@ export class BlockContainerAlgorithm {
 		// case where children were placed but all have zero blockSize (e.g.
 		// an <li> whose inline content had no room for even one line of text).
 		if (this.#childBreakTokens.some((token) => !token.isAbsolute) && !this.#hasPlacedContent()) {
-			this.#blockOffset = 0;
-			this.#pushAbsoluteChildren();
+			this.#blockOffset = this.#mustPlaceInset() ? this.#containerBoxStart : 0;
+			const isForced = this.#childBreakTokens.some((token) => hasOnlyForcedInFlowBreaks(token));
+			if (this.#blockOffset === 0 && !isForced) this.#pushAbsoluteChildren();
 		}
 
 		const fragment = new Fragment(node, this.#blockOffset, this.#childFragments);
 		fragment.inlineSize = constraintSpace.availableInlineSize;
-		fragment.hasFixedBlockSize = this.#hasFixedBlockSize;
+		fragment.hasFixedBlockSize = this.#hasFixedBlockSize || this.#ownExtent() !== null;
+		fragment.isPastMinimum = this.#isPastMinimum;
 		fragment.collapsedMarginStart = constraintSpace.collapsedMarginStart;
 		fragment.removedChildren = this.#removedChildren;
 		fragment.bodyMarginOffset = this.#margins.bodyMarginOffset;
@@ -493,10 +511,11 @@ export class BlockContainerAlgorithm {
 			containerToken.sequenceNumber = (breakToken?.sequenceNumber ?? -1) + 1;
 			containerToken.childBreakTokens = this.#childBreakTokens;
 			containerToken.hasSeenAllChildren = this.#hasSeenAllChildren;
-			containerToken.isDeferred = contentDone && !this.#isAtBlockEnd && this.#holdsDeferred;
-			containerToken.isAtBlockEnd =
-				this.#isAtBlockEnd || (contentDone && !containerToken.isDeferred);
-			fragment.breakToken = containerToken;
+			const isWaiting = contentDone && !this.#isAtBlockEnd && this.#holdsDeferred;
+			// CSS2 §10.6.7: the root of a formatting context contains its floats.
+			containerToken.isDeferred = isWaiting && !(this.#ownsFloats && hasFloat(containerToken));
+			containerToken.isAtBlockEnd = this.#isAtBlockEnd || (contentDone && !isWaiting);
+			if (!isClippedAway(containerToken)) fragment.breakToken = containerToken;
 		}
 
 		if (breakToken || fragment.breakToken) this.#recordTableGrid(fragment);
@@ -524,7 +543,7 @@ export class BlockContainerAlgorithm {
 		);
 		const tokens = pushed.map(({ node }) => {
 			this.#node.context.handlers.discardLayout(node);
-			return findChildBreakToken(this.#breakToken, node) ?? this.#absoluteTokenBefore(node);
+			return findChildBreakToken(this.#breakToken, node) ?? BlockBreakToken.createBreakBefore(node);
 		});
 		const { children } = this.#node;
 		this.#childBreakTokens = [...tokens, ...waiting].sort(
@@ -590,7 +609,10 @@ export class BlockContainerAlgorithm {
 		const autoMax = Math.max(limits.min, limits.max);
 		if (explicitUsed == null && Number.isFinite(autoMax)) {
 			const maxRemaining = this.#remainingExtent(autoMax);
-			if (this.#blockOffset >= maxRemaining) {
+			// A broken box fills the fragmentainer (§5.3), up to its maximum.
+			const isFilled =
+				!contentDone && this.#hasPlacedContent() && maxRemaining <= this.#constraintSpace.availableBlockSize;
+			if (this.#blockOffset >= maxRemaining || isFilled) {
 				this.#hasFixedBlockSize = true;
 				this.#blockOffset = maxRemaining;
 				this.#isAtBlockEnd = !contentDone;
@@ -602,11 +624,12 @@ export class BlockContainerAlgorithm {
 			const boxStart = this.#isClone || !this.#hasConsumedExtent() ? this.#containerBoxStart : 0;
 			const boxEnd = this.#includesBoxEnd(contentDone) ? this.#containerBoxEnd : 0;
 			const contentHeight = this.#blockOffset - boxStart - boxEnd;
-			// The measurement covers the whole box, so only a first fragment can
+			// The measurement covers the whole box, so only an unbroken one can
 			// be floored to it.
 			if (
 				contentHeight === 0 &&
 				this.#childFragments.length > 0 &&
+				this.#childBreakTokens.length === 0 &&
 				node.element &&
 				!this.#breakToken &&
 				!hasHandlerLayout({
@@ -652,7 +675,10 @@ export class BlockContainerAlgorithm {
 		}
 
 		if (this.#blockOffset >= remaining) {
-			if (!this.#hasFixedBlockSize) return null;
+			if (!this.#hasFixedBlockSize) {
+				this.#isPastMinimum = contentDone && this.#blockOffset > remaining;
+				return null;
+			}
 			// A top-of-fragmentainer child can make progress beyond both the
 			// fragmentainer and this box's remaining extent. Break the box at
 			// the fragmentainer edge and carry the child token forward; never
@@ -689,8 +715,8 @@ export class BlockContainerAlgorithm {
 	}
 
 	#enterFloatContext() {
-		const { floatContext } = this.#constraintSpace;
-		const isRoot = !floatContext || this.#node.establishesBlockFormattingContext;
+		const { floatContext, isNewFormattingContext } = this.#constraintSpace;
+		const isRoot = !floatContext || isNewFormattingContext || this.#node.establishesBlockFormattingContext;
 		this.#ownsFloats = isRoot;
 		this.#floatContext = isRoot ? { delta: floatContext?.delta ?? null, ends: [], pushedSides: new Set() } : floatContext;
 		if (!isRoot) {
@@ -717,7 +743,7 @@ export class BlockContainerAlgorithm {
 		const context = this.#floatContext;
 		if (context.ends.length > 0) return context.delta;
 		const { element, context: { axes } } = this.#node;
-		const { floatContext, collapsedThrough } = this.#constraintSpace;
+		const { floatContext, isNewFormattingContext, collapsedThrough } = this.#constraintSpace;
 		// Margins collapse through an empty box, so its position says nothing.
 		const previous = this.#childFragments.findLast(({ node, blockSize }) => !node.isOutOfFlow && blockSize > 0);
 		const end = this.#containerOffsetInFragmentainer + this.#blockOffset;
@@ -726,11 +752,14 @@ export class BlockContainerAlgorithm {
 			context.delta = lastLine - end + previous.childFragments.at(-1).blockSize;
 		} else if (previous?.node.element) {
 			context.delta = axes.blockEnd(previous.node.element.getBoundingClientRect()) - end;
-		} else if (floatContext && !this.#breakToken) {
+		} else if ((floatContext || isNewFormattingContext) && element && !this.#breakToken) {
 			context.delta = axes.blockStart(element.getBoundingClientRect()) - this.#containerOffsetInFragmentainer - collapsedThrough;
 		} else {
-			// The page starts with the float, and is measured from its start.
-			context.delta ??= measuredPageStart(float.element, axes) - (this.#constraintSpace.fragmentainerContentStart || 0);
+			// A table is measured with the rows and content of earlier pages, so
+			// only the float itself tells where a continuation starts.
+			context.delta ??= floatContext || this.#breakToken
+				? axes.blockStart(float.element.getBoundingClientRect()) - (float.marginBlockStart || 0) - end
+				: measuredPageStart(float.element, axes) - (this.#constraintSpace.fragmentainerContentStart || 0);
 		}
 		return context.delta;
 	}
@@ -752,7 +781,7 @@ export class BlockContainerAlgorithm {
 		const marginStart = resumed ? 0 : child.marginBlockStart || 0;
 		const measured = axes.blockStart(rect) - marginStart;
 		const contentStart = this.#constraintSpace.fragmentainerContentStart || 0;
-		const start = resumed ? contentStart : measured - this.#pageOffset(child);
+		const start = resumed ? this.#containerOffsetInFragmentainer : measured - this.#pageOffset(child);
 		if (resumed && context.delta === null) {
 			const visibleStart = axes.blockStart(rect) +
 				(resumed.childBreakTokens.length === 0 ? resumed.consumedBlockSize : 0);
@@ -821,7 +850,11 @@ export class BlockContainerAlgorithm {
 		const { axes } = this.#node.context;
 		if (child.isInlineNode) {
 			const measured = this.#measuredLineStart(child);
-			if (measured !== null) this.#blockOffset = measured - context.delta - this.#containerOffsetInFragmentainer;
+			if (measured !== null) {
+				const start = measured - context.delta - this.#containerOffsetInFragmentainer;
+				// Text can be measured above the place where its box resumes.
+				this.#blockOffset = this.#breakToken ? Math.max(this.#blockOffset, start) : start;
+			}
 			return;
 		}
 		const isMoved = child.establishesBlockFormattingContext || (child.styleMap.get("clear")?.value ?? "none") !== "none";
@@ -857,8 +890,8 @@ export class BlockContainerAlgorithm {
 		this.#tableSpacing = node.borderSpacingBlock;
 
 		// Top-edge border-spacing: gap before the first row/section in the table.
-		// Only on the first fragment (continuation fragments start at the break).
-		if (this.#tableSpacing > 0 && node.isTable && !breakToken) {
+		// Only on the first fragment with any extent: continuations start at the break.
+		if (this.#tableSpacing > 0 && node.isTable && !this.#hasConsumedExtent()) {
 			this.#blockOffset += this.#tableSpacing;
 		}
 
@@ -881,16 +914,34 @@ export class BlockContainerAlgorithm {
 		if (!descriptors || descriptors.length === 0) return;
 
 		for (const descriptor of descriptors) {
-			const cs =
-				descriptor.constraintSpace ?? unfragmentedSpace(this.#constraintSpace.availableInlineSize);
-			const result = yield new LayoutRequest(descriptor.child, cs, null);
-			if (descriptor.isRepeated) result.fragment.isRepeated = true;
-			if (descriptor.child.blockSize > result.fragment.blockSize) {
-				result.fragment.blockSize = descriptor.child.blockSize;
+			if (descriptor.isAtEnd) {
+				this.#trailing = descriptor;
+			} else {
+				yield* this.#layoutDescribed(descriptor);
+				this.#blockOffset += this.#tableSpacing;
 			}
-			this.#childFragments.push(result.fragment);
-			this.#blockOffset += result.fragment.blockSize;
 		}
+	}
+
+	*#layoutDescribed(descriptor) {
+		const cs =
+			descriptor.constraintSpace ?? unfragmentedSpace(this.#constraintSpace.availableInlineSize);
+		const result = yield new LayoutRequest(descriptor.child, cs, null);
+		if (descriptor.isRepeated) result.fragment.isRepeated = true;
+		if (descriptor.child.blockSize > result.fragment.blockSize) {
+			result.fragment.blockSize = descriptor.child.blockSize;
+		}
+		this.#childFragments.push(result.fragment);
+		this.#blockOffset += result.fragment.blockSize;
+		return result.fragment;
+	}
+
+	*#layoutTrailing() {
+		// The spacing after the last row is there only when its section ended.
+		const last = this.#childFragments.at(-1);
+		this.#blockOffset = last.blockOffset + last.blockSize + this.#tableSpacing;
+		const fragment = yield* this.#layoutDescribed(this.#trailing);
+		fragment.blockOffset = this.#blockOffset - fragment.blockSize;
 	}
 
 	/**
@@ -906,20 +957,50 @@ export class BlockContainerAlgorithm {
 		return (
 			this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE &&
 			this.#blockOffset >= this.#constraintSpace.availableBlockSize &&
-			this.#childFragments.some((child) => !child.isAbsolute)
+			this.#childFragments.some((child) => !child.isAbsolute && !child.isRepeated)
 		);
 	}
 
+	#sizeLeft(child) {
+		const token = findChildBreakToken(this.#breakToken, child);
+		if (!child.isInlineNode) return child.blockSize - (token?.consumedBlockSize ?? 0);
+		const { count, blockStarts } = child.measureLines();
+		const placed = token ? this.#breakToken.consumedBlockSize - this.#containerBoxStart : 0;
+		return count > 0 ? blockStarts.at(-1) - blockStarts[0] + child.lineHeight - placed : 0;
+	}
+
 	/**
-	 * Block space left for the next child: the space the parent made
-	 * available to this box, less what is placed and the box's own
-	 * block-end inset, which every fragment but the last must leave room for.
+	 * Whether a child leaves room for the box's block-end inset. Under slice
+	 * only the last fragment has one (§5.4), so a child that breaks does not.
 	 */
-	#remainingSpace() {
-		const tableEdgeEnd =
-			this.#tableSpacing > 0 && this.#node.isTable ? this.#tableSpacing : 0;
+	#reservesEnd(child) {
+		if (this.#isClone) return true;
+		return child === this.#node.children.findLast((item) => !item.isOutOfFlow && item !== this.#trailing?.child) &&
+			this.#blockOffset + this.#sizeLeft(child) + this.#trailingSize() <= this.#constraintSpace.availableBlockSize;
+	}
+
+	#trailingSize() {
+		return this.#trailing ? this.#trailing.child.blockSize + this.#tableSpacing : 0;
+	}
+
+	/**
+	 * Block space left for a child: the space the parent made available to
+	 * this box, less what is placed and the block-end inset it leaves room for.
+	 */
+	#remainingSpace(child) {
+		// Chromium truncates the spacing before a break. Rows that resume below
+		// spacing drawn on this page fit there only when this edge keeps no room.
+		const resumesBelowSpacing =
+			this.#breakToken &&
+			(!this.#hasConsumedExtent() || this.#childFragments.some((fragment) => fragment.isRepeated));
+		const boxEnd = this.#reservedBoxEnd();
+		const edgeSpacing = this.#node.isTable ? this.#tableSpacing : 0;
+		// Sizing the child measures its lines, so only a box with an end inset or table spacing asks.
+		const reservesEnd = (boxEnd > 0 || edgeSpacing > 0) && this.#reservesEnd(child);
+		const keepsSpacing = (reservesEnd || this.#isAtBlockEnd) && !resumesBelowSpacing;
 		return (
-			this.#constraintSpace.availableBlockSize - this.#blockOffset - this.#reservedBoxEnd() - tableEdgeEnd
+			this.#constraintSpace.availableBlockSize - this.#blockOffset - (reservesEnd ? boxEnd : 0) -
+			(keepsSpacing ? edgeSpacing : 0) - this.#trailingSize()
 		);
 	}
 
@@ -939,12 +1020,11 @@ export class BlockContainerAlgorithm {
 		return this.#blockOffset >= this.#remainingExtent(used) ? 0 : this.#containerBoxEnd;
 	}
 
-	#namedPageChanged(child, prevInFlow, childBT) {
+	#namedPageChanged(child, prevInFlow) {
 		if (
 			this.#constraintSpace.fragmentationType !== FRAGMENTATION_PAGE ||
 			!prevInFlow ||
-			childBT ||
-			!this.#hasPlacedContent()
+			!(this.#hasPlacedContent() || holdsAbsoluteBox(this.#childFragments))
 		) {
 			return false;
 		}
@@ -970,22 +1050,14 @@ export class BlockContainerAlgorithm {
 			fragmentationType,
 			fragmentainerContentStart: contentStart,
 			isAtFragmentainerStart: fragmentationType === FRAGMENTATION_NONE || !hasContentAbove,
+			isLastResort: this.#constraintSpace.isLastResort && !hasContentAbove,
+			reservedBlockStart: this.#constraintSpace.reservedBlockStart,
+			reservedBlockEnd: this.#constraintSpace.reservedBlockEnd,
 		});
 	}
 
-	/**
-	 * Block offset in the fragmentainer where the containing block for
-	 * absolutely positioned descendants begins (CSS2 §10.1: padding edge of
-	 * the nearest containing ancestor, or 0 for the fragmentainer).
-	 */
 	#containingBlockOffset() {
-		if (!this.#node.establishesAbsoluteContainingBlock) {
-			return this.#constraintSpace.containingBlockOffset;
-		}
-		if (this.#isAtBlockEnd) return this.#containerOffsetInFragmentainer;
-		const borderStart =
-			this.#isClone || !this.#hasConsumedExtent() ? this.#node.borderBlockStart || 0 : 0;
-		return this.#containerOffsetInFragmentainer + borderStart;
+		return containingBlockOffset(this.#node, this.#constraintSpace, this.#breakToken);
 	}
 
 	/**
@@ -994,11 +1066,27 @@ export class BlockContainerAlgorithm {
 	 * the child is laid out here and overflows instead. The space above may
 	 * be the body margin rather than content, and the box's own block-start
 	 * inset is not content either: a box whose inset alone fills its
-	 * block-size would otherwise push the same child forever.
+	 * block-size would otherwise push the same child forever. So would a
+	 * repeated header, which is above the child in every fragmentainer.
 	 */
 	#hasContentAbove() {
 		const contentStart = this.#constraintSpace.fragmentainerContentStart || 0;
-		return this.#containerOffsetInFragmentainer > contentStart || this.#hasPlacedContent();
+		return (
+			this.#containerOffsetInFragmentainer > contentStart ||
+			this.#hasPlacedContent(this.#childFragments.filter((fragment) => !fragment.isRepeated))
+		);
+	}
+
+	/**
+	 * Whether the box's block-start inset stays here without any content below
+	 * it, because the next fragmentainer has no more room for the two together.
+	 * One where handlers reserve less space can have more. A cloned inset is
+	 * repeated there, so placing it here makes no progress.
+	 */
+	#mustPlaceInset() {
+		if (this.#hasContentAbove() || this.#isClone || this.#hasConsumedExtent()) return false;
+		const { reservedBlockStart, reservedBlockEnd } = this.#constraintSpace;
+		return !!this.#breakToken || reservedBlockStart + reservedBlockEnd === 0;
 	}
 
 	#fragmentainerExhausted() {
@@ -1063,7 +1151,7 @@ export class BlockContainerAlgorithm {
 	#hasPlacedBodyRow() {
 		return this.#childFragments.some((fragment) => {
 			const node = fragment.node;
-			if (node.isTableHeaderGroup || node.display === "table-caption") return false;
+			if (node.isTableHeaderGroup || node === this.#trailing?.child || node.display === "table-caption") return false;
 			if (node.isTableSection) {
 				return fragment.childFragments.some((row) => row.node?.isTableRow && row.blockSize > 0);
 			}
@@ -1112,17 +1200,6 @@ export class BlockContainerAlgorithm {
 		return this.#spanningCellScore(result.fragment.node, result.breakScore ?? BreakScore.PERFECT);
 	}
 
-	#hasOnlyForcedInFlowBreaks(token) {
-		if (!token?.continuesInFlow) return false;
-		if (token.isForcedBreak) return true;
-		// A row's items are as tall as the row, so one without content left only
-		// goes on because another does.
-		const children = token.childBreakTokens?.filter((child) =>
-			child.continuesInFlow && !(child.hasSeenAllChildren && child.childBreakTokens.length === 0)) || [];
-		return children.length > 0 &&
-			children.every((child) => this.#hasOnlyForcedInFlowBreaks(child));
-	}
-
 	/** Leave out a child a handler removed, or moved when it has a token. */
 	#leaveOut(child, token) {
 		this.#removedChildren.push(child);
@@ -1133,29 +1210,28 @@ export class BlockContainerAlgorithm {
 	 * The token for a break before a child, or null to place the child here.
 	 *
 	 * @param {LayoutNode} child
-	 * @param {{ token: BlockBreakToken|null, isStarted: boolean, isTaken: boolean, isFirstInFlow: boolean, marginOverflowed: boolean, blockOffsetBeforeMargin: number, prevInFlow: LayoutNode|null }} position
+	 * @param {{ token: BlockBreakToken|null, isTaken: boolean, isFirstInFlow: boolean, marginOverflowed: boolean, blockOffsetBeforeMargin: number, prevInFlow: LayoutNode|null }} position - `prevInFlow` is null for a float, which takes no part in page-name breaks
 	 * @param {boolean} isTooTall
 	 * @returns {BlockBreakToken|null}
 	 */
 	#breakBefore(child, position, isTooTall) {
 		if (this.#constraintSpace.isFullyReserved) return position.token ?? BlockBreakToken.createBreakBefore(child);
-		if (position.marginOverflowed || this.#earlyBreak?.node === child) return this.#tokenBefore(child);
-		return this.#forcedBreakBefore(child, position) ?? (isTooTall ? this.#tokenBefore(child) : null);
+		const isUnforced = position.marginOverflowed || isTooTall || this.#earlyBreak?.node === child;
+		return this.#forcedBreakBefore(child, position) ?? (isUnforced ? this.#tokenBefore(child) : null);
 	}
 
-	#forcedBreakBefore(child, { token, isStarted, isTaken, isFirstInFlow, blockOffsetBeforeMargin, prevInFlow }) {
-		if (isTaken) return null;
+	#forcedBreakBefore(child, { token, isTaken, isFirstInFlow, blockOffsetBeforeMargin, prevInFlow }) {
+		if (isTaken || token) return null;
 		// CSS Break §4.1: even a zero-height sibling creates a class A break.
-		// A break-before token has already consumed this boundary.
 		// With nothing above the first child, a break would leave an empty fragmentainer.
 		// Placed floats also put content before the first in-flow child; §3.1.1
 		// propagation onto a box is already handled by `isTaken` above.
-		if (!token && (!isFirstInFlow || this.#hasPlacedContent() || (blockOffsetBeforeMargin > 0 && this.#hasContentAbove()))) {
+		if (!isFirstInFlow || this.#hasPlacedContent() || (blockOffsetBeforeMargin > 0 && this.#hasContentAbove())) {
 			const before = propagatedBreakBefore(child);
 			if (isForcedBreakValue(before)) return BlockBreakToken.createBreakBefore(child, true, before);
 		}
 		// CSS Paged Media §8.1: a change in the used `page` value forces a page break.
-		if (this.#namedPageChanged(child, prevInFlow, isStarted || token?.isDeferred)) {
+		if (this.#namedPageChanged(child, prevInFlow)) {
 			return BlockBreakToken.createBreakBefore(child, true);
 		}
 		return null;
@@ -1178,10 +1254,24 @@ export class BlockContainerAlgorithm {
 		return isMonolithic(child) && getMonolithicBlockSize(child, this.#constraintSpace) > remainingSpace;
 	}
 
-	#absoluteTokenBefore(child) {
-		const token = BlockBreakToken.createBreakBefore(child);
-		token.isAbsolute = true;
-		return token;
+	/**
+	 * A break needs a following content box. Absolutely positioned boxes ahead
+	 * of it have their static position after the break, so they move on with it.
+	 *
+	 * @param {number} index - The child before the break
+	 * @returns {LayoutNode|null} The content box, or null when there is none
+	 */
+	#moveToBoxAfter(index) {
+		const absolute = [];
+		for (const child of this.#node.children.slice(index + 1)) {
+			if (child.isAbsolutelyPositioned) {
+				absolute.push(BlockBreakToken.createBreakBefore(child));
+			} else if (child !== this.#trailing?.child && child.position !== "fixed") {
+				this.#childBreakTokens.push(...absolute);
+				return child;
+			}
+		}
+		return null;
 	}
 
 	/**
@@ -1196,7 +1286,9 @@ export class BlockContainerAlgorithm {
 		const { handlers } = this.#node.context;
 		const { fragmentationType, isFullyReserved } = this.#constraintSpace;
 		const started = token?.isBreakBefore ? null : token;
-		const isWhole = fragmentationType === FRAGMENTATION_NONE || (!started && child.isSizedByContainingBlock);
+		const isWhole =
+			fragmentationType === FRAGMENTATION_NONE ||
+			(!started && child.children.length === 0 && child.isSizedByContainingBlock);
 		const isStatic = !!started || child.hasStaticBlockPosition;
 		const canPush = !started && !isWhole && isStatic && this.#hasContentAbove();
 		const constraintSpace = isWhole
@@ -1216,7 +1308,7 @@ export class BlockContainerAlgorithm {
 		}
 		if (offered?.isPushed || isPushed(constraintSpace)) {
 			if (offered?.fragment) handlers.discardLayout(child);
-			this.#childBreakTokens.push(started ?? this.#absoluteTokenBefore(child));
+			this.#childBreakTokens.push(started ?? BlockBreakToken.createBreakBefore(child));
 			return;
 		}
 
@@ -1226,17 +1318,13 @@ export class BlockContainerAlgorithm {
 			const score = applyBreakInsideAvoid(child, result.breakScore ?? BreakScore.PERFECT, fragmentationType);
 			if (fragment.blockSize === 0 || score > BreakScore.PERFECT) {
 				handlers.discardLayout(child);
-				this.#childBreakTokens.push(this.#absoluteTokenBefore(child));
+				this.#childBreakTokens.push(BlockBreakToken.createBreakBefore(child));
 				return;
 			}
 		}
-		fragment.isAbsolute = true;
 		fragment.blockOffset = this.#blockOffset;
 		this.#childFragments.push(fragment);
-		if (breakToken) {
-			breakToken.isAbsolute = true;
-			this.#childBreakTokens.push(breakToken);
-		}
+		if (breakToken) this.#childBreakTokens.push(breakToken);
 	}
 
 	/**
@@ -1246,25 +1334,16 @@ export class BlockContainerAlgorithm {
 		const { availableInlineSize, availableBlockSize, fragmentainerBlockSize, fragmentationType } =
 			this.#constraintSpace;
 		const marginStart = isContinuation ? 0 : child.marginBlockStart || 0;
-		let start;
-		let available;
+		// Bottom-anchored: stays unfragmented unless taller than the fragmentainer.
+		let start = 0;
+		let available = fragmentainerBlockSize;
 		if (isStatic) {
 			const offset = this.#blockOffset + marginStart;
 			start = this.#containerOffsetInFragmentainer + offset;
 			available = Math.max(0, availableBlockSize - offset);
-		} else {
-			const insetStart = child.insetBlockStart;
-			if (insetStart != null) {
-				start = this.#containingBlockOffset() + insetStart + marginStart;
-				available = Math.max(0, fragmentainerBlockSize - start);
-			} else if (child.hasAutoBlockStartInset) {
-				// Bottom-anchored: stays unfragmented unless taller than the fragmentainer.
-				start = 0;
-				available = fragmentainerBlockSize;
-			} else {
-				start = this.#containingBlockOffset() + marginStart;
-				available = Math.max(0, fragmentainerBlockSize - start);
-			}
+		} else if (!child.hasAutoBlockStartInset) {
+			start = this.#containingBlockOffset() + (child.insetBlockStart ?? 0) + marginStart;
+			available = Math.max(0, fragmentainerBlockSize - start);
 		}
 		return new ConstraintSpace({
 			availableInlineSize,
@@ -1309,6 +1388,14 @@ export class BlockContainerAlgorithm {
 
 		for (let i = this.#startIndex; i < children.length; i++) {
 			const child = children[i];
+			if (child === this.#trailing?.child) {
+				if (child.isTableFooterGroup && i < children.length - 1 && this.#hasPlacedContent()) {
+					yield* this.#layoutTrailing();
+					this.#blockOffset += this.#tableSpacing;
+					this.#trailing = null;
+				}
+				continue;
+			}
 			const childBreakToken = findChildBreakToken(breakToken, child);
 
 			if (
@@ -1327,20 +1414,37 @@ export class BlockContainerAlgorithm {
 			if (child.isFloating && this.#margins.collapses && this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE) {
 				const forced = this.#forcedBreakBefore(child, {
 					token: childBreakToken,
-					isStarted: !!childBreakToken,
 					isFirstInFlow: !placedInFlow && !this.#hasPlacedContent(),
 					blockOffsetBeforeMargin: this.#blockOffset,
-					prevInFlow,
+					prevInFlow: null,
 				});
 				if (forced) {
 					this.#childBreakTokens.push(forced);
 					break;
 				}
 				yield* this.#layoutFloat(child, childBreakToken);
+				// A float that moved on whole takes its break on the page it lands on.
+				const isPending = i >= resumedThrough || childBreakToken?.isBreakBefore;
+				if (isForcedBreakValue(child.breakAfter) && isPending && !breakToken?.hasSeenAllChildren) {
+					const last = this.#childBreakTokens.at(-1);
+					const next = this.#moveToBoxAfter(i);
+					if (!next) continue;
+					if (last?.node === child && last.isBreakBefore) return this.#breakBetween(prevInFlow, next);
+					this.#childBreakTokens.push(BlockBreakToken.createBreakBefore(next, true, child.breakAfter));
+					break;
+				}
 				continue;
 			}
 
 			if (lastFitting && childBreakToken?.continuesInFlow) return this.#breakBetween(lastFitting, child);
+
+			const floatGoesOn = childBreakToken
+				? !resumedSpanner(breakToken)
+				: this.#childBreakTokens.some((token) => token.isDeferred);
+			if (child.isColumnSpanner && floatGoesOn) {
+				this.#childBreakTokens.push(childBreakToken ?? BlockBreakToken.createBreakBefore(child, true, "column"));
+				break;
+			}
 
 			// isBreakBefore means "pushed to this fragmentainer, lay out fresh"
 			const effectiveChildBreakToken = childBreakToken?.isBreakBefore ? null : childBreakToken;
@@ -1349,7 +1453,7 @@ export class BlockContainerAlgorithm {
 			// parallel flow (§2.1): it takes no extent and no margins here, and
 			// the flow goes on to the next sibling.
 			if (effectiveChildBreakToken?.isAtBlockEnd) {
-				const constraintSpace = this.#buildChildConstraint(this.#remainingSpace(), 0);
+				const constraintSpace = this.#buildChildConstraint(this.#remainingSpace(child), 0);
 				const isPushed = lastFitting !== null || this.#constraintSpace.isFullyReserved;
 				const offered = yield new LayoutOffer(
 					child,
@@ -1392,7 +1496,7 @@ export class BlockContainerAlgorithm {
 			this.#blockOffset += marginDelta + (isFirstInFlow ? 0 : this.#childGap);
 
 			this.#placeBesideFloats(child);
-			const remainingSpace = this.#remainingSpace();
+			const remainingSpace = this.#remainingSpace(child);
 			const collapseAdj = this.#margins.collapseAdjustment(
 				collapsedThrough,
 				!!effectiveChildBreakToken,
@@ -1400,6 +1504,8 @@ export class BlockContainerAlgorithm {
 			const marginOverflowed = this.#clearsPushedFloat(child) || this.#marginOverflowedFragmentainer();
 			const childConstraint = this.#buildChildConstraint(remainingSpace, collapseAdj);
 			childConstraint.floatContext = this.#floatContext;
+			// CSS Flexbox §4: a flex item establishes a formatting context.
+			childConstraint.isNewFormattingContext = node.isFlexContainer;
 			childConstraint.collapsedThrough = collapseAdj;
 			if (marginOverflowed) childConstraint.availableBlockSize = 0;
 			const isWaiting = !!childBreakToken?.isDeferred;
@@ -1409,7 +1515,6 @@ export class BlockContainerAlgorithm {
 			childConstraint.isBreakBeforeTaken = isTaken || !!childBreakToken;
 			const position = {
 				token: childBreakToken,
-				isStarted: !!effectiveChildBreakToken,
 				isTaken,
 				isFirstInFlow,
 				marginOverflowed,
@@ -1442,7 +1547,7 @@ export class BlockContainerAlgorithm {
 				else this.#childBreakTokens.push(childBreakToken);
 				continue;
 			}
-			if (lastFitting) {
+			if (lastFitting && !this.#forcedBreakBefore(child, position)) {
 				this.#blockOffset = blockOffsetBeforeMargin;
 				if (placed) handlers.discardLayout(child);
 				return this.#breakBetween(lastFitting, child);
@@ -1450,11 +1555,8 @@ export class BlockContainerAlgorithm {
 			const outgoing = this.#breakBefore(child, position, isTooTall);
 			if (outgoing) {
 				if (placed) handlers.discardLayout(child);
-				if (isFullyReserved || marginOverflowed) {
-					// Margins adjoining a break are truncated.
-					this.#blockOffset = blockOffsetBeforeMargin;
-					if (isFullyReserved) this.#margins.restoreMarginBefore(consumedPrevMarginEnd, bodyMarginOffset);
-				}
+				this.#blockOffset = blockOffsetBeforeMargin;
+				this.#margins.restoreMarginBefore(consumedPrevMarginEnd, bodyMarginOffset);
 				if (!isFullyReserved && !outgoing.isForcedBreak) return this.#breakBetween(prevInFlow, child);
 				this.#childBreakTokens.push(outgoing);
 				break;
@@ -1476,7 +1578,7 @@ export class BlockContainerAlgorithm {
 				(yield new LayoutRequest(child, childConstraint, effectiveChildBreakToken));
 			// CSS Fragmentation §2.1/§4.3: forced breaks override avoidance only
 			// when no independent in-flow branch still has an unforced break.
-			const isForcedInside = this.#hasOnlyForcedInFlowBreaks(result.breakToken);
+			const isForcedInside = hasOnlyForcedInFlowBreaks(result.breakToken);
 
 			if (isWaiting && result.breakToken?.continuesInFlow) {
 				const isPoorBreak = result.fragment.blockSize === 0 ||
@@ -1558,7 +1660,7 @@ export class BlockContainerAlgorithm {
 			);
 
 			// Table border-spacing: gap between adjacent rows/sections.
-			if (this.#tableSpacing > 0 && nextChild) {
+			if (this.#tableSpacing > 0 && nextChild && !childBroke) {
 				this.#blockOffset += this.#tableSpacing;
 			}
 
@@ -1583,22 +1685,13 @@ export class BlockContainerAlgorithm {
 			// `float` has no effect on flex items.
 			if (!child.isOutOfFlow || (child.isFloating && !this.#margins.collapses)) prevInFlow = child;
 
-			const breakAfter = child.breakAfter;
-			const forcedBreak = isForcedBreakValue(breakAfter);
 			// Siblings that carried on past a deferred child are past its break.
-			if (nextChild && forcedBreak && i >= resumedThrough && !breakToken?.hasSeenAllChildren) {
-				// A break needs a following content box. Absolutely positioned boxes
-				// ahead of it have their static position after the break.
-				let nextIndex = i + 1;
-				const absolute = [];
-				while (children[nextIndex]?.position === "fixed" || children[nextIndex]?.isAbsolutelyPositioned) {
-					if (children[nextIndex].isAbsolutelyPositioned) absolute.push(children[nextIndex]);
-					nextIndex++;
-				}
-				const breakChild = children[nextIndex];
+			const canBreakAfter = nextChild && i >= resumedThrough && !breakToken?.hasSeenAllChildren;
+			const breakAfter = canBreakAfter ? propagatedBreakAfter(child) : null;
+			if (breakAfter) {
+				const breakChild = this.#moveToBoxAfter(i);
 				if (!breakChild) continue;
 
-				for (const box of absolute) this.#childBreakTokens.push(this.#absoluteTokenBefore(box));
 				this.#childBreakTokens.push(
 					BlockBreakToken.createBreakBefore(breakChild, true, breakAfter),
 				);
@@ -1609,6 +1702,12 @@ export class BlockContainerAlgorithm {
 			if (this.#fragmentainerExhausted()) lastFitting = child;
 		}
 	}
+}
+
+function holdsAbsoluteBox(fragments) {
+	return fragments.some(
+		(fragment) => (fragment.isAbsolute && fragment.blockSize > 0) || holdsAbsoluteBox(fragment.childFragments),
+	);
 }
 
 function measuredPageStart(element, axes) {

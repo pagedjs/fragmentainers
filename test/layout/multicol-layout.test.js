@@ -93,7 +93,7 @@ test.describe("layoutMulticolContainer", () => {
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
-			container.innerHTML = `<div style="column-count:2;column-gap:0;margin:0;padding:0">
+			container.innerHTML = `<div style="column-count:2;column-gap:0;column-fill:auto;margin:0;padding:0">
         <div style="height:50px;margin:0;padding:0"></div>
         <div style="height:50px;margin:0;padding:0"></div>
       </div>`;
@@ -268,9 +268,9 @@ test.describe("layoutMulticolContainer", () => {
 			return out;
 		});
 
-		// 2 columns on page 1, the overflow column on page 2 — all six children placed.
+		// 2 columns on page 1, the overflow balanced on page 2 — all six children placed.
 		expect(result.pageCount).toBe(2);
-		expect(result.colCounts).toEqual([2, 1]);
+		expect(result.colCounts).toEqual([2, 2]);
 	});
 
 	test("sizes a short multicol to its tallest column, not the full height", async ({ page }) => {
@@ -284,7 +284,7 @@ test.describe("layoutMulticolContainer", () => {
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
 			// 60px of content in a column box with 200px available — the multicol
 			// should occupy 60px, not consume the whole 200px.
-			container.innerHTML = `<div style="column-count:2;column-gap:0;margin:0;padding:0">
+			container.innerHTML = `<div style="column-count:2;column-gap:0;column-fill:auto;margin:0;padding:0">
         <div style="height:30px;margin:0;padding:0"></div>
         <div style="height:30px;margin:0;padding:0"></div>
       </div>`;
@@ -472,7 +472,7 @@ test.describe("layoutMulticolContainer", () => {
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
-			container.innerHTML = `<div style="column-count:2;column-gap:0;margin:0;padding:0">
+			container.innerHTML = `<div style="column-count:2;column-gap:0;column-fill:auto;margin:0;padding:0">
         <div style="height:50px;margin:0;padding:0"></div>
       </div>`;
 			document.body.appendChild(container);
@@ -560,8 +560,10 @@ async function paginateColumns(page, css, html) {
 					return right > edge.right || bottom > edge.bottom;
 				});
 			});
+			const multicols = pages.flatMap((el) => [...el.querySelectorAll("[data-multicol-block-size]")]);
+			const heights = multicols.map((el) => el.offsetHeight);
 			flow.destroy();
-			return { words: text.match(/\d{3}/g).map(Number), clipped: clipped.length };
+			return { words: text.match(/\d{3}/g).map(Number), clipped: clipped.length, heights };
 		},
 		{ css, html },
 	);
@@ -591,6 +593,130 @@ test("breaks multicol containers nested in columns", async ({ page }) => {
 	expect(result.clipped).toBe(0);
 });
 
+test("balances the columns of the last fragment only", async ({ page }) => {
+	const css = ".cols { columns: 2; column-gap: 0; }";
+	const html = `<div class="cols">${paragraph(100, 200)}</div>`;
+	const balanced = await paginateColumns(page, css, html);
+	expect(balanced.heights).toEqual([110, 110, 60]);
+	const filled = await paginateColumns(page, `${css} .cols { column-fill: auto; }`, html);
+	expect(filled.heights).toEqual([110, 110, 100]);
+});
+
+test("ends at height or max-height and continues its text on the next page", async ({ page }) => {
+	const css = (limit) => `.cols { columns: 2; column-gap: 0; ${limit}: 125px; }`;
+	const html = (to) => `<div class="cols">${paragraph(100, to)}</div><p>999</p>`;
+	for (const limit of ["height", "max-height"]) {
+		const { words, clipped, heights } = await paginateColumns(page, css(limit), html(200));
+		expect(heights).toEqual([110, 15, 0, 0]);
+		expect(clipped).toBe(0);
+		expect(words.at(-1)).toBe(199);
+		expect(words.filter((word) => word !== 999)).toEqual(numbers(100, 200));
+	}
+	const nested = `<div class="cols"><div style="columns: 2">${paragraph(100, 200)}</div></div>`;
+	expect((await paginateColumns(page, css("height"), nested)).clipped).toBe(0);
+	const short = await paginateColumns(page, css("height"), html(102));
+	expect(short.heights).toEqual([110, 15]);
+});
+
+test("moves a whole spanner that avoids breaks below the columns", async ({ page }) => {
+	const { heights } = await paginateColumns(
+		page,
+		".cols { columns: 2; } h2 { column-span: all; break-inside: avoid; }",
+		'<div class="cols"><p>100<br>101<br>102<br>103</p><h2>104<br>105<br>106<br>107</h2></div>',
+	);
+	expect(heights).toEqual([110, 80]);
+});
+
+const FLOAT_CSS = ".cols { columns: 2; } h2 { column-span: all; } .float { float: left; width: 60px; orphans: 1; widows: 1; }";
+const float = (from, to) => `<p class="float">${numbers(from, to).join("<br>")}</p>`;
+
+test("continues a float at the top of the next column", async ({ page }) => {
+	const { clipped, heights } = await paginateColumns(
+		page, FLOAT_CSS, `<p>100</p><div class="cols">${float(101, 106)}</div>`,
+	);
+	expect(heights).toEqual([60]);
+	expect(clipped).toBe(0);
+});
+
+test("puts a spanner below all of a float", async ({ page }) => {
+	const split = await paginateColumns(page, FLOAT_CSS, `<div class="cols"><p>100</p>${float(101, 106)}<h2>106</h2></div>`);
+	expect(split).toEqual({ words: numbers(100, 107), clipped: 0, heights: [80] });
+	const image = '<img class="float" style="height: 70px">';
+	const moved = await paginateColumns(
+		page, FLOAT_CSS, `<p>100<br>101<br>102</p><div class="cols">${image}<h2>${numbers(103, 117).join(" ")}</h2></div>`,
+	);
+	expect(moved).toEqual({ words: numbers(100, 117), clipped: 0, heights: [110] });
+});
+
+test("shows an absolutely positioned box that is taller than its row", async ({ page }) => {
+	const isShown = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+		const source = document.createElement("template");
+		source.innerHTML = `<style>h2 { column-span: all; }</style><div style="columns: 2">
+			<p style="position: relative">text<b style="position: absolute; top: 0; height: 200px; overflow: hidden">b</b></p>
+			<h2>title</h2></div>`;
+		const flow = new Fragmenter(source.content, { width: 300, height: 400 });
+		const [fragment] = flow;
+		document.body.append(fragment);
+		const box = fragment.querySelector("b");
+		const { left, bottom } = box.getBoundingClientRect();
+		const isShown = box.getRootNode().elementFromPoint(left + 1, bottom - 1) === box;
+		flow.destroy();
+		return isShown;
+	});
+	expect(isShown).toBe(true);
+});
+
+test("measures a spanner at the width it has across the columns", async ({ page }) => {
+	const html = `<div class="cols"><h2>${numbers(100, 114).join(" ")}</h2></div>`;
+	for (const width of ["width: fit-content", "width: 0; min-width: 90%"]) {
+		const { heights } = await paginateColumns(page, `.cols { columns: 2; } h2 { column-span: all; ${width}; }`, html);
+		expect(heights, width).toEqual([40]);
+	}
+});
+
+test("lays out a spanner between balanced rows of columns", async ({ page }) => {
+	const place = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+		const css = `
+			p, h2 { margin: 0; font: 14px/20px monospace; }
+			.cols { columns: 2; gap: 10px; }
+			b { position: absolute; }
+			h2 { column-span: all; margin: 10px 0; width: 60%; }`;
+		const lines = (count) => Array(count).fill("line").join("<br>");
+		const html = `<div class="cols"><b>1</b><h2>a heading</h2><p>${lines(6)}</p><h2>a heading as wide as two lines</h2><p>${lines(8)}</p></div>`;
+		const read = (root) => {
+			const { left, top } = root.getBoundingClientRect();
+			const range = document.createRange();
+			const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+			const places = [];
+			while (walker.nextNode()) {
+				range.selectNodeContents(walker.currentNode);
+				for (const rect of range.getClientRects()) places.push([rect.left - left, rect.top - top].map(Math.round));
+			}
+			return places;
+		};
+		const native = document.createElement("div");
+		native.style.width = "300px";
+		native.innerHTML = `<style>${css}</style>${html}`;
+		document.body.append(native);
+		const expected = read(native.querySelector(".cols"));
+
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync(css);
+		const source = document.createElement("template");
+		source.innerHTML = html;
+		const flow = new Fragmenter(source.content, { width: 300, height: 400, styles: [sheet] });
+		const [fragment] = flow;
+		document.body.append(fragment);
+		const actual = read(fragment.querySelector(".cols"));
+		flow.destroy();
+		return { expected, actual };
+	});
+	expect(place.expected).toHaveLength(18);
+	expect(place.actual).toEqual(place.expected);
+});
+
 test("an early break between columns leaves the box as tall as its columns", async ({ page }) => {
 	const result = await page.evaluate(async () => {
 		const { Fragmenter } = await import("/src/index.js");
@@ -610,4 +736,28 @@ test("an early break between columns leaves the box as tall as its columns", asy
 		return { text, heading };
 	});
 	expect(result).toEqual({ text: ["123456", "7"], heading: 150 });
+});
+
+test("starts each spanning chapter title on the page it asks for", async ({ page }) => {
+	const titles = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync(`
+			@page { size: 300px; margin: 0; }
+			body { margin: 0; columns: 2; }
+			h2, p { margin: 0; font: 14px/20px monospace; }
+			h2 { column-span: all; break-before: right; }`);
+		const source = document.createElement("template");
+		source.innerHTML = "<h2>title</h2><p>text</p>".repeat(3);
+		const flow = new Fragmenter(source.content, { styles: [sheet] });
+		const pages = [...flow];
+		document.body.append(...pages);
+		const titles = pages.map((el) => {
+			const title = el.querySelector("h2");
+			return title && [title.offsetWidth, el.querySelector("p").offsetTop - title.offsetTop];
+		});
+		flow.destroy();
+		return titles;
+	});
+	expect(titles).toEqual([[300, 20], null, [300, 20], null, [300, 20]]);
 });

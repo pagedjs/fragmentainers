@@ -1,6 +1,7 @@
 import { locate } from "./locate.js";
 import { restoreComposedCounters } from "./counter-state.js";
 import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
+import { isContinuation } from "./tokens.js";
 
 /** @import { HandlerRegistry } from "../handlers/registry.js" */
 /** @import { Fragment } from "./fragment.js" */
@@ -134,14 +135,26 @@ export class FragmentationContext extends Iterator {
 		if (fragment.isLast) el.setAttribute("data-last", "");
 
 		const prev = index > 0 ? this.#fragments[index - 1] : this.#previous;
+		const prevBreakToken = prev?.breakToken ?? null;
 		const counterSnapshot = prev?.counterState ?? null;
+
+		if (fragment.node?.boxDecorationBreak !== "clone") {
+			// The body's box has ended on pages that only drain a parallel flow.
+			const isPastBody = prev !== null && !prev.isBlank && prevBreakToken === null;
+			if (isPastBody || isContinuation(prevBreakToken)) {
+				el.setAttribute("data-body-slice-start", "");
+			}
+			if (isPastBody || fragment.breakToken?.continuesOwnBox) {
+				el.setAttribute("data-body-slice-end", "");
+			}
+		}
 
 		if (fragment.isBlank) {
 			el.setAttribute("data-blank-page", "");
+			if (fragment.breakToken === null) el.setAttribute("data-before-body", "");
 			el.expectedBlockSize = contentArea.blockSize;
 			el.overflowThreshold = 0;
 		} else {
-			const prevBreakToken = prev?.breakToken ?? null;
 			const content = fragment.build(prevBreakToken);
 			restoreComposedCounters(content, fragment, counterSnapshot);
 			el.appendChild(content);

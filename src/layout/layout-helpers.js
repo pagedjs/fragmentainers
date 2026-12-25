@@ -17,6 +17,7 @@
 import { collapseMargins } from "./margin-collapsing.js";
 
 /** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
+/** @import { BlockBreakToken } from "../fragmentation/tokens.js" */
 /** @import { LayoutNode } from "./layout-node-base.js" */
 /** @import { DOMLayoutNode } from "./layout-node.js" */
 
@@ -64,6 +65,23 @@ export function isMeasuredWhole(node) {
 }
 
 /**
+ * Whether all that a box carries on to the next fragmentainer is overflow it
+ * clips. A child that a handler moved is placed outside the box, and one that
+ * is absolutely positioned can have its containing block outside.
+ * @param {BlockBreakToken} token
+ * @returns {boolean}
+ */
+export function isClippedAway(token) {
+	const { node, isAtBlockEnd } = token;
+	if (!isAtBlockEnd || !node.clipsBlockOverflow) return false;
+	const canEscape = (child) =>
+		child.isDeferred ||
+		(node.position === "static" && child.node.position === "absolute") ||
+		child.childBreakTokens?.some(canEscape);
+	return !token.childBreakTokens.some(canEscape);
+}
+
+/**
  * Get the block size of a monolithic element without full layout.
  * @param {LayoutNode} node
  * @param {ConstraintSpace} constraintSpace
@@ -89,13 +107,9 @@ export function childBlockAdvance(children, index, tableSpacing) {
 	const child = children[index];
 	if (child.isAbsolutelyPositioned) return 0;
 	const start = child.marginBlockStart || 0;
-	let prev = null;
-	for (let i = index - 1; i >= 0; i--) {
-		if (!children[i].isAbsolutelyPositioned) {
-			prev = children[i];
-			break;
-		}
-	}
+	let i = index - 1;
+	while (children[i]?.isAbsolutelyPositioned) i--;
+	const prev = children[i];
 	const margin = prev ? collapseMargins(prev.marginBlockEnd || 0, start) : start;
 	const spacing = prev && tableSpacing > 0 ? tableSpacing : 0;
 	return margin + spacing + (child.blockSize || 0);

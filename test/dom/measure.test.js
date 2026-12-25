@@ -249,6 +249,56 @@ test.describe("measureLines", () => {
 	});
 });
 
+test.describe("measureItemLines", () => {
+	for (const [label, html, count] of [
+		["a line with a raised run", 'A note<span style="font-size:8px;vertical-align:12px">1</span> in text', 1],
+		[
+			"a line with text at its edges",
+			'<span style="line-height:60px;vertical-align:top">top</span> <span style="font-size:8px;vertical-align:bottom">end</span>',
+			1,
+		],
+		["a line with an atomic inline that has lines of its own", 'Text <span style="display:inline-block">a<br>b<br>c</span> text', 1],
+		["a wrapped line that starts with a padded box", '<a style="padding:16px 0">consectetur</a> consectetur', 2],
+		["a wrapped line that starts with a large glyph", 'consectetur consectetur <b style="font-size:40px;line-height:0">ipsum</b>', 3],
+		["blank lines in preserved white space", '<span style="white-space:pre-line">a\n\n<b>b\n\nc</b></span>', 5],
+		["wrapped generated content", '<q>text</q> text<span style="font-size:8px;vertical-align:12px">1</span>', 3],
+	]) {
+		test(`counts ${label}`, async ({ page }) => {
+			const measured = await page.evaluate(async (html) => {
+				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const style = document.createElement("style");
+				style.textContent = 'q::before { content: none; } q::after { content: " fourteen-chars twelve-chars"; }';
+				const p = document.createElement("p");
+				p.style.cssText = "font: 16px/24px monospace; width: 180px; margin: 0;";
+				p.innerHTML = html;
+				document.body.append(style, p);
+				return new DOMLayoutNode(p).children[0].measureLines().count;
+			}, html);
+			expect(measured).toBe(count);
+		});
+	}
+});
+
+test("a line cut short by an ink offset takes the extent back from the nearest tall line", async ({ page }) => {
+	const extents = await page.evaluate(async () => {
+		const { computeLineExtents } = await import("/src/measurement/line-box.js");
+		return {
+			next: computeLineExtents({ inkBlockStarts: [0, 50, 52, 90, 113, 133, 150, 170], inkBlockSizes: [50, 20, 38, 20, 17, 17, 20, 20] }, 20, 190),
+			first: computeLineExtents({ inkBlockStarts: [0, 34, 54, 104], inkBlockSizes: [36, 20, 50, 20] }, 20, 110),
+		};
+	});
+	expect(extents.next).toEqual([50, 20, 20, 20, 20, 20, 20, 20]);
+	expect(extents.first).toEqual([20, 20, 50, 20]);
+});
+
+test("lines keep their extents when the line height was measured off a taller line", async ({ page }) => {
+	const extents = await page.evaluate(async () => {
+		const { computeLineExtents } = await import("/src/measurement/line-box.js");
+		return computeLineExtents({ inkBlockStarts: [0, 14, 28, 46, 60], inkBlockSizes: [14, 14, 14, 14, 14] }, 16, 74);
+	});
+	expect(extents).toEqual([14, 14, 18, 14, 14]);
+});
+
 test.describe("setTargetDevicePixelRatio / getTargetDevicePixelRatio", () => {
 	test("defaults to devicePixelRatio", async ({ page }) => {
 		const result = await page.evaluate(async () => {
@@ -284,8 +334,8 @@ test.describe("setTargetDevicePixelRatio / getTargetDevicePixelRatio", () => {
 });
 
 test.describe("createMeasurer", () => {
-	test.describe("charBlockStart", () => {
-		test("returns different top values for characters on different lines", async ({ page }) => {
+	test.describe("charBlockCenter", () => {
+		test("returns different centers for characters on different lines", async ({ page }) => {
 			const result = await page.evaluate(async () => {
 				const { createMeasurer } = await import("/src/measurement/line-box.js");
 				const div = document.createElement("div");
@@ -300,15 +350,15 @@ test.describe("createMeasurer", () => {
 				const measurer = createMeasurer();
 				const textNode = div.firstChild;
 
-				const topFirst = measurer.charBlockStart(textNode, 0);
-				const topLater = measurer.charBlockStart(textNode, 20);
+				const first = measurer.charBlockCenter(textNode, 0);
+				const later = measurer.charBlockCenter(textNode, 20);
 
 				div.remove();
-				return { topFirst, topLater };
+				return { first, later };
 			});
-			expect(result.topFirst).not.toBe(Infinity);
-			expect(result.topLater).not.toBe(Infinity);
-			expect(result.topLater).toBeGreaterThan(result.topFirst);
+			expect(result.first).not.toBe(Infinity);
+			expect(result.later).not.toBe(Infinity);
+			expect(result.later).toBeGreaterThan(result.first);
 		});
 	});
 
@@ -337,13 +387,13 @@ test.describe("createMeasurer", () => {
 				];
 
 				const measurer = createMeasurer();
-				const { blockStarts } = measureLines(div);
+				const { boundaries } = measureLines(div);
 
-				const offset = measurer.offsetAtLine(items, blockStarts, 1);
+				const offset = measurer.offsetAtLine(items, boundaries, 1);
 				const textLength = div.textContent.length;
 
 				div.remove();
-				return { offset, textLength, lineCount: blockStarts.length };
+				return { offset, textLength, lineCount: boundaries.length };
 			});
 			expect(result.lineCount).toBeGreaterThan(1);
 			expect(result.offset).not.toBeNull();
@@ -377,21 +427,18 @@ test.describe("createMeasurer", () => {
 				];
 
 				const measurer = createMeasurer();
-				const { blockStarts } = measureLines(div);
+				const { boundaries } = measureLines(div);
 
-				const caretOffset = measurer.offsetAtLine(items, blockStarts, 1);
-				const topAtOffset = measurer.charBlockStart(textNode, caretOffset);
-				const topBefore =
-					caretOffset > 0 ? measurer.charBlockStart(textNode, caretOffset - 1) : null;
+				const caretOffset = measurer.offsetAtLine(items, boundaries, 1);
+				const centerAtOffset = measurer.charBlockCenter(textNode, caretOffset);
+				const centerBefore = measurer.charBlockCenter(textNode, caretOffset - 1);
 
 				div.remove();
-				return { caretOffset, topAtOffset, topBefore, secondLineTop: blockStarts[1] };
+				return { caretOffset, centerAtOffset, centerBefore, boundary: boundaries[1] };
 			});
-			expect(result.caretOffset).not.toBeNull();
-			expect(result.topAtOffset).toBe(result.secondLineTop);
-			if (result.topBefore !== null) {
-				expect(result.topBefore).toBeLessThan(result.secondLineTop);
-			}
+			expect(result.caretOffset).toBeGreaterThan(0);
+			expect(result.centerAtOffset).toBeGreaterThan(result.boundary);
+			expect(result.centerBefore).toBeLessThanOrEqual(result.boundary);
 		});
 
 		// Line starts found by `offsetAtLine` against the offsets where the
@@ -411,12 +458,12 @@ test.describe("createMeasurer", () => {
 						document.body.appendChild(p);
 
 						const { items, textContent } = new DOMLayoutNode(p).children[0].inlineItemsData;
-						const { blockStarts } = measureLines(p);
+						const { boundaries } = measureLines(p);
 						const measurer = createMeasurer();
 						// The space a line wraps at reports on the next line; layout
 						// skips it after the search.
-						for (let line = 1; line < blockStarts.length; line++) {
-							let offset = measurer.offsetAtLine(items, blockStarts, line);
+						for (let line = 1; line < boundaries.length; line++) {
+							let offset = measurer.offsetAtLine(items, boundaries, line);
 							while (textContent[offset] === " ") offset++;
 							found.push(offset);
 						}
@@ -453,11 +500,11 @@ test.describe("createMeasurer", () => {
 				p.innerHTML = sourceHTML;
 				document.body.appendChild(p);
 				const { items, textContent } = new DOMLayoutNode(p).children[0].inlineItemsData;
-				const { blockStarts } = measureLines(p);
+				const { boundaries } = measureLines(p);
 				const measurer = createMeasurer();
 				const starts = [];
-				for (let line = 1; line < blockStarts.length; line++) {
-					starts.push(measurer.offsetAtLine(items, blockStarts, line));
+				for (let line = 1; line < boundaries.length; line++) {
+					starts.push(measurer.offsetAtLine(items, boundaries, line));
 				}
 				p.remove();
 				return { starts, flat: textContent.replaceAll("\uFFFC", "#").replaceAll("\n", "|") };
@@ -522,6 +569,23 @@ test.describe("createMeasurer", () => {
 			});
 			expect(result.wraps.length).toBeGreaterThan(4);
 			expect(result.found).toEqual(result.wraps);
+		});
+
+		test("ends a line after its lowest text and before a large glyph on the next", async ({ page }) => {
+			const nextLine = await page.evaluate(async () => {
+				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const p = document.createElement("p");
+				p.style.cssText = "font: 16px/20px monospace; width: 210px; margin: 0;";
+				p.innerHTML =
+					'<span style="display:inline-block;width:10px;height:60px;vertical-align:top"></span>' +
+					'<span style="vertical-align:bottom">bottom aligned text</span> ' +
+					'<span style="font-size:40px;line-height:0">next</span>';
+				document.body.append(p);
+				const node = new DOMLayoutNode(p).children[0];
+				const offset = node.measurer.offsetAtLine(node.measuredItems, node.lineBoundaries(), 1);
+				return node.inlineItemsData.textContent.slice(offset).trim();
+			});
+			expect(nextLine).toBe("next");
 		});
 
 		test("finds each line start across preserved newlines and collapsed spaces", async ({ page }) => {
@@ -604,8 +668,8 @@ test.describe("box measurements", () => {
 					return rect();
 				};
 				window.Range.prototype.getClientRects = function () {
-					// Character probes start on the text node.
-					if (this.startContainer === p) counts.lines++;
+					// Character probes are one character long.
+					if (this.startContainer === p.firstChild && this.endOffset - this.startOffset > 1) counts.lines++;
 					return lines.call(this);
 				};
 				flow.next();

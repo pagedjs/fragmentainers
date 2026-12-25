@@ -53,3 +53,26 @@ test("an inside marker above a paragraph takes a line on the item's first page",
 
 	expect(pages.map((items) => items.map((item) => item.text))).toEqual([["A"], ["BCD"], ["EFGH"], ["I"]]);
 });
+
+test("items keep their numbers after a break", async ({ page }) => {
+	const starts = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const split = "<li>C<br>D<br>E<br>F</li><li>G</li>";
+		return [
+			`<ol><li>A</li><li>B</li>${split}`,
+			`<ol><li value="5">A</li><li>B</li>${split}`,
+			`<ol reversed><li>A</li><li>B</li>${split}`,
+			"<ol><li>A</li><li>B</li><li>C</li><li>D</li><div><li>E</li></div>",
+			"<ol style='columns: 2'><li>A</li><li>B</li><li>C</li><li>D</li><li>E</li><li>F</li><li>G</li><li>H</li><li>I</li>",
+		].map((list) => {
+			const template = document.createElement("template");
+			template.innerHTML = `<div style="font: 16px/20px monospace">${list}</ol></div>`;
+			template.content.querySelector("ol").style.margin = 0;
+			const flow = new Fragmenter(template.content, { width: 200, height: 80 });
+			return Array.from(flow, (el) => el.querySelector("ol").getAttribute("start"));
+		});
+	});
+
+	// The rest of the third item comes before the fourth item on the second page.
+	expect(starts).toEqual([[null, "3"], [null, "7"], ["4", "2"], [null, "5"], [null, "9"]]);
+});

@@ -1,4 +1,4 @@
-import { RepeatedTableHeader } from "./repeated-header.js";
+import { RepeatedTableHeader, RepeatedTableFooter } from "./repeated-header.js";
 import { FixedPosition } from "./fixed-position.js";
 
 /**
@@ -7,5 +7,6 @@ import { FixedPosition } from "./fixed-position.js";
  */
 export const defaultHandlers = Object.freeze([
 	RepeatedTableHeader,
+	RepeatedTableFooter,
 	FixedPosition,
 ]);

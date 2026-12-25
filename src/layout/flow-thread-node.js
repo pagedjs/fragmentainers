@@ -1,10 +1,9 @@
 import { LayoutNode } from "./layout-node-base.js";
 
 /**
- * Anonymous flow thread node (Chromium pattern). Wraps a multicol or
- * column-direction flex container's children so that `getLayoutAlgorithm`
- * dispatches to `BlockContainerAlgorithm` instead of recursing back into the
- * wrapping algorithm.
+ * Anonymous flow thread node (Chromium pattern). Wraps a multicol container's
+ * children so that `getLayoutAlgorithm` dispatches to `BlockContainerAlgorithm`
+ * instead of recursing back into the wrapping algorithm.
  *
  * All classification flags stay at the `LayoutNode` defaults (falsy), which
  * is what routes dispatch to block layout. Only `children`, `debugName`,
@@ -35,17 +34,6 @@ export class FlowThreadNode extends LayoutNode {
 
 	get isFlowThread() {
 		return true;
-	}
-
-	// Flex items establish independent formatting contexts: their margins do
-	// not collapse with each other (CSS Flexbox §3).
-	get collapsesChildMargins() {
-		return !this.#node.isFlexContainer;
-	}
-
-	// Column flex: the row gap separates items stacked in the block direction.
-	get childGapBlock() {
-		return this.#node.isFlexContainer ? (this.#node.rowGap ?? 0) : 0;
 	}
 
 	get debugName() {

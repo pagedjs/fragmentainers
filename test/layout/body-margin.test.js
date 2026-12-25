@@ -105,3 +105,74 @@ test.describe("first-page body margin", () => {
 		expect(overflows.pages).toBe(2);
 	});
 });
+
+test("body padding and border are drawn at the body's own ends, or on every page under clone", async ({
+	page,
+}) => {
+	const layOut = (bodyCss) =>
+		page.evaluate(async (bodyCss) => {
+			const { Fragmenter } = await import("/src/index.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync(`
+				@page { size: 300px 200px; margin: 0; }
+				body { margin: 0; padding: 30px 0 10px; border: solid; border-width: 10px 0; ${bodyCss} }
+				p { margin: 0; height: 20px; }
+			`);
+			const content = document.createRange().createContextualFragment("<p>a</p>".repeat(16));
+			const flow = new Fragmenter(content, { styles: [sheet] });
+			const pageArea = document.createElement("div");
+			pageArea.style.cssText = "width: 300px; height: 200px";
+			document.body.append(pageArea);
+			const pages = [...flow].map((container) => {
+				pageArea.replaceChildren(container);
+				const { top, height } = container.getBoundingClientRect();
+				const lines = [...container.querySelectorAll("p")];
+				return {
+					start: lines[0].getBoundingClientRect().top - top,
+					end: lines.at(-1).getBoundingClientRect().bottom - top,
+					height,
+				};
+			});
+			pageArea.remove();
+			flow.destroy();
+			return pages;
+		}, bodyCss);
+
+	// `height` is the 200px page area plus the padding and border drawn.
+	expect(await layOut("")).toEqual([
+		{ start: 40, end: 200, height: 240 },
+		{ start: 0, end: 160, height: 220 },
+	]);
+	expect(await layOut("box-decoration-break: clone")).toEqual([
+		{ start: 40, end: 180, height: 260 },
+		{ start: 40, end: 180, height: 260 },
+		{ start: 40, end: 80, height: 260 },
+	]);
+});
+
+test("the body starts after a blank first page", async ({ page }) => {
+	const pages = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync(`
+			@page { size: 300px 200px; margin: 0; }
+			body { margin: 15px; padding: 20px; border: 10px solid; }
+			p { margin: 0; break-before: left; }
+		`);
+		const content = document.createRange().createContextualFragment("<p>a</p>");
+		const flow = new Fragmenter(content, { styles: [sheet] });
+		const containers = [...flow];
+		document.body.append(...containers);
+		const styles = containers.map((container) => {
+			const { marginTop, padding, borderWidth } = getComputedStyle(container);
+			return { marginTop, padding, borderWidth };
+		});
+		flow.destroy();
+		return styles;
+	});
+
+	expect(pages).toEqual([
+		{ marginTop: "0px", padding: "0px", borderWidth: "0px" },
+		{ marginTop: "15px", padding: "20px", borderWidth: "10px" },
+	]);
+});

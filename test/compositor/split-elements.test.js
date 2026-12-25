@@ -192,4 +192,80 @@ test.describe("Split elements in the accessibility tree", () => {
 		expect(result[0]).toEqual({ hidden: null, ids: ["h", "r"], interactivity: "auto" });
 		expect(result[1]).toEqual({ hidden: "true", ids: ["h~2", "r"], interactivity: "inert" });
 	});
+
+	for (const [label, order] of [
+		["before", (tfoot, tbody) => tfoot + tbody],
+		["after", (tfoot, tbody) => tbody + tfoot],
+	]) {
+		test(`a footer ${label} the rows is repeated under them on every page`, async ({ page }) => {
+			const sections = order(
+				'<tfoot><tr><td id="f" style="height:20px">F</td></tr></tfoot>',
+				`<tbody>${'<tr><td style="height:20px">x</td></tr>'.repeat(8)}</tbody>`,
+			);
+			const result = await page.evaluate(async (sections) => {
+				const { Fragmenter, ConstraintSpace } = await import("/src/index.js");
+				const constraintSpace = new ConstraintSpace({
+					availableInlineSize: 200,
+					availableBlockSize: 100,
+					fragmentainerBlockSize: 100,
+					fragmentationType: "page",
+				});
+				const template = document.createElement("template");
+				template.innerHTML =
+					`<table cellspacing="0" cellpadding="0"><thead><tr><td style="height:20px">H</td></tr></thead>${sections}</table>`;
+				const pages = [...new Fragmenter(template.content, { constraintSpace })];
+				document.body.append(...pages);
+				return pages.map((el) => {
+					const tfoot = el.querySelector("tfoot");
+					return {
+						rows: el.querySelectorAll("tbody tr").length,
+						top: tfoot.getBoundingClientRect().top - el.getBoundingClientRect().top,
+						hidden: tfoot.getAttribute("aria-hidden"),
+						id: tfoot.querySelector("td").id,
+					};
+				});
+			}, sections);
+			expect(result).toEqual([
+				{ rows: 3, top: 80, hidden: null, id: "f" },
+				{ rows: 3, top: 80, hidden: "true", id: "f~2" },
+				{ rows: 2, top: 60, hidden: "true", id: "f~3" },
+			]);
+		});
+	}
+
+	test("a forced break after the last row group makes no page for the footer", async ({ page }) => {
+		const text = await page.evaluate(async () => {
+			const { Fragmenter, ConstraintSpace } = await import("/src/index.js");
+			const constraintSpace = new ConstraintSpace({
+				availableInlineSize: 200,
+				availableBlockSize: 200,
+				fragmentainerBlockSize: 200,
+				fragmentationType: "page",
+			});
+			const template = document.createElement("template");
+			const group = (row) => `<tbody style="break-after:page"><tr><td>${row}</td></tr></tbody>`;
+			template.innerHTML = `<table>${group("a")}${group("b")}<tfoot><tr><td>F</td></tr></tfoot></table>`;
+			return [...new Fragmenter(template.content, { constraintSpace })].map((el) => el.textContent);
+		});
+		expect(text).toEqual(["aF", "bF"]);
+	});
+
+	test("a row too tall for the header and footer is placed between them", async ({ page }) => {
+		const text = await page.evaluate(async () => {
+			const { Fragmenter, ConstraintSpace } = await import("/src/index.js");
+			const constraintSpace = new ConstraintSpace({
+				availableInlineSize: 200,
+				availableBlockSize: 200,
+				fragmentainerBlockSize: 200,
+				fragmentationType: "page",
+			});
+			const template = document.createElement("template");
+			template.innerHTML =
+				"<table><thead><tr><td>H</td></tr></thead><tfoot><tr><td>F</td></tr></tfoot>" +
+				'<tbody><tr><td>a</td></tr><tr><td><div style="height:180px;overflow:auto">b</div></td></tr></tbody></table><p>end</p>';
+			return [...new Fragmenter(template.content, { constraintSpace })].map((el) => el.textContent);
+		});
+		expect(text.slice(0, 2)).toEqual(["HaF", "HbF"]);
+		expect(text.at(-1)).toContain("end");
+	});
 });

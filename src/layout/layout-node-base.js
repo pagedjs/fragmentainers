@@ -140,6 +140,10 @@ export class LayoutNode {
 	get hasOverflowHidden() {
 		return false;
 	}
+	/** Whether content past the box's block-end is out of sight. */
+	get clipsBlockOverflow() {
+		return false;
+	}
 	get hasExplicitBlockSize() {
 		return false;
 	}
@@ -226,10 +230,16 @@ export class LayoutNode {
 	get isTableHeaderGroup() {
 		return false;
 	}
+	get isTableFooterGroup() {
+		return false;
+	}
 	get isFlexContainer() {
 		return false;
 	}
 	get isGridContainer() {
+		return false;
+	}
+	get isColumnSpanner() {
 		return false;
 	}
 	get isMulticolContainer() {
@@ -278,6 +288,10 @@ export class LayoutNode {
 		return "content-box";
 	}
 
+	/** @returns {boolean} */
+	get isAtomicInline() {
+		return false;
+	}
 	/** @returns {string|null} */
 	get page() {
 		return null;
@@ -309,6 +323,10 @@ export class LayoutNode {
 	get flexWrap() {
 		return "nowrap";
 	}
+	/** Whether this is a column flex container whose items can wrap into more columns. */
+	get hasFlexColumns() {
+		return false;
+	}
 	/** @returns {number|null} */
 	get gridRowStart() {
 		return null;
@@ -317,7 +335,7 @@ export class LayoutNode {
 	get gridRowEnd() {
 		return null;
 	}
-	/** @returns {{ rows: Array<{ start: number, end: number }>, childRows: number[] }|null} */
+	/** @returns {{ rows: Array<{ start: number, end: number }>, childRows: number[], hasSpanningItems: boolean }|null} */
 	get gridRows() {
 		return null;
 	}
@@ -350,18 +368,18 @@ export class LayoutNode {
 	}
 	/**
 	 * Whether adjoining margins of this node's in-flow children collapse
-	 * (CSS2 §8.3.1). False for a flow of flex items.
+	 * (CSS2 §8.3.1). Those of flex items do not (CSS Flexbox §3).
 	 * @returns {boolean}
 	 */
 	get collapsesChildMargins() {
-		return true;
+		return !this.isFlexContainer;
 	}
 	/**
 	 * Gutter between adjacent in-flow children in the block direction.
 	 * @returns {number}
 	 */
 	get childGapBlock() {
-		return 0;
+		return this.isFlexContainer ? (this.rowGap ?? 0) : 0;
 	}
 	/** @returns {{items: object[], textContent: string}|null} */
 	get inlineItemsData() {
@@ -376,15 +394,20 @@ export class LayoutNode {
 			blockStarts: [],
 			inkBlockStarts: [],
 			inkBlockSizes: [],
+			boundaries: [],
 		};
 	}
 	/** @returns {object[]} Inline items still in the measured layout */
 	get measuredItems() {
 		return this.inlineItemsData?.items ?? [];
 	}
-	/** @returns {number[]} Block-start of each line in the viewport as it is now */
+	/** @returns {number[]} Ink start of each line in the viewport as it is now */
 	lineBlockStarts() {
-		return this.measureLines().blockStarts;
+		return this.measureLines().inkBlockStarts;
+	}
+	/** @returns {number[]} MeasuredLines.boundaries in the viewport as it is now */
+	lineBoundaries() {
+		return this.measureLines().boundaries;
 	}
 	/** @returns {number|null} */
 	get contentBoxExtent() {

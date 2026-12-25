@@ -146,6 +146,74 @@ test.describe("PageResolver", () => {
 		expect(result.contentArea).toEqual({ inlineSize: 480, blockSize: 640 });
 	});
 
+	test("logical margins, padding and borders follow the root element's writing mode", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
+			const { flowAxes } = await import("/src/layout/flow-axes.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync(`@page {
+				margin-block: 10px 20px;
+				margin-inline-start: 30px;
+				padding-block-start: 4px;
+				border-inline-end: 5px solid;
+			}`);
+			const resolver = PageResolver.fromStyleSheets([sheet]);
+			return [flowAxes(), flowAxes("vertical-rl", "rtl")].map((axes) => {
+				resolver.rootAxes = axes;
+				const { margins, padding, borderWidths } = resolver.resolve(0, null, null);
+				return { margins, padding, borderWidths };
+			});
+		});
+		expect(result).toEqual([
+			{
+				margins: { top: 10, right: 0, bottom: 20, left: 30 },
+				padding: { top: 4, right: 0, bottom: 0, left: 0 },
+				borderWidths: { top: 0, right: 5, bottom: 0, left: 0 },
+			},
+			{
+				margins: { top: 0, right: 10, bottom: 30, left: 20 },
+				padding: { top: 0, right: 4, bottom: 0, left: 0 },
+				borderWidths: { top: 5, right: 0, bottom: 0, left: 0 },
+			},
+		]);
+	});
+
+	test("a direction on body does not turn the logical margins", async ({ page }) => {
+		const lefts = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			return ["body", "html"].map((selector) => {
+				const sheet = new CSSStyleSheet();
+				sheet.replaceSync(`@page { margin: 0; margin-inline-start: 40px; } ${selector} { direction: rtl; }`);
+				const template = document.createElement("template");
+				template.innerHTML = "<p>A</p>";
+				const [el] = new Fragmenter(template.content, { styles: [sheet] });
+				return el.constraints.margins.left;
+			});
+		});
+		expect(lefts).toEqual([40, 0]);
+	});
+
+	test("the later or important one of a physical and a logical name sets the edge", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync(`@page {
+				margin-block-start: 30px;
+				margin-top: 10px;
+				margin-left: 10px;
+				margin-inline-start: 40px;
+				border: 5px solid;
+				border-block-start-style: none;
+				margin-block-end: 30px !important;
+				margin-bottom: 10px;
+			}
+			@page :first { margin-bottom: 20px; }`);
+			const { margins, borderWidths } = PageResolver.fromStyleSheets([sheet]).resolve(0, null, null);
+			return { top: margins.top, bottom: margins.bottom, left: margins.left, borderTop: borderWidths.top };
+		});
+		expect(result).toEqual({ top: 10, bottom: 30, left: 40, borderTop: 0 });
+	});
+
 	test("suppresses border width for none and hidden styles", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
@@ -519,6 +587,21 @@ test.describe("PageResolver", () => {
 		});
 		expect(result).toHaveLength(1);
 		expect(result[0]).toEqual({ name: null, pseudo: [] });
+	});
+
+	test("a selector list makes a rule for each of its selectors", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { PageResolver, collectPageRules } = await import("/src/resolvers/page-resolver.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync("@page { margin: 10px; }");
+			// Chromium drops a rule with a selector list; Firefox keeps it.
+			Object.defineProperty(sheet.cssRules[0], "selectorText", { value: "a, b:first" });
+			const resolver = new PageResolver(collectPageRules(sheet.cssRules));
+			const marginTop = (pageIndex, name) =>
+				resolver.cascadeRules(resolver.matchRules(pageIndex, name)).margin?.top ?? null;
+			return [marginTop(1, "a"), marginTop(0, "b"), marginTop(1, "b"), marginTop(0, null)];
+		});
+		expect(result).toEqual(["10px", "10px", null, null]);
 	});
 
 	test("selector parser: multi-pseudo tokenizer", async ({ page }) => {
@@ -1083,6 +1166,16 @@ test.describe("parseNumeric", () => {
 		});
 		expect(result).toBe(null);
 	});
+
+	test("without CSS Typed OM, reads percentages, negative and relative lengths", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			delete window.CSSNumericValue;
+			delete window.CSSUnitValue;
+			const { toPx } = await import("/src/styles/css-values.js");
+			return ["10%", "-0.5in", "-10%", "2em", "1pc", "abc"].map((value) => toPx(value, { percentBase: 300 }));
+		});
+		expect(result).toEqual([30, -48, -30, 32, 16, null]);
+	});
 });
 
 test.describe("getNamedPage", () => {
@@ -1599,6 +1692,24 @@ test("orders nested page layers by their hierarchical rank", async ({ page }) =>
 });
 
 
+test("reads the layers and importance of @page rules from their stylesheets", async ({ page }) => {
+	const margins = await page.evaluate(async () => {
+		const { PageResolver } = await import("/src/resolvers/page-resolver.js");
+		const sheets = [
+			`@layer low, high;
+			@page { margin-top: 1px; margin-right: 1px !important; }`,
+			`@layer high { @page { margin: 2px; margin-right: 2px !important; margin-bottom: 2px !important; } }
+			@layer low { @page :first { margin: 3px; margin-bottom: 3px !important; } }`,
+		].map((text) => {
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync(text);
+			return sheet;
+		});
+		return PageResolver.fromStyleSheets(sheets).resolve(0, null, null).margins;
+	});
+	expect(margins).toEqual({ top: 1, right: 2, bottom: 3, left: 2 });
+});
+
 test("distinguishes author-origin revert from layer rollback", async ({ page }) => {
 	const result = await page.evaluate(async () => {
 		const { PageResolver } = await import("/src/resolvers/page-resolver.js");
@@ -1646,4 +1757,26 @@ test("resolves initial, unset and inherit in the page context to the initial val
 		margins: { top: 10, right: 10, bottom: 10, left: 10 },
 		counterReset: "chapter 3",
 	});
+});
+
+test("page names on inline-level boxes and inside them make no breaks", async ({ page }) => {
+	const flows = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const styles = new CSSStyleSheet();
+		styles.replaceSync("@page { size: 300px 200px } .ib { display: inline-block } .a { page: a } .b { page: b }");
+		return [
+			'<div class="ib a">1</div> <div class="ib b">2</div>',
+			'<span class="a">1</span> <span class="b">2</span>',
+			'<p style="break-after: page">1</p><div class="ib"><p class="b">2</p></div><p class="b">3</p>',
+			'<p style="break-after: page">1</p><div class="ib a">2</div> <div class="ib b">3</div>',
+			'<p class="b">1</p>2 <i>3</i> 4<p>5</p>',
+			'<p>1</p><span><p class="b">2</p></span><p>3</p>',
+		].map((html) => {
+			const template = document.createElement("template");
+			template.innerHTML = html;
+			const flow = new Fragmenter(template.content, { styles: [styles] });
+			return [...flow].map((el) => el.textContent.replace(/\s/g, ""));
+		});
+	});
+	expect(flows).toEqual([["12"], ["12"], ["1", "2", "3"], ["1", "23"], ["1", "2345"], ["1", "2", "3"]]);
 });

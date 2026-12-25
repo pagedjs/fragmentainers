@@ -454,7 +454,17 @@ export function readPseudoTexts(fragment, inputBreakToken, pseudos) {
  * @property {Element|null} contentRoot
  * @property {Function|null} applyPageCounter
  * @property {PseudoTextReader|null} pseudos
+ * @property {boolean} [isRead] - Whether the texts of the pseudos are read already
  */
+
+/** Whether a table shows its groups and captions in another order than the source has. */
+function isReordered(node) {
+	return node.isTable && node.children.some((child, i, children) => {
+		const previous = children[i - 1]?.element;
+		return child.isTableFooterGroup ||
+			(previous && child.element?.compareDocumentPosition(previous) & Node.DOCUMENT_POSITION_FOLLOWING);
+	});
+}
 
 /**
  * @param {Fragment} fragment
@@ -490,6 +500,16 @@ function walkFragment(fragment, inputBreakToken, walk, parentScope, depth) {
 		readPseudoText(walk, node.element);
 		// A leaf is composed with everything inside it.
 		if (depth > 0 && !isContinuation && !fragment.hasBlockChildren) walkDescendants(walk, node.element);
+	}
+
+	if (walk.counterState && walk.pseudos && !walk.isRead && isReordered(node)) {
+		// CSS Lists 3 §4: counters follow the source, so all of the table counts before its first page shows any.
+		if (!isContinuation) {
+			const before = walk.counterState.snapshot();
+			walkDescendants({ ...walk, applyPageCounter: walk.applyPageCounter && (() => {}) }, node.element);
+			walk.counterState.restore(before);
+		}
+		walk = { ...walk, isRead: true };
 	}
 
 	const ownScope = depth === 0 ? DOCUMENT_SCOPE : childScope(node, parentScope);
@@ -609,8 +629,13 @@ function repeatPseudoTexts({ texts, earlierText }, element) {
  * @param {CounterWalk} walk
  * @param {Element} element
  */
-function readPseudoText({ counterState, pseudos }, element) {
+function readPseudoText({ counterState, pseudos, isRead }, element) {
 	if (!pseudos || !isPseudoElement(element) || element.textContent !== "") return;
+	if (isRead) {
+		const text = pseudos.texts.get(element) ?? pseudos.earlierText(element);
+		if (text !== undefined) pseudos.texts.set(element, text);
+		return;
+	}
 	const { content } = getComputedStyle(element, `::${element.dataset.pseudo}`);
 	const stackOf = (name) =>
 		!counterState || UNRESOLVED_COUNTERS.has(name) ? null : counterState.values(name);

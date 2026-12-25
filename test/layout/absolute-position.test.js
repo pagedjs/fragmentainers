@@ -68,6 +68,25 @@ test.describe("Absolutely positioned boxes", () => {
 		expect(result.pages).toEqual(["a@80+250", "a~2@-120+250"]);
 	});
 
+	test("continue a full-height sidebar that is longer than a page", async ({ page }) => {
+		const result = await layOut(
+			page,
+			`<div style="position:relative">
+				<div style="position:absolute;top:0;bottom:0">${block("a", 150)}${block("b", 50)}${block("c", 50)}</div>
+				${block("x", 200)}${block("y", 100)}
+			</div>`,
+		);
+		expect(result.pages).toEqual(["a@0+150 b@150+50 x@0+200", "c@0+50 y@0+100"]);
+	});
+
+	test("start at the page top when their inset puts them past the page end", async ({ page }) => {
+		const result = await layOut(
+			page,
+			`<div style="position:relative"><div id="a" style="position:absolute;top:210px;font:16px/20px serif">a</div>${block("y", 300)}</div>`,
+		);
+		expect(result.pages).toEqual(["y@0+300", "a@0+20 y~2@-200+300"]);
+	});
+
 	test("use the containing block rather than a non-positioned parent", async ({ page }) => {
 		const result = await layOut(
 			page,
@@ -101,6 +120,23 @@ test.describe("Absolutely positioned boxes", () => {
 		}
 	});
 
+	test("are placed by their flex or grid container, not the item before them", async ({ page }) => {
+		const items = ["x", "y", "z"]
+			.map((id) => `<div id="${id}" style="width:300px;height:100px"></div>`)
+			.join("");
+		for (const display of ["flex", "grid"]) {
+			const result = await layOut(
+				page,
+				`<div style="position:relative;display:${display};flex-wrap:wrap">
+					<div id="end" style="position:absolute;bottom:0;height:20px"></div>
+					${items}
+					<div id="start" style="position:absolute;top:0;height:150px"></div>
+				</div>`,
+			);
+			expect(result.pages).toEqual(["x@0+100 y@100+100 start@0+150", "end@80+20 z@0+100"]);
+		}
+	});
+
 	test("do not emit ghost clones in flex or grid when a sibling item breaks", async ({ page }) => {
 		for (const display of ["flex", "grid"]) {
 			const result = await layOut(
@@ -120,6 +156,46 @@ test.describe("Absolutely positioned boxes", () => {
 		);
 		expect(result.pages).toEqual(["x@0+150 box@150+40", "box~2@0+0 a@0+250"]);
 		expect(result.sizes).toEqual([190, 0]);
+	});
+
+	test("take no part in page names", async ({ page }) => {
+		const absolute = '<div style="position:absolute;width:50px;height:300px;page:b"></div>';
+		const flow = `<p style="page:a">a</p>${absolute}<p style="page:a">a</p>`;
+		const names = await page.evaluate(async (sources) => {
+			const { Fragmenter } = await import("/src/index.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync("@page { size: 300px 200px; margin: 0; }");
+			return sources.map((html) => {
+				const template = document.createElement("template");
+				template.innerHTML = html;
+				const flow = new Fragmenter(template.content, { styles: [sheet] });
+				const pages = [...flow].map((el, i) => [flow.fragments[i].constraints.namedPage, el.textContent]);
+				flow.destroy();
+				return pages;
+			});
+		}, [flow, `<section>${flow}</section>`]);
+		expect(names).toEqual([[["a", "aa"], ["a", ""]], [["a", "aa"], ["a", ""]]]);
+	});
+
+	test("stay on their page when only empty boxes come before a forced break", async ({ page }) => {
+		const cover = '<div></div><div style="position:absolute">a</div>';
+		const pages = await page.evaluate(async (sources) => {
+			const { Fragmenter } = await import("/src/index.js");
+			return sources.map((html) => {
+				const template = document.createElement("template");
+				template.innerHTML = html;
+				const flow = new Fragmenter(template.content);
+				const pages = [...flow].map((el) => el.textContent);
+				flow.destroy();
+				return pages;
+			});
+		}, [
+			`<main>${cover}<p style="break-before:page">b</p></main>`,
+			`<main>${cover}<section><p style="break-before:page">b</p></section></main>`,
+			`<main>${cover}<p style="page:b">b</p></main>`,
+			`<main><div>${cover}</div><p style="page:b">b</p></main>`,
+		]);
+		expect(pages).toEqual(Array(4).fill(["a", "b"]));
 	});
 
 	test("do not re-trigger a finished sibling's side break while continuing", async ({ page }) => {

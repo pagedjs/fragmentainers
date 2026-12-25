@@ -88,6 +88,8 @@ const OVERRIDES_TEXT = `
 [data-split-from]:not([data-box-decoration-clone]):where(:not([data-orthogonal])) {
   padding-block-start: unset !important;
   border-block-start: none !important;
+  border-start-start-radius: 0 !important;
+  border-start-end-radius: 0 !important;
 }
 
 /* Suppress counter-reset on continuation fragments — but not on <ol>,
@@ -95,6 +97,12 @@ const OVERRIDES_TEXT = `
    the compositor sets the correct continuation value. */
 [data-split-from]:not(ol) {
   counter-reset: unset !important;
+}
+
+/* A box has one first formatted line (CSS Pseudo-Elements 4 §2.1). The value
+   is "before-first-line" while only floats have come before the break. */
+[data-split-from=""]::first-line {
+  all: unset !important;
 }
 
 [data-split-from]::before {
@@ -132,6 +140,22 @@ li[data-split-from] {
 [data-split-to]:not([data-box-decoration-clone]):where(:not([data-orthogonal])) {
   padding-block-end: unset !important;
   border-block-end: none !important;
+  border-end-start-radius: 0 !important;
+  border-end-end-radius: 0 !important;
+}
+
+/* CSS Fragmentation §5.3: a split box fills the rest of its fragmentainer.
+   Padding leaves the flex lines, grid tracks and table rows in it as they are. */
+[data-split-to][data-block-end-fill] {
+  padding-block-end: attr(data-block-end-fill px) !important;
+}
+
+/* As in Chromium, the cells of a split row are not aligned within its pieces. */
+tr:is([data-split-from], [data-split-to]) > td,
+tr:is([data-split-from], [data-split-to]) > th,
+td:is([data-split-from], [data-split-to]),
+th:is([data-split-from], [data-split-to]) {
+  vertical-align: top !important;
 }
 
 [data-split-to]::after {
@@ -190,6 +214,25 @@ ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
   display: none !important;
 }
 
+/* Style containment starts each fragmentainer at quote depth 0 (CSS Contain 2
+   §3.3), and close-quote generates nothing there. A split box therefore opens
+   and closes its quotation in every fragment, silently at the breaks. A q
+   draws its own marks unless its pseudo is materialized. Out of flow, the
+   empty pseudo takes no gap in a flex or grid container. */
+[data-split-from]:is(q:not([data-frag-resolved-before]), [data-frag-resolved-before="quote"])::before,
+[data-inline-split-from]:is(q:not([data-frag-resolved-before]), [data-frag-resolved-before="quote"])::before {
+  all: unset !important;
+  position: absolute !important;
+  content: no-open-quote !important;
+}
+
+[data-split-to]:is(q:not([data-frag-resolved-after]), [data-frag-resolved-after="quote"])::after,
+[data-inline-split-to]:is(q:not([data-frag-resolved-after]), [data-frag-resolved-after="quote"])::after {
+  all: unset !important;
+  position: absolute !important;
+  content: no-close-quote !important;
+}
+
 /* A link inside a hidden clone, or an empty one, stays in a tagged PDF unless it is inert. */
 @media print {
   [data-repeated],
@@ -209,8 +252,10 @@ ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
    slice offset win over their margin-block-start. */
 
 /* A table's specified height is a minimum for the whole table, not for each
-   continuation fragment (CSS2 §17.5.3). */
-[data-table-continuation] {
+   continuation fragment (CSS2 §17.5.3). A minimum that earlier fragments used
+   up does not apply to the last one either. */
+[data-table-continuation],
+[data-past-minimum] {
   block-size: auto !important;
   min-block-size: 0 !important;
 }
@@ -229,6 +274,11 @@ ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
   inline-size: attr(data-table-column px) !important;
 }
 
+/* A second header or footer group is part of the body, also on a page without the first. */
+[data-table-body-group] {
+  display: table-row-group !important;
+}
+
 /* An independently sized fragment: the value is the used CSS block size. */
 [data-block-size] {
   min-block-size: 0 !important;
@@ -245,6 +295,7 @@ ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
 /* A clipped slice: the wrapper shows this fragment's extent, and the clone
    is pulled up past what earlier fragments consumed. */
 [data-block-slice] {
+  min-block-size: 0 !important;
   block-size: attr(data-block-slice px) !important;
   overflow: hidden !important;
 }
@@ -271,11 +322,20 @@ ${FLOW_WRITING_MODES.map(clipRule).join("\n")}
   max-block-size: none !important;
   block-size: attr(data-multicol-block-size px) !important;
   columns: auto !important;
-  column-gap: 0 !important;
+  gap: 0 !important;
   column-fill: initial !important;
   display: flex !important;
   flex-wrap: nowrap !important;
   align-items: flex-start !important;
+}
+
+[data-multicol-rows] {
+  flex-wrap: wrap !important;
+  align-content: flex-start !important;
+}
+
+[data-column-row] {
+  flex: 0 0 100% !important;
 }
 
 [data-column-block-size] {
@@ -285,7 +345,6 @@ ${FLOW_WRITING_MODES.map(clipRule).join("\n")}
   border: 0 !important;
   inline-size: attr(data-column-inline-size px) !important;
   block-size: attr(data-column-block-size px) !important;
-  overflow: hidden !important;
   flex-shrink: 0 !important;
 }
 

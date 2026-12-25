@@ -51,7 +51,9 @@ function runGenerator(algorithm) {
 function runRequest({ node }, constraintSpace, breakToken) {
 	// A complete box is empty here, whatever its display.
 	const Algorithm = breakToken?.isComplete ? BlockContainerAlgorithm : getLayoutAlgorithm(node);
-	return runGenerator(new Algorithm(node, constraintSpace, breakToken));
+	const result = runGenerator(new Algorithm(node, constraintSpace, breakToken));
+	if (result.fragment) result.fragment.fragmentainerBlockOffset = constraintSpace.blockOffsetInFragmentainer;
+	return result;
 }
 
 /** The engine's own layout of an offered child, once a handler asks for it. */

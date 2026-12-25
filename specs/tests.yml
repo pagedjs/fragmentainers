@@ -14,7 +14,6 @@ css-page:
     skip: "failing on Github"
   - name: layers-004-print
     type: print
-    skip: "@page rules ignore cascade layers"
   - name: fixedpos-010-print
     type: print
 
@@ -33,18 +32,14 @@ fragmentation:
     maxDiffPixels: 40
   - name: bare-text-forced-break
     type: print
-    skip: "text in body beside an inline element is lost"
   - name: ruby-text
     type: print
-    skip: "ruby is laid out as a block"
   - name: break-after-avoid-before-monolithic
     type: print
   - name: abspos-in-flow-block
     type: print
-    skip: "an absolutely positioned child takes up space in the flow"
   - name: grid-monolithic-overflow-print
     type: print
-    skip: "a grid row of monolithic items is sliced at the page end"
 
 at-page:
   - name: awesome
@@ -65,7 +60,6 @@ at-page:
     type: print
   - name: long-table
     type: print
-    skip: "failing on Github"
   - name: nested
     type: print
     # The engine splits row 4 and its nested table; the reference moves the row whole.
@@ -78,7 +72,7 @@ at-page:
     type: print
   - name: rebuild-all-tds
     type: print
-    skip: true
+    skip: "an empty table cell that breaks is drawn as a small box, and the reference lacks the 130px top page margin"
   - name: rowspan-table
     type: print
   - name: text-align-last

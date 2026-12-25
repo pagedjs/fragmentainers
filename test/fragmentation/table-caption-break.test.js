@@ -67,3 +67,13 @@ test.describe("A table caption stays with the first row", () => {
 		expect(await paginate(page, html)).toEqual(["cap", "r1"]);
 	});
 });
+
+test("table groups and captions are laid out in table order", async ({ page }) => {
+	const group = (tag, text) => `<${tag}><tr><td>${text}</td></tr></${tag}>`;
+	const html = `<table><caption style="caption-side: bottom">end</caption>${group("tfoot", "foot")}${group("tbody", "a")}
+		${group("tfoot", "b")}${group("thead", "head")}${group("tbody", "c")}<caption>cap</caption></table>`;
+	expect(await paginate(page, html)).toEqual(["cap head a b c", "foot end"]);
+	const repeating = `<table><caption style="caption-side: bottom">end</caption>${HEAD}${group("tfoot", "foot")}${BODY}</table>`;
+	expect(await paginate(page, repeating, { asPage: true })).toEqual(["head r1 r2 r3 foot", "end"]);
+	expect(await paginate(page, `${fill(40)}${repeating}`, { asPage: true })).toEqual(["fill head r1 foot", "head r2 r3 foot end"]);
+});

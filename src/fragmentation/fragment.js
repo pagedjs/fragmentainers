@@ -1,8 +1,10 @@
 import {
 	findChildBreakToken,
+	isContinuation,
 	BREAK_TOKEN_BLOCK,
 	BREAK_TOKEN_INLINE,
 	DEFAULT_HYPHEN,
+	splitValue,
 } from "./tokens.js";
 import {
 	INLINE_TEXT,
@@ -16,6 +18,7 @@ import { closesAroundEmptyInlineWithin, emptyInlineIsWithin } from "./inline-bre
 import { ensureFlowContext } from "./flow-context.js";
 import { isMonolithic } from "../layout/layout-helpers.js";
 import { CloneMap } from "./clone-map.js";
+import { isList, isListItem, listItems, listStart } from "./list-numbers.js";
 import { hideRepeated, joinSplits, numberIds } from "./split-elements.js";
 
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
@@ -46,7 +49,7 @@ export class Fragment {
 		this.breakToken = null;
 		/** @type {PageConstraints|RegionConstraints|{contentArea: {inlineSize: number, blockSize: number}}|null} */
 		this.constraints = null;
-		/** @type {{columnWidth: number, columnGap: number, columnCount: number, columnHeight: number}|null} */
+		/** @type {{columnWidth: number, columnGap: number, columnCount: number, columnHeight: number, rowStarts: number[]}|null} */
 		this.multicolData = null;
 		/**
 		 * Table broken across fragmentainers only: its used inline size and
@@ -106,13 +109,26 @@ export class Fragment {
 		this.flowFragments = null;
 		this.isFirst = false;
 		this.blockOffset = 0;
+		/**
+		 * Offset of the box in its page or column, in CSS pixels. Null for one a
+		 * handler laid out itself.
+		 * @type {number|null}
+		 */
+		this.fragmentainerBlockOffset = null;
+		/**
+		 * The part of `blockSize` between the content of a split box and the end
+		 * of the fragmentainer, which the clone takes as padding.
+		 */
+		this.blockEndFill = 0;
 		this.isLast = false;
 		this.isFloat = false;
-		this.needsBlockClip = false;
 		/** Whether the box is absolutely positioned and takes no space in its container. */
-		this.isAbsolute = false;
+		this.isAbsolute = !!node?.isAbsolutelyPositioned;
+		this.needsBlockClip = false;
 		/** CSS Fragmentation §5.3: each fragment occupies a slice of the specified block size. */
 		this.hasFixedBlockSize = false;
+		/** Whether the content of the box ends here, past the box's minimum block size. */
+		this.isPastMinimum = false;
 		/** The part of `blockSize` that is a child's margin above the box. */
 		this.collapsedMarginStart = 0;
 		/** @type {LayoutNode[]} Children handlers moved or removed, which have no child fragment. */
@@ -196,11 +212,11 @@ export class Fragment {
 		// to stay: dropping it would collapse the track it holds and shift the
 		// siblings that do continue. Overflowing content still continuing is
 		// built into it as overflow of a box with no extent of its own.
-		if (inputBreakToken?.type === BREAK_TOKEN_BLOCK && inputBreakToken.isAtBlockEnd) {
+		if (inputBreakToken?.type === BREAK_TOKEN_BLOCK && inputBreakToken.isAtBlockEnd && !this.multicolData) {
 			const emptied = cloneSource(this.node.element, false);
 			this.#applySplitAttributes(emptied, inputBreakToken, cloneMap);
 			if (this.node.hasOrthogonalFlow) emptied.setAttribute("data-orthogonal", "");
-			if (emptied.tagName === "OL") this.#applyListContinuation(emptied, inputBreakToken);
+			this.#applyListStart(emptied, inputBreakToken);
 			cloneMap.track(emptied, this.node.element);
 			if (this.childFragments.length > 0) {
 				this.#buildChildren(emptied, inputBreakToken, cloneMap);
@@ -228,16 +244,17 @@ export class Fragment {
 			this.hasBlockChildren ||
 			this.removedChildren.length > 0 ||
 			this.spanningCells.length > 0 ||
-			this.breakToken?.isAtBlockEnd
+			this.breakToken?.childBreakTokens.length > 0
 		) {
 			const el = cloneSource(node.element, false);
 			this.#applySplitAttributes(el, inputBreakToken, cloneMap);
 			this.#applyHandlerSize(el, inputBreakToken);
 			if (this.truncateMarginBlockStart) el.setAttribute("data-truncate-margin", "");
 			if (this.truncateMarginBlockEnd) el.setAttribute("data-truncate-margin-end", "");
-			if (inputBreakToken && el.tagName === "OL") {
-				this.#applyListContinuation(el, inputBreakToken);
+			if (/^table-(header|footer)-group$/.test(node.display) && !node.isTableHeaderGroup && !node.isTableFooterGroup) {
+				el.setAttribute("data-table-body-group", "");
 			}
+			this.#applyListStart(el, inputBreakToken);
 			this.#buildChildren(el, inputBreakToken, cloneMap, fragmentNumber(inputBreakToken), parentNumber);
 			cloneMap.track(el, node.element);
 			if (this.isRepeated) this.#markRepeated(el, parentNumber);
@@ -245,10 +262,18 @@ export class Fragment {
 				// A table's specified height is a minimum for the whole table, not
 				// for each reconstructed continuation fragment (CSS2 §17.5.3).
 				el.setAttribute("data-table-continuation", "");
+				this.#hideTableEdgeSpacing(el);
+				parentEl.appendChild(el);
+			} else if (this.isPastMinimum && consumedBlockSize(inputBreakToken) > 0) {
+				// With a fixed size the last child's margin would stay inside the
+				// box (CSS2 §8.3.1).
+				el.setAttribute("data-past-minimum", "");
 				parentEl.appendChild(el);
 			} else if (
 				this.hasFixedBlockSize &&
-				(consumedBlockSize(inputBreakToken) > 0 || !!this.breakToken?.continuesOwnBox)
+				(consumedBlockSize(inputBreakToken) > 0 ||
+					!!this.breakToken?.continuesOwnBox ||
+					(!!this.breakToken && !node.hasExplicitBlockSize))
 			) {
 				// A continuation of a fixed-size box with content shows the rest
 				// of that block-size (§5.3), with its content — and any overflow
@@ -263,14 +288,15 @@ export class Fragment {
 			} else {
 				parentEl.appendChild(el);
 			}
-		} else if (this.childFragments.length === 0 && this.needsBlockClip && !isMonolithic(node)) {
+		} else if (this.childFragments.length === 0 && this.needsBlockClip && (node.isGridContainer || !isMonolithic(node))) {
 			// The rest of a box whose block-size outran the fragmentainer after
 			// all its content was placed (CSS Fragmentation §5.3): an empty box
 			// showing only this fragment's slice of the decorations.
 			const el = cloneSource(node.element, false);
 			this.#applySplitAttributes(el, inputBreakToken, cloneMap);
 			cloneMap.track(el, node.element);
-			if (node.boxDecorationBreak === "clone") {
+			// The wrapper of a slice would become a cell of its own in the row.
+			if (node.boxDecorationBreak === "clone" || node.isTableCell) {
 				this.#appendSizedFragment(el, parentEl, inputBreakToken);
 			} else {
 				this.#appendWithBlockSlice(el, parentEl, inputBreakToken);
@@ -479,7 +505,7 @@ export class Fragment {
 		const isClone = node.boxDecorationBreak === "clone";
 		const isResumed = consumedBlockSize(inputBreakToken) > 0;
 		const continuesOwnBox = !!this.breakToken?.continuesOwnBox;
-		let insets = 0;
+		let insets = this.blockEndFill;
 		if (isClone || !isResumed) {
 			insets += node.paddingBlockStart + node.borderBlockStart;
 		}
@@ -497,7 +523,7 @@ export class Fragment {
 	 */
 	#buildMulticol(inputBreakToken, parentEl, cloneMap) {
 		const node = this.node;
-		const { columnWidth, columnGap, columnHeight } = this.multicolData;
+		const { columnGap, columnHeight, rowStarts } = this.multicolData;
 		const columnBlockSize = columnHeight ?? this.blockSize;
 
 		const el = cloneSource(node.element, false);
@@ -505,23 +531,32 @@ export class Fragment {
 		this.#applySplitAttributes(el, inputBreakToken, cloneMap);
 		if (this.truncateMarginBlockStart) el.setAttribute("data-truncate-margin", "");
 		if (this.truncateMarginBlockEnd) el.setAttribute("data-truncate-margin-end", "");
+		this.#applyListStart(el, inputBreakToken);
 		// Columns are fragmentainers: they clip at the column height, not at
 		// the multicol's used block-size, which a parallel flow (§2.1) adds
 		// nothing to. The multicol keeps that used size.
 		el.setAttribute("data-multicol-block-size", this.#cssBlockSize(inputBreakToken));
+		if (inputBreakToken?.isAtBlockEnd) el.setAttribute("data-past-block-end", "");
+
+		const hasRows = rowStarts.length > 1;
+		if (hasRows) el.setAttribute("data-multicol-rows", "");
 
 		for (let i = 0; i < this.childFragments.length; i++) {
 			const colFragment = this.childFragments[i];
 
-			if (i > 0 && columnGap > 0) {
+			if (i > 0 && rowStarts.includes(i)) {
+				const rowEl = document.createElement("div");
+				rowEl.setAttribute("data-column-row", "");
+				el.appendChild(rowEl);
+			} else if (i > 0 && columnGap > 0) {
 				const gapEl = document.createElement("div");
 				gapEl.setAttribute("data-column-gap", columnGap);
 				el.appendChild(gapEl);
 			}
 
 			const colEl = document.createElement("div");
-			colEl.setAttribute("data-column-inline-size", columnWidth);
-			colEl.setAttribute("data-column-block-size", columnBlockSize);
+			colEl.setAttribute("data-column-inline-size", colFragment.inlineSize);
+			colEl.setAttribute("data-column-block-size", hasRows ? colFragment.blockSize : columnBlockSize);
 
 			// Thread break tokens: col 0 uses inputBreakToken, col N uses col N-1's breakToken
 			const colInputBT =
@@ -552,14 +587,19 @@ export class Fragment {
 	#applySplitAttributes(el, inputBreakToken, cloneMap) {
 		const isResumed = isContinuation(inputBreakToken);
 		this.#recordSplit(el, inputBreakToken, cloneMap);
-		if (isResumed) {
-			el.setAttribute("data-split-from", "");
-			if (this.isAbsolute) el.setAttribute("data-auto-inset", "");
+		if (isResumed) el.setAttribute("data-split-from", splitValue(inputBreakToken));
+		if (this.isAbsolute && inputBreakToken && !inputBreakToken.isBreakBefore) {
+			el.setAttribute("data-auto-inset", "");
 		}
 		if (this.breakToken) {
 			// A box at its block-end is complete, decorations included; only
 			// its overflow continues (§2.1).
 			if (this.breakToken.continuesOwnBox) el.setAttribute("data-split-to", "");
+			if (this.blockEndFill > 0) {
+				const { boxDecorationBreak, paddingBlockEnd } = this.node;
+				const padding = boxDecorationBreak === "clone" ? paddingBlockEnd : 0;
+				el.setAttribute("data-block-end-fill", padding + this.blockEndFill);
+			}
 			this.#applyTextAlignLast(el);
 		}
 		if (this.node.boxDecorationBreak === "clone" && (isResumed || this.breakToken)) {
@@ -584,6 +624,18 @@ export class Fragment {
 	#markRepeated(el, parentNumber) {
 		el.setAttribute("data-repeated", "");
 		hideRepeated(el, parentNumber);
+	}
+
+	/**
+	 * A table resumes at its next row, without the border-spacing above it. The
+	 * browser draws that spacing in every table, so the clone is pulled up by it.
+	 */
+	#hideTableEdgeSpacing(el) {
+		const { borderSpacingBlock, boxDecorationBreak } = this.node;
+		// A caption stays above the spacing, and a cloned border would leave the page.
+		const hasCaption = this.childFragments.some((child) => child.node.display === "table-caption");
+		if (borderSpacingBlock === 0 || boxDecorationBreak === "clone" || hasCaption) return;
+		el.setAttribute("data-slice-offset", borderSpacingBlock);
 	}
 
 	#isDeepestSplitElement() {
@@ -614,40 +666,13 @@ export class Fragment {
 	}
 
 	/**
-	 * Set the start attribute on a continuation <ol> so list numbering
-	 * continues from the previous fragment rather than restarting at 1.
-	 *
-	 * Uses the break token's child structure to count how many list items
-	 * were built in previous fragments.
+	 * Set the start attribute of an <ol>, so that its items keep the numbers
+	 * they have in the whole list.
 	 */
-	#applyListContinuation(el, inputBreakToken) {
-		const parsedStart = parseInt(this.node.element.getAttribute("start"), 10);
-		const originalStart = Number.isNaN(parsedStart) ? 1 : parsedStart;
-		const firstChildToken = inputBreakToken.childBreakTokens?.[0];
-		if (!firstChildToken) return;
-
-		const childIndex = this.node.children.indexOf(firstChildToken.node);
-		if (childIndex < 0) return;
-
-		let itemCount = 0;
-		for (let i = 0; i < childIndex; i++) {
-			if (this.node.children[i].element?.tagName === "LI") itemCount++;
-		}
-
-		if (
-			!firstChildToken.isBreakBefore &&
-			this.node.children[childIndex]?.element?.tagName === "LI"
-		) {
-			const hadVisibleContent =
-				firstChildToken.type === BREAK_TOKEN_INLINE
-					? firstChildToken.textOffset > 0
-					: firstChildToken.consumedBlockSize > 0;
-			if (hadVisibleContent) {
-				itemCount++;
-			}
-		}
-
-		el.setAttribute("start", String(originalStart + itemCount));
+	#applyListStart(el, inputBreakToken) {
+		if (el.tagName !== "OL" || (!inputBreakToken && !(el.reversed && this.breakToken))) return;
+		const items = [...shownListItems(this, inputBreakToken)];
+		if (items.length > 0) el.setAttribute("start", listStart(this.node, items));
 	}
 
 	/**
@@ -705,7 +730,11 @@ export class Fragment {
 				}
 			} else if (item.type === INLINE_OPEN_TAG) {
 				const el = cloneSource(item.element, false);
-				if (item.startOffset < startOffset) numberIds(el, blockNumber);
+				if (item.startOffset < startOffset) {
+					numberIds(el, blockNumber);
+					el.setAttribute("data-inline-split-from", "");
+				}
+				if (item.endOffset > endOffset) el.setAttribute("data-inline-split-to", "");
 				if (isPseudoElement(el)) cloneMap?.track(el, item.element);
 				current.appendChild(el);
 				stack.push(current);
@@ -888,21 +917,6 @@ function consumedBlockSize(inputBreakToken) {
 	return inputBreakToken?.type === BREAK_TOKEN_BLOCK ? inputBreakToken.consumedBlockSize : 0;
 }
 
-/**
- * Whether a box resuming from `inputBreakToken` already has a fragment.
- * A shell does not count: BlockContainerAlgorithm zeroes the box's block
- * offset when nothing was placed, so a fragment that composed as an empty
- * shell leaves a token with no consumed extent and not at its block-end.
- *
- * @param {BreakToken|null} inputBreakToken
- * @returns {boolean}
- */
-function isContinuation(inputBreakToken) {
-	if (!inputBreakToken || inputBreakToken.isBreakBefore) return false;
-	if (inputBreakToken.type === BREAK_TOKEN_INLINE) return inputBreakToken.textOffset > 0;
-	return inputBreakToken.consumedBlockSize > 0 || inputBreakToken.isAtBlockEnd;
-}
-
 // A token's sequence number is the zero-based index of the fragment it ends,
 // and fragment numbers count from one.
 function nextFragmentNumber(breakToken) {
@@ -980,6 +994,9 @@ export function rendersNothing(fragment, inputBreakToken) {
 		return startOffset >= endOffset && !!fragment.breakToken;
 	}
 
+	// The block-start inset of a box can fill a fragmentainer on its own.
+	if (node.element && fragment.blockSize > 0) return false;
+
 	if (fragment.hasBlockChildren) {
 		if (!fragment.breakToken?.continuesOwnBox || fragment.needsBlockClip) return false;
 		const taken = new Set();
@@ -1007,9 +1024,53 @@ export function rendersNothing(fragment, inputBreakToken) {
 	);
 }
 
+/**
+ * The items of a list that one of its fragments shows, in the order of their
+ * clones.
+ *
+ * @param {Fragment} fragment - A fragment of the list, or of a box in it
+ * @param {BreakToken|null} inputBreakToken
+ * @returns {Generator<import("./list-numbers.js").ListItem>}
+ */
+function* shownListItems(fragment, inputBreakToken) {
+	const taken = new Set();
+	for (const child of fragment.childFragments) {
+		const { node } = child;
+		if (!node) continue;
+		const token = findChildBreakToken(inputBreakToken, node, taken);
+		if (rendersNothing(child, token)) continue;
+		if (isListItem(node)) yield { node, isResumed: isContinuation(token) };
+		else if (isMonolithic(node)) yield* listItems([node]);
+		// A grid row or a flex line has the node of its container.
+		else if (!isList(node) || node === fragment.node) yield* shownListItems(child, token);
+	}
+}
+
+/**
+ * Clone an element along with what is drawn on its canvases. HTML §4.12.5:
+ * cloning a canvas copies its attributes and not its bitmap.
+ *
+ * @param {Element} element
+ * @param {boolean} isDeep
+ * @returns {Element}
+ */
+export function cloneWithCanvases(element, isDeep) {
+	const clone = element.cloneNode(isDeep);
+	if (!isDeep && clone.localName !== "canvas") return clone;
+	const findCanvases = (root) => (root.localName === "canvas" ? [root] : root.querySelectorAll("canvas"));
+	const canvases = findCanvases(clone);
+	if (canvases.length === 0) return clone;
+	const sources = findCanvases(element);
+	canvases.forEach((canvas, i) => {
+		// drawImage throws for a source with no width or height.
+		if (canvas.width && canvas.height) canvas.getContext("2d").drawImage(sources[i], 0, 0);
+	});
+	return clone;
+}
+
 /** Clone a source element without measurement attributes or counter markers. */
 function cloneSource(element, isDeep) {
-	const clone = element.cloneNode(isDeep);
+	const clone = cloneWithCanvases(element, isDeep);
 	clone.removeAttribute("data-measure-margin");
 	clone.removeAttribute("data-resumed");
 	if (isDeep) {

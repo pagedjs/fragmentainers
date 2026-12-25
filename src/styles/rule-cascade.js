@@ -25,6 +25,7 @@ import { STYLE_ATTRIBUTE } from "./css-wide-keywords.js";
  * @typedef {object} CascadeLayer
  * @property {Map<string, CascadeLayer>} named - Sublayers by name
  * @property {CascadeLayer[]} sublayers - Every sublayer, in declaration order
+ * @property {number[]} path - Declaration position at each level of nesting
  * @property {number} rank - Position in the layer order of normal declarations
  */
 
@@ -50,9 +51,12 @@ import { STYLE_ATTRIBUTE } from "./css-wide-keywords.js";
  * @property {boolean} layered - Whether any rule sits in a cascade layer
  */
 
-/** @returns {CascadeLayer} */
-function createLayer() {
-	return { named: new Map(), sublayers: [], rank: 0 };
+/**
+ * @param {number[]} [path] - Empty for the unlayered rules
+ * @returns {CascadeLayer}
+ */
+export function createLayer(path = []) {
+	return { named: new Map(), sublayers: [], path, rank: 0 };
 }
 
 /**
@@ -65,9 +69,9 @@ function createLayer() {
  * @param {string} name - Empty for an anonymous layer
  * @returns {CascadeLayer}
  */
-function sublayer(parent, name) {
+export function sublayer(parent, name) {
 	if (!name) {
-		const anonymous = createLayer();
+		const anonymous = createLayer([...parent.path, parent.sublayers.length]);
 		parent.sublayers.push(anonymous);
 		return anonymous;
 	}
@@ -75,7 +79,7 @@ function sublayer(parent, name) {
 	for (const part of name.split(".")) {
 		let child = layer.named.get(part);
 		if (!child) {
-			child = createLayer();
+			child = createLayer([...layer.path, layer.sublayers.length]);
 			layer.named.set(part, child);
 			layer.sublayers.push(child);
 		}

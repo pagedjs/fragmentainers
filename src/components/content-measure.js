@@ -19,6 +19,14 @@ const MEASURE_HOST_STYLES = `
     html, body, page-ancestors {
       display: contents !important;
     }
+    /* CSS Transforms 1 §3: transforms do not affect layout, but client rects
+       include them. */
+    * {
+      transform: none !important;
+      rotate: none !important;
+      scale: none !important;
+      translate: none !important;
+    }
   }
   /* With no block-size to fill, column-fill: auto puts everything in the first
      column. A spanner would balance the content before it. */
@@ -27,8 +35,14 @@ const MEASURE_HOST_STYLES = `
     block-size: auto !important;
     max-block-size: none !important;
   }
-  [data-one-column] * {
+  [data-one-column] > * * {
     column-span: none !important;
+  }
+  [data-spanner-inline-size] {
+    column-span: none !important;
+    inline-size: attr(data-spanner-inline-size px) !important;
+    min-inline-size: 0 !important;
+    max-inline-size: none !important;
   }
   [data-measure-margin] {
     margin-block-start: attr(data-measure-margin px) !important;
@@ -45,8 +59,16 @@ const MEASURE_HOST_STYLES = `
     counter-increment: unset !important;
     counter-set: unset !important;
   }
+  [data-resumed=""]::first-line {
+    all: unset !important;
+  }
   [data-resumed]::before {
     content: none !important;
+  }
+  [data-resumed]:is(q:not([data-frag-resolved-before]), [data-frag-resolved-before="quote"])::before {
+    all: unset !important;
+    position: absolute !important;
+    content: no-open-quote !important;
   }
   li[data-resumed] {
     list-style-type: none !important;

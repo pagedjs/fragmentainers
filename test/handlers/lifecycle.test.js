@@ -45,9 +45,9 @@ test.describe("layoutNode()", () => {
 		});
 		expect(result).toEqual({
 			available: {
-				first: [240, 155],
-				large: [240, 85],
-				fits: [240, 95],
+				first: [240, 170],
+				large: [240, 100],
+				fits: [240, 110],
 				last: [240, 70],
 			},
 			offsets: {

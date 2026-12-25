@@ -257,12 +257,46 @@ test.describe("layoutGridContainer", () => {
 		expect(result.firstPageChildSizes).toEqual([50, 40]);
 	});
 
-	test("a row or flex line whose items avoid breaks moves whole", async ({ page }) => {
-		const item = '<div style="width:300px;height:60px;break-inside:avoid"></div>';
-		for (const style of ["display:grid;grid-template-columns:1fr 1fr", "display:flex;flex-wrap:wrap"]) {
-			const result = await layoutContainer(page, 100, `<div style="${style}">${item.repeat(4)}</div>`);
+	test("an item spanning rows shares them with the items beside it", async ({ page }) => {
+		const result = await layoutContainer(page, 200, `
+			<div style="display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:40px">
+				<div style="grid-area:1 / 2 / 4 / 3"></div>
+				<div></div>
+				<div></div>
+				<div></div>
+				<div></div>
+			</div>
+		`);
 
-			expect(result.blockSizes).toEqual([60, 60]);
+		expect(result.firstPageChildSizes).toEqual([40, 40, 40, 40]);
+	});
+
+	for (const itemStyle of ["break-inside:avoid", "overflow:hidden"]) {
+		test(`a row or flex line of items with ${itemStyle} moves whole`, async ({ page }) => {
+			const item = `<div style="width:300px;height:60px;${itemStyle}"></div>`;
+			for (const style of ["display:grid;grid-template-columns:1fr 1fr", "display:flex;flex-wrap:wrap"]) {
+				const result = await layoutContainer(page, 100, `<div style="${style}">${item.repeat(4)}</div>`);
+
+				expect(result.blockSizes).toEqual([60, 60]);
+			}
+		});
+	}
+
+	test("a break value on any item forces a break between rows or flex lines", async ({ page }) => {
+		const item = (style) => `<div style="width:300px;height:40px;${style}"></div>`;
+		const nested = `<div style="width:300px;margin-top:10px;padding-top:10px;box-sizing:border-box">
+			<div style="height:20px;break-before:page"></div>
+		</div>`;
+		for (const style of ["display:grid;grid-template-columns:1fr 1fr", "display:flex;flex-wrap:wrap"]) {
+			for (const items of [
+				[item("break-after:page"), item(""), item(""), item("")],
+				[item(""), item(""), item(""), nested],
+			]) {
+				const result = await layoutContainer(page, 200, `<div style="${style}">${items.join("")}</div>`);
+
+				expect(result.blockSizes).toEqual([40, 40]);
+				expect(result.done).toBe(true);
+			}
 		}
 	});
 
@@ -332,6 +366,17 @@ test.describe("layoutGridContainer", () => {
 		// item emits nothing — no re-lay of already-rendered content.
 		expect(result.p1TallSlice).toBe(60);
 		expect(result.p1ShortSlice).toBe(0);
+	});
+
+	test("a grid taller than its rows breaks and keeps its height or min-height", async ({ page }) => {
+		for (const size of ["height:150px", "min-height:150px"]) {
+			const result = await layoutContainer(page, 100, `
+				<div style="display:grid;${size}"><div style="height:20px"></div></div>
+			`);
+
+			expect(result.blockSizes, size).toEqual([100, 50]);
+			expect(result.done, size).toBe(true);
+		}
 	});
 
 	test("item margins add to the row's block size", async ({ page }) => {

@@ -68,7 +68,7 @@ array that repeats a global handler, throws a `TypeError`.
 when it is not registered or layout has not started.
 
 [Default handlers](../src/handlers/catalog.js) (`RepeatedTableHeader`,
-`FixedPosition`) are registered automatically. The engine's own passes run
+`RepeatedTableFooter`, `FixedPosition`) are registered automatically. The engine's own passes run
 around these handlers and are not part of `Fragmenter.handlers`.
 
 ## Initialization and `FlowContext`
@@ -144,9 +144,10 @@ The fragment layout hooks separate pure layout data from DOM composition.
   runs before the main flow on every non-blank fragmentainer. Return
   `{ reserved?, data?, breakData?, hasPending?, placed? }`, or `null`.
 - **`beforeChildren({ node, constraintSpace, breakToken })`**
-  returns `{ child, constraintSpace?, isRepeated? }` or `null`. All non-null
-  descriptors are collected in registration order; omitting `constraintSpace`
-  defaults to unfragmented at the container's inline size.
+  returns `{ child, constraintSpace?, isRepeated?, isAtEnd? }` or `null`. All
+  non-null descriptors are collected in registration order; omitting
+  `constraintSpace` defaults to unfragmented at the container's inline size.
+  `isAtEnd` places the child after the others and keeps room for it.
 - **`layoutNode({ node, constraintSpace, breakToken, isRoot, layout, layoutChild })`**
   runs for the root and every node laid out on its own. Return nothing to leave
   the node alone, or `{ fragment, breakToken }` to change its layout. See
