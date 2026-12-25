@@ -95,6 +95,21 @@ test.describe("PageResolver", () => {
 		expect(result.blockSize).toBe(900);
 	});
 
+	test("left and right pages with mirrored margins are equally wide", async ({ page }) => {
+		const [right, left] = await page.evaluate(async () => {
+			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync(`
+				@page { size: 148mm 210mm }
+				@page :right { margin: 0 10mm 0 13mm }
+				@page :left { margin: 0 13mm 0 10mm }
+			`);
+			const resolver = PageResolver.fromStyleSheets([sheet]);
+			return [0, 1].map((index) => resolver.resolve(index, null, null).contentArea.inlineSize);
+		});
+		expect(left).toBe(right);
+	});
+
 	test("subtracts page padding and used border widths from the page area", async ({
 		page,
 	}) => {
