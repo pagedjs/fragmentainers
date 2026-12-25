@@ -1,8 +1,9 @@
 import { defineElement } from "./define.js";
+import { removeTypedAttribute, resolveTypedAttrs, setTypedAttribute } from "../styles/typed-attr.js";
 
 /** @import { Fragment } from "../fragmentation/fragment.js" */
 
-const HOST_STYLES = `
+const HOST_STYLES = resolveTypedAttrs(`
   :host {
     display: block;
     overflow: clip;
@@ -33,7 +34,7 @@ const HOST_STYLES = `
     box-sizing: border-box;
     padding-block-start: attr(data-reserved-block-start px);
   }
-`;
+`);
 
 // One shared constructable sheet for every page's shadow root, so the host
 // styles are parsed once rather than per fragment-container instance.
@@ -112,9 +113,9 @@ export class FragmentContainerElement extends HTMLElement {
 	}
 	set reservedBlockStart(value) {
 		if (value > 0) {
-			this.#slot.dataset.reservedBlockStart = value;
+			setTypedAttribute(this.#slot, "data-reserved-block-start", value);
 		} else {
-			delete this.#slot.dataset.reservedBlockStart;
+			removeTypedAttribute(this.#slot, "data-reserved-block-start");
 		}
 	}
 

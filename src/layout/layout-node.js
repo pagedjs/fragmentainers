@@ -5,6 +5,7 @@ import { computedStyleMap, HAS_TYPED_OM } from "../styles/computed-style-map.js"
 import { hasNonCollapsibleText, typedLengthToPx } from "../styles/css-values.js";
 import { cascadedValue } from "../styles/css-wide-keywords.js";
 import { elementDeclarations } from "../styles/rule-cascade.js";
+import { removeTypedAttribute, setTypedAttribute } from "../styles/typed-attr.js";
 import {
 	buildCumulativeHeights,
 	isReplacedElement,
@@ -665,11 +666,11 @@ export class DOMLayoutNode extends LayoutNode {
 		this.#spanningInlineSize = contentInlineSize;
 		const spanners = this.children.filter((child) => child.isColumnSpanner && child.element.isConnected);
 		// Without a size from here, the browser has the box span the columns.
-		for (const { element } of spanners) element.removeAttribute("data-spanner-inline-size");
+		for (const { element } of spanners) removeTypedAttribute(element, "data-spanner-inline-size");
 		const sizes = spanners.map(({ element }) => parseFloat(getComputedStyle(element).inlineSize));
 		for (const [i, { element }] of spanners.entries()) {
 			// Computed style drops digits. A size cut short would wrap the last word.
-			element.setAttribute("data-spanner-inline-size", Math.round(sizes[i] * 64) / 64);
+			setTypedAttribute(element, "data-spanner-inline-size", Math.round(sizes[i] * 64) / 64);
 		}
 		if (spanners.length > 0) this.context.layoutEpoch++;
 	}
