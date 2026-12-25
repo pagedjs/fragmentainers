@@ -369,8 +369,9 @@ export class InlineContentAlgorithm {
 
 		// Orphans/widows (CSS Fragmentation §4.4 Rule 3)
 		if (linesToPlace < this.#remainingLines && this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE) {
-			const orphans = this.#node.orphans || 2;
-			const widows = this.#node.widows || 2;
+			const { linesBefore, linesAfter } = this.#constraintSpace;
+			const orphans = Math.max(1, (this.#node.orphans || 2) - linesBefore);
+			const widows = Math.max(1, (this.#node.widows || 2) - linesAfter);
 			// The lines between two breaks come after one and before the other.
 			const minimum = this.#consumedLines > 0 ? Math.max(orphans, widows) : orphans;
 			if (linesToPlace < minimum) {

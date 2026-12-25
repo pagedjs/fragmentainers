@@ -856,6 +856,14 @@ export class BlockContainerAlgorithm {
 		this.#blockOffset = Math.max(this.#blockOffset, measured - context.delta - this.#containerOffsetInFragmentainer);
 	}
 
+	/** Lines that text shares with the text before it: an out-of-flow box between them does not end its line. */
+	#sharedLines(previous, child) {
+		const lastStart = this.#measuredLineStart(previous, previous.measureLines().count - 1);
+		const start = this.#measuredLineStart(child);
+		if (start === null || lastStart === null) return 0;
+		return Math.abs(start - lastStart) < (child.lineHeight || 0) / 2 ? 1 : 0;
+	}
+
 	#setup() {
 		const node = this.#node;
 		const constraintSpace = this.#constraintSpace;
@@ -1366,6 +1374,7 @@ export class BlockContainerAlgorithm {
 		// The child whose end reached the end of the fragmentainer.
 		let lastFitting = null;
 		let prevInFlow = null;
+		let linesBefore = 0;
 
 		for (let i = this.#startIndex; i < children.length; i++) {
 			const child = children[i];
@@ -1477,6 +1486,19 @@ export class BlockContainerAlgorithm {
 			this.#blockOffset += marginDelta + (isFirstInFlow ? 0 : this.#childGap);
 
 			this.#placeBesideFloats(child);
+			// Out-of-flow boxes divide the text of one paragraph.
+			const isText = child.isInlineNode && this.#margins.collapses;
+			const linesAbove = isText && prevInFlow?.isInlineNode
+				? this.#childFragments.findLast(({ node }) => node === prevInFlow)?.childFragments ?? []
+				: [];
+			if (linesAbove.length > 0) {
+				const shared = this.#sharedLines(prevInFlow, child);
+				linesBefore += linesAbove.length - shared;
+				// Beside floats, the text is already where the browser put it.
+				if (shared && this.#floatContext.ends.length === 0) this.#blockOffset -= linesAbove.at(-1).blockSize;
+			} else {
+				linesBefore = 0;
+			}
 			const remainingSpace = this.#remainingSpace(child);
 			const collapseAdj = this.#margins.collapseAdjustment(
 				collapsedThrough,
@@ -1488,6 +1510,11 @@ export class BlockContainerAlgorithm {
 			// CSS Flexbox §4: a flex item establishes a formatting context.
 			childConstraint.isNewFormattingContext = node.isFlexContainer;
 			childConstraint.collapsedThrough = collapseAdj;
+			childConstraint.linesBefore = linesBefore;
+			const following = isText ? children.slice(i + 1).find((sibling) => !sibling.isOutOfFlow) : null;
+			if (following?.isInlineNode) {
+				childConstraint.linesAfter = following.measureLines().count - this.#sharedLines(child, following);
+			}
 			if (marginOverflowed) childConstraint.availableBlockSize = 0;
 			const isWaiting = !!childBreakToken?.isDeferred;
 			const { isFullyReserved } = this.#constraintSpace;
@@ -1548,7 +1575,7 @@ export class BlockContainerAlgorithm {
 
 			// Breaking before a deferred child would drop the place of the
 			// siblings that carried on past it.
-			if (i >= resumedThrough) this.#updateBestEarlyBreak(prevInFlow, child);
+			if (i >= resumedThrough && linesAbove.length === 0) this.#updateBestEarlyBreak(prevInFlow, child);
 
 			const result = placed ??
 				(yield new LayoutRequest(child, childConstraint, effectiveChildBreakToken));
