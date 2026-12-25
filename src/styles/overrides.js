@@ -14,6 +14,7 @@
  */
 
 import { flowAxes } from "../layout/flow-axes.js";
+import { resolveTypedAttrs } from "./typed-attr.js";
 
 const FLOW_WRITING_MODES = ["horizontal-tb", "vertical-rl", "vertical-lr"];
 
@@ -71,7 +72,7 @@ function clipRule(writingMode) {
 	return `:scope[data-block-flow="${blockFlow}"] [data-clip-size] { clip-path: rect(${edges}) !important; }`;
 }
 
-const OVERRIDES_TEXT = `
+const OVERRIDES_TEXT = resolveTypedAttrs(`
 [data-split-from] {
   text-indent: unset !important;
   initial-letter: unset !important;
@@ -371,7 +372,7 @@ ${FLOW_WRITING_MODES.map(clipRule).join("\n")}
   margin-block-start: attr(data-body-margin-offset px) !important;
 }
 
-`;
+`);
 
 /**
  * Resets an author's `::first-letter` on continuations. Any such rule puts

@@ -13,6 +13,7 @@ import { hasNonCollapsibleText } from "../styles/css-values.js";
 import { cascadedValue } from "../styles/css-wide-keywords.js";
 import { hasComputedPage } from "../styles/computed-style-map.js";
 import { collectDeclarations, elementDeclarations } from "../styles/rule-cascade.js";
+import { removeTypedAttribute, setTypedAttribute } from "../styles/typed-attr.js";
 import { InternalPasses } from "./internal-passes.js";
 import { Measurer } from "./measurer.js";
 
@@ -759,7 +760,7 @@ export class DOMMeasurer extends Measurer {
 		for (const el of frag.querySelectorAll("[data-one-column]")) el.removeAttribute("data-one-column");
 		for (const el of frag.querySelectorAll("[data-column-spanner]")) {
 			el.removeAttribute("data-column-spanner");
-			el.removeAttribute("data-spanner-inline-size");
+			removeTypedAttribute(el, "data-spanner-inline-size");
 		}
 
 		this.#measureElement.remove();
@@ -890,7 +891,7 @@ export class DOMMeasurer extends Measurer {
 		for (const { node, token } of boxes) node.element.setAttribute("data-resumed", splitValue(token));
 		this.#resumedElements = boxes.map(({ node }) => node.element);
 		for (const { node, margin } of shifts) {
-			node.element.setAttribute("data-measure-margin", margin);
+			setTypedAttribute(node.element, "data-measure-margin", margin);
 			this.#shiftedElements.push(node.element);
 		}
 		for (const [{ node, child }, values] of counterEntries) {
@@ -921,7 +922,7 @@ export class DOMMeasurer extends Measurer {
 		}
 		for (const { element, offset } of entries) {
 			this.#hiddenFloats.push(element);
-			element.setAttribute("data-measure-hidden", offset);
+			setTypedAttribute(element, "data-measure-hidden", offset);
 		}
 		contentRoot.setAttribute("data-hides-floats", "");
 		this.context.layoutEpoch++;
@@ -929,7 +930,7 @@ export class DOMMeasurer extends Measurer {
 
 	showFloats() {
 		if (this.#hiddenFloats.length === 0) return;
-		for (const element of this.#hiddenFloats) element.removeAttribute("data-measure-hidden");
+		for (const element of this.#hiddenFloats) removeTypedAttribute(element, "data-measure-hidden");
 		this.#measureElement?.contentRoot.removeAttribute("data-hides-floats");
 		this.#hiddenFloats = [];
 		this.context.layoutEpoch++;
@@ -937,7 +938,7 @@ export class DOMMeasurer extends Measurer {
 
 	#unmarkResumed() {
 		for (const element of this.#shiftedElements) {
-			element.removeAttribute("data-measure-margin");
+			removeTypedAttribute(element, "data-measure-margin");
 		}
 		for (const element of this.#resumedElements) {
 			element.removeAttribute("data-resumed");

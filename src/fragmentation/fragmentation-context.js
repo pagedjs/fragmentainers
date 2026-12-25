@@ -2,6 +2,7 @@ import { locate } from "./locate.js";
 import { restoreComposedCounters } from "./counter-state.js";
 import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
 import { isContinuation } from "./tokens.js";
+import { setTypedAttribute } from "../styles/typed-attr.js";
 
 /** @import { HandlerRegistry } from "../handlers/registry.js" */
 /** @import { Fragment } from "./fragment.js" */
@@ -130,7 +131,7 @@ export class FragmentationContext extends Iterator {
 
 		if (fragment.isFirst) el.setAttribute("data-first", "");
 		if (fragment.isFirst && fragment.bodyMarginOffset !== null) {
-			el.setAttribute("data-body-margin-offset", fragment.bodyMarginOffset);
+			setTypedAttribute(el, "data-body-margin-offset", fragment.bodyMarginOffset);
 		}
 		if (fragment.isLast) el.setAttribute("data-last", "");
 
