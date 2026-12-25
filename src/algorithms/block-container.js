@@ -399,7 +399,7 @@ export class BlockContainerAlgorithm {
 	#layoutRemainingExtent() {
 		const node = this.#node;
 		const consumed = this.#breakToken.consumedBlockSize;
-		const extent = this.#ownExtent() ?? node.blockSize ?? 0;
+		const extent = this.#ownExtent() ?? (node.isTableCell ? node.intrinsicBlockSize : node.blockSize) ?? 0;
 		const remaining = extent - consumed;
 		if (remaining <= 0) return this.#buildEmptyFragment();
 		// A clone continuation wraps the rest of the box in its own

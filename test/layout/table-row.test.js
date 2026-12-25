@@ -356,12 +356,12 @@ test("rows are counted at their own height", async ({ page }) => {
 
 test.describe("Rows sized by the height of their cells", () => {
 	// Each page's text and rendered row heights, on pages 100px high.
-	const paginate = (page, rowStyle, cellHeight, names) =>
-		page.evaluate(async ({ rowStyle, cellHeight, names }) => {
+	const paginate = (page, rowStyle, cellHeight, names, padding = 0) =>
+		page.evaluate(async ({ rowStyle, cellHeight, names, padding }) => {
 			const { Fragmenter } = await import("/src/index.js");
 			const template = document.createElement("template");
 			template.innerHTML = `<table style="border-spacing:0">${names.map((name) =>
-				`<tr style="${rowStyle}"><td style="padding:0;height:${cellHeight}px;font:16px/20px Arial">${name}</td></tr>`,
+				`<tr style="${rowStyle}"><td style="padding:${padding}px;height:${cellHeight}px;font:16px/20px Arial">${name}</td></tr>`,
 			).join("")}</table>`;
 			const flow = new Fragmenter(template.content, { width: 300, height: 100 });
 			const pages = [...flow].map((element) => {
@@ -373,7 +373,7 @@ test.describe("Rows sized by the height of their cells", () => {
 			});
 			flow.destroy();
 			return pages;
-		}, { rowStyle, cellHeight, names });
+		}, { rowStyle, cellHeight, names, padding });
 
 	test("move on whole when they avoid breaks or none of their text fits", async ({ page }) => {
 		expect(await paginate(page, "break-inside: avoid", 60, ["One", "Two"])).toEqual([["One", 60], ["Two", 60]]);
@@ -382,5 +382,9 @@ test.describe("Rows sized by the height of their cells", () => {
 
 	test("continue on the next page with the rest of the height", async ({ page }) => {
 		expect(await paginate(page, "", 250, ["One"])).toEqual([["One", 100], ["", 100], ["", 50]]);
+	});
+
+	test("are as tall as the padding around that height", async ({ page }) => {
+		expect(await paginate(page, "break-inside: avoid", 50, ["One", "Two"], 10)).toEqual([["One", 70], ["Two", 70]]);
 	});
 });

@@ -650,7 +650,7 @@ test.describe("Specified block-size under fragmentation", () => {
 				<td class="short" data-test="short">short</td>
 				<td class="long"><div></div></td>
 			</tr></tbody></table><p data-test="sib">after</p>`,
-			"body, table, tr, td, p, div { margin: 0; } table { border-spacing: 0; } .short { height: 180px; padding: 10px 0; border: 5px solid; box-decoration-break: clone; } .long { padding: 0; } .long > div { height: 300px; }",
+			"body, table, tr, td, p, div { margin: 0; } table { border-spacing: 0; } .short { height: 170px; padding: 10px 0; border: 5px solid; box-decoration-break: clone; } .long { padding: 0; } .long > div { height: 300px; }",
 			{ height: 200, margin: 0 },
 		);
 		expect(pages).toHaveLength(2);
