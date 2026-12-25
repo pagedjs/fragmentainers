@@ -387,4 +387,9 @@ test.describe("Rows sized by the height of their cells", () => {
 	test("are as tall as the padding around that height", async ({ page }) => {
 		expect(await paginate(page, "break-inside: avoid", 50, ["One", "Two"], 10)).toEqual([["One", 70], ["Two", 70]]);
 	});
+
+	test("count the height of the row itself", async ({ page }) => {
+		expect(await paginate(page, "break-inside: avoid; height: 60px", 0, ["One", "Two"])).toEqual([["One", 60], ["Two", 60]]);
+		expect(await paginate(page, "height: 250px", 0, ["One"])).toEqual([["One", 100], ["", 100], ["", 50]]);
+	});
 });

@@ -1076,12 +1076,11 @@ export class DOMLayoutNode extends LayoutNode {
 		// The computed size, not the resolved one: getComputedStyle reports a
 		// cell's row-stretched used size.
 		const sizeProperty = axes.isVertical ? "width" : "height";
+		const ownSize = this.#toBorderBox(typedLengthToPx(this.#style(sizeProperty)) ?? 0);
+		// CSS 2.1 §17.5.3: a row's `height` is a minimum for its cells too.
 		// The rendered box is smaller when quirks mode counts the insets in
 		// `height`, or when borders collapse.
-		const specified = Math.min(
-			this.#toBorderBox(typedLengthToPx(this.#style(sizeProperty)) ?? 0),
-			this.blockSize,
-		);
+		const specified = Math.min(Math.max(ownSize, this.#parent?.computedBlockSize() ?? 0), this.blockSize);
 		const min = typedLengthToPx(this.#style(`min-${sizeProperty}`)) ?? 0;
 		return Math.max(contentBlockSize + insets, specified, min);
 	}

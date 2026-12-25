@@ -135,7 +135,7 @@ export class TableRowAlgorithm {
 				cell.intrinsicBlockSize > cellBlockSize
 			) {
 				cellBlockSize = effectiveCellBreakToken || hasHandlerLayout(result.fragment)
-					? Math.max(cellBlockSize, specifiedMinimum(cell))
+					? Math.max(cellBlockSize, specifiedMinimum(cell), this.#node.computedBlockSize())
 					: cell.intrinsicBlockSize;
 				result.fragment.blockSize = cellBlockSize;
 				const { availableBlockSize, fragmentationType } = this.#constraintSpace;
@@ -213,6 +213,7 @@ export class TableRowAlgorithm {
 		const fragment = new Fragment(this.#node, this.#maxCellBlockSize, this.#cellFragments);
 		fragment.inlineSize = this.#constraintSpace.availableInlineSize;
 		fragment.removedChildren = this.#removedCells;
+		fragment.hasFixedBlockSize = this.#node.computedBlockSize() > 0;
 
 		if (this.#anyChildBroke) {
 			const rowToken = new BlockBreakToken(this.#node);
