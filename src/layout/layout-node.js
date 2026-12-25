@@ -544,14 +544,16 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	get isMulticolContainer() {
-		const cc = this.#style("column-count");
-		const cw = this.#style("column-width");
-		return (cc && cc.unit && cc.value > 0) || (cw && cw.unit !== undefined);
+		return this.columnCount > 0 || this.columnWidth !== null;
 	}
 
 	get columnCount() {
 		const v = this.#style("column-count");
-		return v && v.unit ? v.value : null;
+		if (!v) return null;
+		if (v.unit) return v.value;
+		// Firefox Typed OM returns CSSStyleValue (no .unit) for a count
+		const n = parseInt(v.toString(), 10);
+		return Number.isFinite(n) ? n : null;
 	}
 
 	get columnWidth() {
