@@ -96,23 +96,42 @@ test.describe("Anonymous inline fragmentation", () => {
 			expect(pages).toEqual(["First", "Second"]);
 		});
 	}
+
 	test("breaks text around an absolutely positioned box as if it were not there", async ({ page }) => {
 		const pages = await page.evaluate(async (words) => {
 			const { Fragmenter } = await import("/src/index.js");
-			const paginate = (marker, height) => {
+			const paginate = (marker, height, at) => {
 				const root = document.createElement("div");
 				root.style.cssText = "font:16px/20px monospace;orphans:3;widows:3";
-				root.innerHTML = `<div>Before</div><div>${words.slice(0, 20).join(" ")} ${marker}${words.slice(20).join(" ")}</div>`;
+				root.innerHTML = `<div>Before</div><div>${words.slice(0, at).join(" ")} ${marker}${words.slice(at).join(" ")}</div>`;
 				const flow = new Fragmenter(root, { width: 160, height, type: "page" });
 				const text = Array.from(flow, (el) => el.textContent.trim());
 				flow.destroy();
 				return text;
 			};
 			const marker = "<span style='position:absolute'></span>";
-			return [100, 120, 140, 160, 180, 200, 220, 240].map((height) => [paginate(marker, height), paginate("", height)]);
+			return [[120, 20], [100, 19], [120, 38]].map(([height, at]) => [paginate(marker, height, at), paginate("", height, at)]);
 		}, WORDS);
 
 		for (const [marked, plain] of pages) expect(marked).toEqual(plain);
+	});
+
+	test("a line with large text beside an absolutely positioned box keeps its height", async ({ page }) => {
+		const [divided, height] = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const root = document.createElement("div");
+			root.style.font = "16px/20px monospace";
+			root.innerHTML = "<div><span style='font-size:40px;line-height:60px'>Big</span> <span style='position:absolute'>1</span>small</div>";
+			const { height } = document.body.appendChild(root).getBoundingClientRect();
+			root.remove();
+			const flow = new Fragmenter(root, { width: 300, height: 200, type: "page" });
+			for (const _ of flow);
+			const { blockSize } = flow.fragments[0];
+			flow.destroy();
+			return [blockSize, height];
+		});
+
+		expect(divided).toBeCloseTo(height, 1);
 	});
 
 	test("counts a link without a font size and the box in it as one line", async ({ page }) => {

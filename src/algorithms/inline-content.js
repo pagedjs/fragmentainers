@@ -286,6 +286,24 @@ export class InlineContentAlgorithm {
 		return extent > 0 ? extent : this.#node.lineHeight || DEFAULT_OVERFLOW_THRESHOLD;
 	}
 
+	/**
+	 * Lines to leave for the next fragmentainer, so that the text after an
+	 * out-of-flow box has its widows when it does not all fit here.
+	 */
+	#widowLines(spaceAfter) {
+		const { linesAfter, fragmentationType } = this.#constraintSpace;
+		if (linesAfter === 0 || spaceAfter < 0 || fragmentationType === FRAGMENTATION_NONE) return 0;
+		if (linesAfter * (this.#node.lineHeight || DEFAULT_OVERFLOW_THRESHOLD) <= spaceAfter) return 0;
+		const missing = (this.#node.widows || 2) - linesAfter;
+		return missing > 0 && this.#remainingLines - missing >= this.#orphans ? missing : 0;
+	}
+
+	/** Lines needed here before a break, none when the text before has them all and ends its line. */
+	get #orphans() {
+		const { linesBefore, openLine } = this.#constraintSpace;
+		return Math.max(openLine > 0 ? 1 : 0, (this.#node.orphans || 2) - linesBefore);
+	}
+
 	#layoutLines() {
 		const inlineItems = this.#node.inlineItemsData;
 		const measurer = this.#node.measurer;
@@ -301,6 +319,8 @@ export class InlineContentAlgorithm {
 		const extent =
 			this.#node.contentBoxExtent ?? (loneAtomic ? measured.inkBlockSizes[0] : null);
 		this.#lineExtents = computeLineExtents(measured, lineHeight, extent);
+		const { openLine } = this.#constraintSpace;
+		if (openLine > this.#lineExtent(0)) this.#lineExtents[0] = openLine;
 		const accurateLineHeight = measured.lineHeight > 0 ? measured.lineHeight : lineHeight;
 		const totalLines =
 			measured.count > 0 ? measured.count : Math.round(contentBlockSize / accurateLineHeight);
@@ -333,7 +353,9 @@ export class InlineContentAlgorithm {
 		this.#remainingLines = totalLines - this.#consumedLines;
 		const remainingHeight = this.#extentOf(this.#consumedLines, this.#remainingLines);
 
-		if (remainingHeight <= availableBlockSpace) {
+		const maxLines = this.#remainingLines - this.#widowLines(availableBlockSpace - remainingHeight);
+
+		if (remainingHeight <= availableBlockSpace && maxLines === this.#remainingLines) {
 			// FAST PATH — all remaining line boxes fit. Range bounds describe
 			// glyph ink, not the line-box extent, so the measured count above is
 			// still required even though no break offset needs to be found.
@@ -358,7 +380,7 @@ export class InlineContentAlgorithm {
 		// how much room it was offered.
 		let fittingLines = 0;
 		let fittingExtent = 0;
-		while (fittingLines < this.#remainingLines) {
+		while (fittingLines < maxLines) {
 			const next = fittingExtent + this.#lineExtent(this.#consumedLines + fittingLines);
 			if (next > availableBlockSpace) break;
 			fittingExtent = next;
@@ -369,9 +391,8 @@ export class InlineContentAlgorithm {
 
 		// Orphans/widows (CSS Fragmentation §4.4 Rule 3)
 		if (linesToPlace < this.#remainingLines && this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE) {
-			const { linesBefore, linesAfter } = this.#constraintSpace;
-			const orphans = Math.max(1, (this.#node.orphans || 2) - linesBefore);
-			const widows = Math.max(1, (this.#node.widows || 2) - linesAfter);
+			const orphans = this.#orphans;
+			const widows = Math.max(1, (this.#node.widows || 2) - this.#constraintSpace.linesAfter);
 			// The lines between two breaks come after one and before the other.
 			const minimum = this.#consumedLines > 0 ? Math.max(orphans, widows) : orphans;
 			if (linesToPlace < minimum) {
