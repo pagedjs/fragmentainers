@@ -115,6 +115,24 @@ test.describe("Anonymous inline fragmentation", () => {
 		for (const [marked, plain] of pages) expect(marked).toEqual(plain);
 	});
 
+	test("counts a link without a font size and the box in it as one line", async ({ page }) => {
+		const sizes = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const root = document.createElement("div");
+			root.style.font = "16px/20px monospace";
+			root.innerHTML = "<div><a style='font-size:0'>1<span style='display:inline-block;font-size:16px'>2</span></a></div>";
+			const { height } = document.body.appendChild(root).getBoundingClientRect();
+			root.remove();
+			const flow = new Fragmenter(root, { width: 160, height: 110, type: "page" });
+			for (const _ of flow);
+			const { blockSize } = flow.fragments[0];
+			flow.destroy();
+			return [blockSize, height];
+		});
+
+		expect(sizes[0]).toBeCloseTo(sizes[1], 1);
+	});
+
 	test("splits a block inside nested inlines, with the text around it", async ({ page }) => {
 		const pages = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/index.js");
