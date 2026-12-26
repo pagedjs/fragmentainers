@@ -42,6 +42,8 @@ const TABLE_TRACK_DISPLAYS = new Set([
 	"table-column",
 ]);
 
+const TABLE_PART = /^(inline-)?table$|^table-(cell|row|(row|header|footer)-group)$/;
+
 const NOT_ON_INLINES =
 	/^(?:margin|padding|border|overflow|column|break|page$|contain$|(?:min-|max-)?block-size)/;
 
@@ -79,6 +81,26 @@ function cssBorderWidth(map, edge) {
 	return cssPx(map.get(`border-${edge}-width`));
 }
 
+/** Whether a table cell spans more than one row. Its own borders are not those of the cells beside it. */
+function cellSpansRows(cell) {
+	return (cell.element?.rowSpan ?? 1) !== 1;
+}
+
+/** The first table row from an index on, in steps of 1 or -1, looking inside row groups. */
+function findRow(nodes, index, step) {
+	for (let i = index; i >= 0 && i < nodes.length; i += step) {
+		if (nodes[i].isTableRow) return nodes[i];
+		if (!nodes[i].isTableSection) continue;
+		const row = edgeRow(nodes[i].children, step);
+		if (row) return row;
+	}
+	return null;
+}
+
+function edgeRow(nodes, step) {
+	return findRow(nodes, step > 0 ? 0 : nodes.length - 1, step);
+}
+
 /**
  * Read-only LayoutNode wrapper that resolves and caches a DOM element's
  * computed styles on demand.
@@ -106,6 +128,8 @@ export class DOMLayoutNode extends LayoutNode {
 	#isInlineFormattingContext = null;
 	/** @type {{ epoch: number, rect: DOMRect|null, intrinsicBlockSize: number|null, cumulativeHeights: Float64Array|null, padding: number[]|null, lineHeight: number|null, markerLine: number|null, tableData: { inlineSize: number, columnWidths: Array<number|null> }|null, gridRows: { rows: Array<{ start: number, end: number }>, childRows: number[], hasSpanningItems: boolean }|null }|null} */
 	#box = null;
+	/** @type {{ epoch: number, borderBlockStart?: number, borderBlockEnd?: number }|null} */
+	#rowBorders = null;
 	/** @type {number|undefined} */
 	#borderSpacingBlock = undefined;
 	#breakBeforeOverride = null;
@@ -201,6 +225,8 @@ export class DOMLayoutNode extends LayoutNode {
 			];
 			snapshot.borderBlockStart = cssBorderWidth(map, start);
 			snapshot.borderBlockEnd = cssBorderWidth(map, end);
+			snapshot.collapsesBorders = TABLE_PART.test(snapshot.display) &&
+				cssKeyword(map.get("border-collapse"), "separate") === "collapse";
 		}
 		return snapshot;
 	}
@@ -486,19 +512,6 @@ export class DOMLayoutNode extends LayoutNode {
 		return this.#borderSpacingBlock;
 	}
 
-	/**
-	 * Block space the outer halves of collapsed borders take around the rows of
-	 * a table (CSS2 §17.6.2), beyond the borders of the table itself.
-	 */
-	get collapsedBorderOverhang() {
-		if (!this.isTable || this.#style("border-collapse")?.value !== "collapse") return 0;
-		const aroundRows = this.children.reduce((size, child) => {
-			const margins = child.display === "table-caption" ? child.marginBlockStart + child.marginBlockEnd : 0;
-			return size - child.blockSize - margins;
-		}, this.blockSize);
-		return Math.max(0, aroundRows - this.borderBlockStart - this.borderBlockEnd);
-	}
-
 	get isFlexContainer() {
 		const d = this.display;
 		return d === "flex" || d === "inline-flex";
@@ -733,11 +746,76 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	get borderBlockStart() {
-		return this.#boxStyle?.borderBlockStart ?? 0;
+		return this.#borderBlock("borderBlockStart");
 	}
 
 	get borderBlockEnd() {
-		return this.#boxStyle?.borderBlockEnd ?? 0;
+		return this.#borderBlock("borderBlockEnd");
+	}
+
+	#borderBlock(side) {
+		const style = this.#boxStyle;
+		if (style?.collapsesBorders && this.hasCollapsedBorders) return this.#collapsedBorder(side);
+		return style?.[side] ?? 0;
+	}
+
+	/** Whether the box is a part of a table that shares its borders with the parts beside it (CSS2 §17.6.2). */
+	get hasCollapsedBorders() {
+		if (!this.#boxStyle?.collapsesBorders) return false;
+		return !this.isTableCell || !!this.#parent?.isTableRow;
+	}
+
+	/**
+	 * CSS2 §17.6.2: cells and the table's edge each hold half of the borders
+	 * they share. Rows and row groups hold none of their own.
+	 */
+	#collapsedBorder(side) {
+		const isStart = side === "borderBlockStart";
+		const own = (box) => box.#boxStyle?.[side] ?? 0;
+		if (this.isTableCell) {
+			return Math.max(own(this), cellSpansRows(this) ? 0 : this.#parent.#rowBorder(side)) / 2;
+		}
+		const row = this.isTable ? edgeRow(this.children, isStart ? 1 : -1) : null;
+		if (!row) return 0;
+		const cells = isStart ? row.children : [...row.children, ...row.joiningCells];
+		return Math.max(row.#rowBorder(side), ...cells.map(own)) / 2;
+	}
+
+	/** The part of a cell's `borderBlockStart` that a break above its row removes. */
+	get borderFromRowAbove() {
+		if (!this.isTableCell || !this.hasCollapsedBorders || cellSpansRows(this)) return 0;
+		return this.borderBlockStart - Math.max(...this.#parent.#edgeBorders("borderBlockStart")) / 2;
+	}
+
+	/** CSS2 §17.6.2.1: the widest of the borders that meet at an edge of this row. */
+	#rowBorder(side) {
+		const epoch = this.hasContext ? this.context.styleEpoch : -1;
+		if (epoch < 0 || this.#rowBorders?.epoch !== epoch) this.#rowBorders = { epoch };
+		this.#rowBorders[side] ??= this.#readRowBorder(side);
+		return this.#rowBorders[side];
+	}
+
+	#readRowBorder(side) {
+		const isStart = side === "borderBlockStart";
+		const step = isStart ? -1 : 1;
+		const beside = (node) => {
+			const siblings = node.#parent?.children ?? [];
+			return findRow(siblings, siblings.indexOf(node) + step, step);
+		};
+		const section = this.#parent?.isTableSection ? this.#parent : null;
+		const table = section ? section.#parent : this.#parent;
+		const neighbor = beside(this) ?? (section && beside(section));
+		const widths = this.#edgeBorders(side);
+		if (neighbor) widths.push(...neighbor.#edgeBorders(isStart ? "borderBlockEnd" : "borderBlockStart"));
+		else if (table?.isTable) widths.push(table.#boxStyle?.[side] ?? 0);
+		return Math.max(0, ...widths);
+	}
+
+	#edgeBorders(side) {
+		const boxes = [this, ...this.children.filter((cell) => !cellSpansRows(cell))];
+		const group = this.#parent;
+		if (group?.isTableSection && group.children.at(side === "borderBlockStart" ? 0 : -1) === this) boxes.push(group);
+		return boxes.map((box) => box.#boxStyle?.[side] ?? 0);
 	}
 
 	/**

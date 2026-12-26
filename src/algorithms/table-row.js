@@ -127,9 +127,9 @@ export class TableRowAlgorithm {
 			// laid-out extent. The browser-reported `blockSize` is never used: it
 			// is already stretched to the row's tallest cell.
 			let cellBlockSize = result.fragment.blockSize;
+			const isResumed = !!effectiveCellBreakToken?.consumedBlockSize || !!effectiveCellBreakToken?.isAtBlockEnd;
 			if (
-				!effectiveCellBreakToken?.consumedBlockSize &&
-				!effectiveCellBreakToken?.isAtBlockEnd &&
+				!isResumed &&
 				!result.breakToken &&
 				!result.fragment.isBlockSizeSet &&
 				cell.intrinsicBlockSize > cellBlockSize
@@ -150,6 +150,10 @@ export class TableRowAlgorithm {
 					result.fragment.blockSize = cellBlockSize;
 					result.fragment.hasFixedBlockSize = true;
 				}
+			}
+			if (this.#constraintSpace.isAtTableBreak && !isResumed && !result.breakToken) {
+				cellBlockSize -= cell.borderFromRowAbove || 0;
+				result.fragment.blockSize = cellBlockSize;
 			}
 			this.#maxCellBlockSize = Math.max(this.#maxCellBlockSize, cellBlockSize);
 
@@ -178,22 +182,17 @@ export class TableRowAlgorithm {
 	 * Cells spanning several rows need only those rows together to hold them
 	 * (CSS 2.1 §17.5.3). The browser has shared their height among the rows, so
 	 * a whole row takes its measured size, which its own cells can still exceed.
-	 *
-	 * So does a row with collapsed borders. Its cells take half of the widest
-	 * border meeting at each edge (CSS 2.1 §17.6.2), which their computed
-	 * borders do not tell.
 	 */
 	#takeMeasuredSize() {
-		const { joiningCells, styleMap } = this.#node;
-		const isCollapsed = styleMap?.get("border-collapse")?.value === "collapse";
+		const { joiningCells } = this.#node;
 		if (this.#breakToken?.consumedBlockSize || this.#anyChildBroke) return;
 		// The measured size still includes content a handler took out.
 		if (this.#removedCells.length > 0 || this.#cellFragments.some(hasHandlerLayout)) return;
 		// CSS 2.1 §17.5.3: a row is at least as tall as its own `height`.
 		this.#maxCellBlockSize = Math.max(this.#maxCellBlockSize, this.#node.computedBlockSize());
-		if ((!isCollapsed && !joiningCells?.size) || this.#breakToken) return;
+		if (!joiningCells?.size || this.#breakToken) return;
 		const ownSizes = this.#cellFragments
-			.filter((fragment) => !isCollapsed && !joiningCells.has(fragment.node))
+			.filter((fragment) => !joiningCells.has(fragment.node))
 			.map((fragment) => fragment.blockSize);
 		this.#maxCellBlockSize = Math.max(this.#node.blockSize, ...ownSizes);
 	}
