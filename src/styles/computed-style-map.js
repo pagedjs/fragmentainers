@@ -13,17 +13,59 @@ export const HAS_TYPED_OM =
 	typeof HTMLElement !== "undefined" &&
 	typeof HTMLElement.prototype.computedStyleMap === "function";
 
+/** Whether the native map can be read as it is: its get() throws for an unsupported property. */
+const SUPPORTS_ALL =
+	HAS_TYPED_OM &&
+	["box-decoration-break", "orphans", "widows"].every((name) => window.CSS.supports(name, "initial"));
+
+const SUPPORTED_NAMES = new Map();
+
 /**
- * Use the element's native `computedStyleMap()` when available.
+ * The name the browser knows a property by: its own, its `-webkit-` alias,
+ * or null when it supports neither.
+ */
+function supportedName(property) {
+	let name = SUPPORTED_NAMES.get(property);
+	if (name === undefined) {
+		name = [property, `-webkit-${property}`].find((n) => window.CSS.supports(n, "initial")) ?? null;
+		SUPPORTED_NAMES.set(property, name);
+	}
+	return name;
+}
+
+/**
+ * Use the element's native `computedStyleMap()` when available. `get()`
+ * returns null for a property the browser does not support.
  * The fallback's `get()` returns a `UnitValue` for numeric values,
  * `{ value }` for other CSS strings and null for missing properties.
  *
  * @param {Element} element - Element whose computed styles are read
- * @returns {StylePropertyMapReadOnly|{get: Function}} Native or fallback style map
+ * @returns {{get: Function}} Style map implementing the required `get()` subset
  */
 export function computedStyleMap(element) {
-	if (HAS_TYPED_OM) return element.computedStyleMap();
-	return createFallbackStyleMap(element);
+	if (!HAS_TYPED_OM) return createFallbackStyleMap(element);
+	const map = element.computedStyleMap();
+	if (SUPPORTS_ALL) return map;
+	return {
+		get(property) {
+			const name = supportedName(property);
+			return name && map.get(name);
+		},
+	};
+}
+
+/** @type {boolean|undefined} */
+let exposesPage;
+
+/**
+ * Whether computed style reports the `page` property. WebKit parses `page`
+ * but gives it no computed value.
+ *
+ * @returns {boolean}
+ */
+export function hasComputedPage() {
+	exposesPage ??= getComputedStyle(document.documentElement).getPropertyValue("page") !== "";
+	return exposesPage;
 }
 
 /**

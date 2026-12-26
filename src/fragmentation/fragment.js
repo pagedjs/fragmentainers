@@ -20,6 +20,7 @@ import { isMonolithic } from "../layout/layout-helpers.js";
 import { CloneMap } from "./clone-map.js";
 import { isList, isListItem, listItems, listStart } from "./list-numbers.js";
 import { hideRepeated, joinSplits, numberIds } from "./split-elements.js";
+import { removeTypedAttribute, setTypedAttribute } from "../styles/typed-attr.js";
 
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 /** @import { PageConstraints } from "../resolvers/page-resolver.js" */
@@ -461,20 +462,20 @@ export class Fragment {
 		if (this.isAbsolute) {
 			// A wrapper would take space in the flow, and does not clip the box
 			// unless it is its containing block.
-			if (consumed > 0) el.setAttribute("data-slice-offset", consumed);
-			el.setAttribute("data-clip-size", this.blockSize);
+			if (consumed > 0) setTypedAttribute(el, "data-slice-offset", consumed);
+			setTypedAttribute(el, "data-clip-size", this.blockSize);
 			parentEl.appendChild(el);
 			return;
 		}
 		const wrapper = document.createElement("div");
-		wrapper.setAttribute("data-block-slice", this.blockSize);
+		setTypedAttribute(wrapper, "data-block-slice", this.blockSize);
 		if (consumed > 0) {
-			el.setAttribute("data-slice-offset", consumed);
+			setTypedAttribute(el, "data-slice-offset", consumed);
 		}
 		// Text wraps beside a slice as it does beside the whole float.
 		if (this.isFloat) {
 			const floatSide = this.node.styleMap.get("float")?.value;
-			if (floatSide && floatSide !== "none") wrapper.setAttribute("data-slice-float", floatSide);
+			if (floatSide && floatSide !== "none") setTypedAttribute(wrapper, "data-slice-float", floatSide);
 		}
 		wrapper.appendChild(el);
 		parentEl.appendChild(wrapper);
@@ -488,15 +489,15 @@ export class Fragment {
 	 */
 	#appendSizedFragment(el, parentEl, inputBreakToken) {
 		const blockSize = this.#cssBlockSize(inputBreakToken) - this.collapsedMarginStart;
-		el.setAttribute("data-block-size", Math.max(0, blockSize));
+		setTypedAttribute(el, "data-block-size", Math.max(0, blockSize));
 		parentEl.appendChild(el);
 	}
 
 	#applyHandlerSize(el, inputBreakToken) {
-		if (this.cssInlineSize !== null) el.setAttribute("data-inline-size", this.cssInlineSize);
+		if (this.cssInlineSize !== null) setTypedAttribute(el, "data-inline-size", this.cssInlineSize);
 		// A slice is sized by its wrapper.
 		if (this.isBlockSizeSet && !this.needsBlockClip) {
-			el.setAttribute("data-block-size", this.#cssBlockSize(inputBreakToken));
+			setTypedAttribute(el, "data-block-size", this.#cssBlockSize(inputBreakToken));
 		}
 	}
 
@@ -535,7 +536,7 @@ export class Fragment {
 		// Columns are fragmentainers: they clip at the column height, not at
 		// the multicol's used block-size, which a parallel flow (§2.1) adds
 		// nothing to. The multicol keeps that used size.
-		el.setAttribute("data-multicol-block-size", this.#cssBlockSize(inputBreakToken));
+		setTypedAttribute(el, "data-multicol-block-size", this.#cssBlockSize(inputBreakToken));
 		if (inputBreakToken?.isAtBlockEnd) el.setAttribute("data-past-block-end", "");
 
 		const hasRows = rowStarts.length > 1;
@@ -550,13 +551,13 @@ export class Fragment {
 				el.appendChild(rowEl);
 			} else if (i > 0 && columnGap > 0) {
 				const gapEl = document.createElement("div");
-				gapEl.setAttribute("data-column-gap", columnGap);
+				setTypedAttribute(gapEl, "data-column-gap", columnGap);
 				el.appendChild(gapEl);
 			}
 
 			const colEl = document.createElement("div");
-			colEl.setAttribute("data-column-inline-size", colFragment.inlineSize);
-			colEl.setAttribute("data-column-block-size", hasRows ? colFragment.blockSize : columnBlockSize);
+			setTypedAttribute(colEl, "data-column-inline-size", colFragment.inlineSize);
+			setTypedAttribute(colEl, "data-column-block-size", hasRows ? colFragment.blockSize : columnBlockSize);
 
 			// Thread break tokens: col 0 uses inputBreakToken, col N uses col N-1's breakToken
 			const colInputBT =
@@ -598,7 +599,7 @@ export class Fragment {
 			if (this.blockEndFill > 0) {
 				const { boxDecorationBreak, paddingBlockEnd } = this.node;
 				const padding = boxDecorationBreak === "clone" ? paddingBlockEnd : 0;
-				el.setAttribute("data-block-end-fill", padding + this.blockEndFill);
+				setTypedAttribute(el, "data-block-end-fill", padding + this.blockEndFill);
 			}
 			this.#applyTextAlignLast(el);
 		}
@@ -635,7 +636,7 @@ export class Fragment {
 		// A caption stays above the spacing, and a cloned border would leave the page.
 		const hasCaption = this.childFragments.some((child) => child.node.display === "table-caption");
 		if (borderSpacingBlock === 0 || boxDecorationBreak === "clone" || hasCaption) return;
-		el.setAttribute("data-slice-offset", borderSpacingBlock);
+		setTypedAttribute(el, "data-slice-offset", borderSpacingBlock);
 	}
 
 	#isDeepestSplitElement() {
@@ -654,7 +655,7 @@ export class Fragment {
 		const alignLast = this.#resolvedTextAlignLastForSplit();
 		if (!alignLast) return;
 
-		el.setAttribute("data-align-last", alignLast);
+		setTypedAttribute(el, "data-align-last", alignLast);
 	}
 
 	#resolvedTextAlignLastForSplit() {
@@ -877,8 +878,8 @@ export function writePseudoTexts(content, texts, cloneMap) {
  * @param {Fragment} item - The grid item's fragment
  */
 function applyGridRows(el, item) {
-	el.setAttribute("data-grid-row-start", String(item.gridRowStart));
-	if (item.gridRowEnd !== null) el.setAttribute("data-grid-row-end", String(item.gridRowEnd));
+	setTypedAttribute(el, "data-grid-row-start", String(item.gridRowStart));
+	if (item.gridRowEnd !== null) setTypedAttribute(el, "data-grid-row-end", String(item.gridRowEnd));
 }
 
 /**
@@ -889,11 +890,11 @@ function applyGridRows(el, item) {
  * @param {{ inlineSize: number, columnWidths: Array<number|null> }} tableData
  */
 function appendTableColumns(table, { inlineSize, columnWidths }) {
-	table.setAttribute("data-table-inline-size", inlineSize);
+	setTypedAttribute(table, "data-table-inline-size", inlineSize);
 	const group = document.createElement("colgroup");
 	for (const width of columnWidths) {
 		const column = document.createElement("col");
-		if (width !== null) column.setAttribute("data-table-column", width);
+		if (width !== null) setTypedAttribute(column, "data-table-column", width);
 		group.appendChild(column);
 	}
 	table.appendChild(group);
@@ -1071,11 +1072,11 @@ export function cloneWithCanvases(element, isDeep) {
 /** Clone a source element without measurement attributes or counter markers. */
 function cloneSource(element, isDeep) {
 	const clone = cloneWithCanvases(element, isDeep);
-	clone.removeAttribute("data-measure-margin");
+	removeTypedAttribute(clone, "data-measure-margin");
 	clone.removeAttribute("data-resumed");
 	if (isDeep) {
 		for (const el of clone.querySelectorAll("[data-measure-margin], [data-resumed]")) {
-			el.removeAttribute("data-measure-margin");
+			removeTypedAttribute(el, "data-measure-margin");
 			el.removeAttribute("data-resumed");
 		}
 		for (const marker of clone.querySelectorAll("[data-counter-marker]")) marker.remove();

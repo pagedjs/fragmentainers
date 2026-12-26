@@ -1,8 +1,9 @@
 import { defineElement } from "./define.js";
+import { resolveTypedAttrs } from "../styles/typed-attr.js";
 
 /** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
 
-const MEASURE_HOST_STYLES = `
+const MEASURE_HOST_STYLES = resolveTypedAttrs(`
   :host {
     all: initial;
     display: block;
@@ -89,7 +90,7 @@ const MEASURE_HOST_STYLES = `
   [data-one-column]:has([data-one-column]):not([data-one-column] *) {
     block-size: 1000000px !important;
   }
-`;
+`);
 
 let hostSheet = null;
 
