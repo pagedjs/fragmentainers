@@ -1,0 +1,39 @@
+<!doctype html>
+<meta charset="utf-8" />
+<link rel="help" href="https://www.w3.org/TR/css-break-3/#parallel-flows" />
+<meta
+	name="description"
+	content="A float that does not fit moves to the next page. The text after it stays on this page, at the full width, and wraps beside the float on the next."
+/>
+<style>
+	@page {
+		size: 340px 240px;
+		margin: 20px;
+	}
+	body {
+		margin: 0;
+		font: 16px/20px monospace;
+		orphans: 1;
+		widows: 1;
+	}
+	.float {
+		float: left;
+		width: 100px;
+		height: 100px;
+		break-inside: avoid;
+		background: skyblue;
+	}
+</style>
+<div>
+	adventure beautiful chocolate dangerous education furniture geography
+	hamburger important jellyfish knowledge landscape motorbike newspaper
+	orchestra pineapple quicksand raspberry
+</div>
+<div class="float"></div>
+<div>
+	signature telephone universal vegetable wonderful xylophone yesterday
+	zoologist
+	adventure beautiful chocolate dangerous education furniture geography
+	hamburger important jellyfish knowledge landscape motorbike newspaper
+	orchestra pineapple quicksand raspberry
+</div>

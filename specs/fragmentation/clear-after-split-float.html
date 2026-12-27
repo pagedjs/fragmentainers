@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8" />
+<link rel="help" href="https://www.w3.org/TR/CSS22/visuren.html#flow-control" />
+<meta
+	name="description"
+	content="A box that clears a float starts below its last part, on the next page."
+/>
+<style>
+	@page {
+		size: 340px 240px;
+		margin: 20px;
+	}
+	body {
+		margin: 0;
+		font: 16px/20px monospace;
+		orphans: 1;
+		widows: 1;
+	}
+	.float {
+		float: left;
+		width: 100px;
+		height: 240px;
+		background: skyblue;
+	}
+	.clear {
+		clear: left;
+		background: pink;
+	}
+</style>
+<div class="float"></div>
+<div>adventure beautiful</div>
+<div class="clear">chocolate dangerous education furniture</div>

@@ -40,6 +40,18 @@ fragmentation:
     type: print
   - name: grid-monolithic-overflow-print
     type: print
+  - name: float-text-wrap
+    type: print
+  - name: float-continues-beside-text
+    type: print
+  - name: tall-float-pushed-to-next-page
+    type: print
+  - name: clear-after-split-float
+    type: print
+  - name: clear-after-pushed-float
+    type: print
+  - name: floats-left-and-right
+    type: print
 
 at-page:
   - name: awesome

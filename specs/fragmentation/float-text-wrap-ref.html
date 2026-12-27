@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+	<meta charset="utf-8" />
+	<style>
+		@page {
+			size: 340px 240px;
+			margin: 0;
+		}
+		body {
+			padding: 0;
+			margin: 0;
+		}
+		page-container {
+			--page-width: 340px;
+			--page-height: 240px;
+			--page-margin-top: 20px;
+			--page-margin-right: 20px;
+			--page-margin-bottom: 20px;
+			--page-margin-left: 20px;
+		}
+		/* Test styles */
+		page-container::part(body) {
+			position: relative;
+			margin: 0;
+			font: 16px/20px monospace;
+		}
+		.left {
+			position: absolute;
+			top: 0;
+			left: 0;
+			width: 100px;
+			background: skyblue;
+		}
+		.beside {
+			padding-left: 100px;
+		}
+	</style>
+	<script type="module" src="/specs/helpers/page-container.js"></script>
+	<page-container>
+		<div class="left" style="height: 60px"></div>
+		<div class="beside">
+			adventure beautiful<br />
+			chocolate dangerous<br />
+			education furniture
+		</div>
+		<div>
+			geography hamburger important<br />
+			jellyfish knowledge landscape<br />
+			motorbike newspaper orchestra<br />
+			pineapple quicksand raspberry<br />
+			signature telephone universal<br />
+			vegetable wonderful xylophone<br />
+			yesterday zoologist adventure
+		</div>
+	</page-container>
+	<page-container>
+		<div>
+			beautiful chocolate dangerous<br />
+			education furniture
+		</div>
+	</page-container>
+</html>

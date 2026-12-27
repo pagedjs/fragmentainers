@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8" />
+<link rel="help" href="https://www.w3.org/TR/CSS22/visuren.html#flow-control" />
+<meta
+	name="description"
+	content="A box that clears a float that moved to the next page follows it there."
+/>
+<style>
+	@page {
+		size: 340px 240px;
+		margin: 20px;
+	}
+	body {
+		margin: 0;
+		font: 16px/20px monospace;
+		orphans: 1;
+		widows: 1;
+	}
+	.first {
+		height: 140px;
+		background: khaki;
+	}
+	.float {
+		float: left;
+		width: 100px;
+		height: 80px;
+		break-inside: avoid;
+		background: skyblue;
+	}
+	.clear {
+		clear: both;
+		background: pink;
+	}
+</style>
+<div class="first"></div>
+<div class="float"></div>
+<div class="clear">adventure beautiful chocolate dangerous</div>
