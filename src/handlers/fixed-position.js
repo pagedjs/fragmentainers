@@ -178,7 +178,7 @@ class FixedPosition extends LayoutHandler {
 		if (this.#walk.rootNode === rootNode && this.#walk.children === children) {
 			return this.#walk.boxes;
 		}
-		if (!this.#fixedRule && rootNode.element) {
+		if (!this.#possible && rootNode.element) {
 			this.#possible = rootNode.element.querySelector(INLINE_CANDIDATES) !== null;
 		}
 		const boxes = new Map();

@@ -655,3 +655,18 @@ test.describe("position: fixed in paged media (browser)", () => {
 		});
 	});
 });
+
+test("a box fixed by its style attribute is on the pages before its segment", async ({ page }) => {
+	const copies = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync("@page { size: 200px; } h2 { break-before: page; }");
+		const content = document.createRange().createContextualFragment(
+			"<p>A</p><h2>B</h2><section><p>C</p><i style='position: fixed'>F</i></section>");
+		const flow = new Fragmenter(content, { styles: [sheet] });
+		const counts = Array.from(flow, el => el.querySelectorAll("[data-fixed-copy]").length);
+		flow.destroy();
+		return counts;
+	});
+	expect(copies).toEqual([1, 1]);
+});
