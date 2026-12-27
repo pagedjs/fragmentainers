@@ -570,7 +570,7 @@ function walkInlineContent(fragment, inputBreakToken, walk) {
 
 function walkDescendants(walk, element) {
 	for (const child of element.children) {
-		if (!(child instanceof HTMLElement) || !applyElement(walk, child)) continue;
+		if (!applyElement(walk, child)) continue;
 		readPseudoText(walk, child);
 		walkDescendants(walk, child);
 	}

@@ -47,3 +47,8 @@ test.describe("Counter operations of boxes laid out in rows and columns", () => 
 		expect(await countedByPage(page, html, "th { counter-increment: n; }")).toEqual([1, 1]);
 	});
 });
+
+test("elements inside an svg count", async ({ page }) => {
+	const html = `<p><svg width="10" height="10"><g><path /></g></svg></p>${"<p>x</p>".repeat(3)}`;
+	expect(await countedByPage(page, html, "g, path { counter-increment: n; }")).toEqual([2, 2]);
+});
