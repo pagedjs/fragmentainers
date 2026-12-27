@@ -1549,6 +1549,8 @@ function collectFlow(childNodes, flow, styles) {
 
 function flattenFlowChildNodes(childNodes, flow, styles, candidates) {
 	for (const node of childNodes) {
+		// It holds the counter values of content that was taken out.
+		if (node.localName === "used-content") continue;
 		const style = node.nodeType === Node.ELEMENT_NODE ? getComputedStyle(node) : null;
 		const display = style?.display ?? null;
 		if (display === "contents") {

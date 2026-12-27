@@ -720,6 +720,55 @@ export class UnmeasuredError extends Error {
 	}
 }
 
+/**
+ * Read line starts in a dedicated measurement frame. The frame owns the
+ * selection, which is cleared before returning.
+ *
+ * @param {InlineOffsetMeasurer} measurer
+ * @param {object[]} items
+ * @param {number[]} boundaries - Measured line boundaries
+ * @param {(line: number) => boolean} [isWanted] - Lines to read; the others are NaN
+ * @returns {(number|null)[]} Flat text offsets
+ */
+export function measureFrameOffsets(measurer, items, boundaries, isWanted = () => true) {
+	if (!boundaries.length) return [];
+	const offsets = [0];
+	const text = items.length === 1 && items[0].type === INLINE_TEXT ? items[0] : null;
+	// The document selection retargets shadow-tree positions to the host.
+	const selection = text?.domNode.getRootNode().getSelection?.();
+	const canWalk = Boolean(selection?.modify);
+
+	for (let i = 1; i < boundaries.length; i++) {
+		if (!isWanted(i)) {
+			offsets.push(NaN);
+			continue;
+		}
+		const previous = offsets[i - 1];
+		const offset = canWalk && Number.isFinite(previous)
+			// A caret at a soft wrap can still belong to the preceding line.
+			? nextLineOffset(measurer, selection, text, i === 1 ? 0 : previous - text.startOffset + 1, boundaries[i])
+			: null;
+		offsets.push(offset ?? measurer.offsetAtLine(items, boundaries, i));
+	}
+	if (canWalk) selection.removeAllRanges();
+	return offsets;
+}
+
+function nextLineOffset(measurer, selection, item, local, lineBoundary) {
+	const text = item.domNode;
+	if (local > text.length) return null;
+	selection.collapse(text, local);
+	selection.modify("move", "forward", "lineboundary");
+	const end = selection.focusOffset;
+	if (selection.focusNode !== text || end <= local || end >= text.length) return null;
+
+	// A preserved newline ends a visual line before the next glyph starts.
+	const boundary = lineBoundary + LINE_START_TOLERANCE;
+	const after = measurer.charBlockCenter(text, end);
+	if (!Number.isFinite(after) || after <= boundary || measurer.charBlockCenter(text, end - 1) > boundary) return null;
+	return item.startOffset + end;
+}
+
 const SHARED_MEASURERS = new Map();
 
 /**
