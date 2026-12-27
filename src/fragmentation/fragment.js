@@ -1,3 +1,4 @@
+import { cloneElement } from "./clone-element.js";
 import {
 	findChildBreakToken,
 	isContinuation,
@@ -1047,31 +1048,9 @@ function* shownListItems(fragment, inputBreakToken) {
 	}
 }
 
-/**
- * Clone an element along with what is drawn on its canvases. HTML §4.12.5:
- * cloning a canvas copies its attributes and not its bitmap.
- *
- * @param {Element} element
- * @param {boolean} isDeep
- * @returns {Element}
- */
-export function cloneWithCanvases(element, isDeep) {
-	const clone = element.cloneNode(isDeep);
-	if (!isDeep && clone.localName !== "canvas") return clone;
-	const findCanvases = (root) => (root.localName === "canvas" ? [root] : root.querySelectorAll("canvas"));
-	const canvases = findCanvases(clone);
-	if (canvases.length === 0) return clone;
-	const sources = findCanvases(element);
-	canvases.forEach((canvas, i) => {
-		// drawImage throws for a source with no width or height.
-		if (canvas.width && canvas.height) canvas.getContext("2d").drawImage(sources[i], 0, 0);
-	});
-	return clone;
-}
-
 /** Clone a source element without measurement attributes or counter markers. */
 function cloneSource(element, isDeep) {
-	const clone = cloneWithCanvases(element, isDeep);
+	const clone = cloneElement(element, isDeep);
 	removeTypedAttribute(clone, "data-measure-margin");
 	clone.removeAttribute("data-resumed");
 	if (isDeep) {

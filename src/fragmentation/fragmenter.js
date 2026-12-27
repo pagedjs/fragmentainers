@@ -18,7 +18,8 @@ import {
 	walkFragmentTree,
 } from "./counter-state.js";
 import { ConstraintSpace, FRAGMENTATION_COLUMN } from "./constraint-space.js";
-import { Fragment, cloneWithCanvases, writePseudoTexts } from "./fragment.js";
+import { cloneElement } from "./clone-element.js";
+import { Fragment, writePseudoTexts } from "./fragment.js";
 import { fillSplitBoxes } from "./fill-split-boxes.js";
 import "../components/content-measure.js";
 import "../components/fragment-container.js";
@@ -644,7 +645,7 @@ export class Fragmenter extends Iterator {
 		// Normalize Element → DocumentFragment (clone into fragment)
 		if (!options.measurer && content.nodeType === 1 /* ELEMENT_NODE */) {
 			const frag = document.createDocumentFragment();
-			frag.appendChild(cloneWithCanvases(content, true));
+			frag.appendChild(cloneElement(content, true));
 			this.#content = frag;
 		} else {
 			this.#content = content;

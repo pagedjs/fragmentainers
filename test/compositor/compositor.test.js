@@ -1192,3 +1192,19 @@ test("a canvas keeps its drawing", async ({ page }) => {
 	});
 	expect(pixels).toEqual([[255, 0, 0, 255], [255, 0, 0, 255]]);
 });
+
+test("an element keeps its shadow tree", async ({ page }) => {
+	const labels = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const shadow = (html) => `<template shadowrootmode="open">${html}<slot></slot></template>`;
+		const content = document.createElement("div");
+		content.setHTMLUnsafe(`
+			<section>${shadow(`<div>${shadow("outer")}</div>`)}<p>text</p></section>
+			<p>text <span>${shadow("inline")}</span></p>`);
+		const [fragment] = new Fragmenter(content, { width: 200, height: 200, styles: [] });
+		const { shadowRoot } = fragment.querySelector("section");
+		const inline = fragment.querySelector("span").shadowRoot;
+		return [shadowRoot.querySelector("div").shadowRoot.textContent, inline.textContent];
+	});
+	expect(labels).toEqual(["outer", "inline"]);
+});

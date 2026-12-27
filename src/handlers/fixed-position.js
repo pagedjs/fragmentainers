@@ -1,5 +1,6 @@
 import { LayoutHandler, REMOVED } from "./handler.js";
 import { clearPersistent, PERSISTENT_ATTR } from "../markers.js";
+import { cloneElement } from "../fragmentation/clone-element.js";
 import { FRAGMENTATION_PAGE } from "../fragmentation/constraint-space.js";
 import { flowAxes } from "../layout/flow-axes.js";
 import { collapseMargins } from "../layout/margin-collapsing.js";
@@ -333,7 +334,7 @@ class FixedPosition extends LayoutHandler {
 				"block-size",
 				blockStart === Infinity ? "200%" : `${blockStart - bodyMargin}px`,
 			);
-			const clone = source.cloneNode(true);
+			const clone = cloneElement(source, true);
 			cloneMap?.trackDeep(clone, source);
 			clone.dataset.fixedCopy = "";
 			clone.style.setProperty("position", "absolute");
