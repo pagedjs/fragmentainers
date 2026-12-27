@@ -742,7 +742,6 @@ export class BlockContainerAlgorithm {
 	#pageOffset(float) {
 		const context = this.#floatContext;
 		if (context.ends.length > 0) return context.delta;
-		const { element, context: { axes } } = this.#node;
 		const { floatContext, isNewFormattingContext, collapsedThrough } = this.#constraintSpace;
 		// Margins collapse through an empty box, so its position says nothing.
 		const previous = this.#childFragments.findLast(({ node, blockSize }) => !node.isOutOfFlow && blockSize > 0);
@@ -750,40 +749,39 @@ export class BlockContainerAlgorithm {
 		if (previous?.node.isInlineNode && previous.childFragments.length > 0) {
 			const lastLine = this.#measuredLineStart(previous.node, previous.node.measureLines().count - 1);
 			context.delta = lastLine - end + previous.childFragments.at(-1).blockSize;
-		} else if (previous?.node.element) {
-			context.delta = axes.blockEnd(previous.node.element.getBoundingClientRect()) - end;
-		} else if ((floatContext || isNewFormattingContext) && element && !this.#breakToken) {
-			context.delta = axes.blockStart(element.getBoundingClientRect()) - this.#containerOffsetInFragmentainer - collapsedThrough;
+		} else if (previous?.node.blockEdges) {
+			context.delta = previous.node.blockEdges.end - end;
+		} else if ((floatContext || isNewFormattingContext) && this.#node.blockEdges && !this.#breakToken) {
+			context.delta = this.#node.blockEdges.start - this.#containerOffsetInFragmentainer - collapsedThrough;
 		} else {
 			// A table is measured with the rows and content of earlier pages, so
 			// only the float itself tells where a continuation starts.
 			context.delta ??= floatContext || this.#breakToken
-				? axes.blockStart(float.element.getBoundingClientRect()) - (float.marginBlockStart || 0) - end
-				: measuredPageStart(float.element, axes) - (this.#constraintSpace.fragmentainerContentStart || 0);
+				? float.blockEdges.start - (float.marginBlockStart || 0) - end
+				: float.flowBlockStart - (this.#constraintSpace.fragmentainerContentStart || 0);
 		}
 		return context.delta;
 	}
 
 	/** Lay out a float where the browser put it. It takes no room in the flow. */
 	*#layoutFloat(child, token) {
-		const { axes, handlers, pushedFloats, removedFloats } = this.#node.context;
+		const { handlers, pushedFloats, removedFloats } = this.#node.context;
 		const context = this.#floatContext;
 		const push = () => {
 			const outgoing = token ?? BlockBreakToken.createBreakBefore(child);
 			outgoing.isDeferred = true;
 			this.#childBreakTokens.push(outgoing);
-			const side = child.styleMap.get("float")?.value;
-			if (side) context.pushedSides.add(side);
+			context.pushedSides.add(child.floatSide);
 		};
 		if (pushedFloats.has(child)) return push();
 		const resumed = token && !token.isBreakBefore ? token : null;
-		const rect = child.element.getBoundingClientRect();
+		const edges = child.blockEdges;
 		const marginStart = resumed ? 0 : child.marginBlockStart || 0;
-		const measured = axes.blockStart(rect) - marginStart;
+		const measured = edges.start - marginStart;
 		const contentStart = this.#constraintSpace.fragmentainerContentStart || 0;
 		const start = resumed ? this.#containerOffsetInFragmentainer : measured - this.#pageOffset(child);
 		if (resumed && context.delta === null) {
-			const visibleStart = axes.blockStart(rect) +
+			const visibleStart = edges.start +
 				(resumed.childBreakTokens.length === 0 ? resumed.consumedBlockSize : 0);
 			context.delta = visibleStart - start;
 		}
@@ -795,7 +793,7 @@ export class BlockContainerAlgorithm {
 		// CSS2 §9.5.1: a float is no higher than the ones before it.
 		const isBehind = context.pushedSides.size > 0;
 		const isMoved = !resumed &&
-			(isBehind || (!isFirst && (room <= FLOAT_FIT_TOLERANCE || (isWhole && axes.blockSize(rect) > room + FLOAT_FIT_TOLERANCE))));
+			(isBehind || (!isFirst && (room <= FLOAT_FIT_TOLERANCE || (isWhole && edges.end - edges.start > room + FLOAT_FIT_TOLERANCE))));
 		const space = new ConstraintSpace({
 			availableInlineSize: this.#constraintSpace.availableInlineSize,
 			availableBlockSize: Math.max(0, room),
@@ -839,15 +837,13 @@ export class BlockContainerAlgorithm {
 	#clearsPushedFloat(child) {
 		const { pushedSides } = this.#floatContext;
 		if (pushedSides.size === 0 || !this.#margins.collapses || child.isInlineNode) return false;
-		const clear = child.styleMap.get("clear")?.value ?? "none";
-		return clear === "both" || pushedSides.has(clear);
+		return child.clear === "both" || pushedSides.has(child.clear);
 	}
 
 	/** Floats move text, and boxes that clear them or cannot overlap them. */
 	#placeBesideFloats(child) {
 		const context = this.#floatContext;
 		if (context.ends.length === 0 || !this.#margins.collapses) return;
-		const { axes } = this.#node.context;
 		if (child.isInlineNode) {
 			const measured = this.#measuredLineStart(child);
 			if (measured !== null) {
@@ -857,10 +853,9 @@ export class BlockContainerAlgorithm {
 			}
 			return;
 		}
-		const isMoved = child.establishesBlockFormattingContext || (child.styleMap.get("clear")?.value ?? "none") !== "none";
+		const isMoved = child.establishesBlockFormattingContext || child.clear !== "none";
 		if (!isMoved) return;
-		const measured = axes.blockStart(child.element.getBoundingClientRect());
-		this.#blockOffset = Math.max(this.#blockOffset, measured - context.delta - this.#containerOffsetInFragmentainer);
+		this.#blockOffset = Math.max(this.#blockOffset, child.blockEdges.start - context.delta - this.#containerOffsetInFragmentainer);
 	}
 
 	/** Lines that text shares with the text before it: an out-of-flow box between them does not end its line. */
@@ -1751,8 +1746,4 @@ function holdsAbsoluteBox(fragments) {
 	return fragments.some(
 		(fragment) => (fragment.isAbsolute && fragment.blockSize > 0) || holdsAbsoluteBox(fragment.childFragments),
 	);
-}
-
-function measuredPageStart(element, axes) {
-	return axes.blockStart((element.getRootNode().host ?? element.ownerDocument.body).getBoundingClientRect());
 }

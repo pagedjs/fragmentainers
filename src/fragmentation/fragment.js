@@ -474,8 +474,8 @@ export class Fragment {
 		}
 		// Text wraps beside a slice as it does beside the whole float.
 		if (this.isFloat) {
-			const floatSide = this.node.styleMap.get("float")?.value;
-			if (floatSide && floatSide !== "none") setTypedAttribute(wrapper, "data-slice-float", floatSide);
+			const { floatSide } = this.node;
+			if (floatSide !== "none") setTypedAttribute(wrapper, "data-slice-float", floatSide);
 		}
 		wrapper.appendChild(el);
 		parentEl.appendChild(wrapper);

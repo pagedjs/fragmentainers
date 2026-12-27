@@ -6,7 +6,6 @@ import { FlowThreadNode } from "../layout/flow-thread-node.js";
 import { isClippedAway } from "../layout/layout-helpers.js";
 import { LayoutRequest } from "../layout/layout-request.js";
 import { BOX_DECORATION_CLONE } from "../layout/layout-node.js";
-import { toPx } from "../styles/css-values.js";
 import { FRAGMENTATION_COLUMN, FRAGMENTATION_NONE } from "../fragmentation/constraint-space.js";
 
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
@@ -109,13 +108,9 @@ export class MulticolAlgorithm {
 		this.#node.measureAsOneColumn();
 		const { inlineStart, inlineEnd, blockStart, blockEnd } = this.#node.edges;
 		const containerInlineSize = this.#node.inlineSize - inlineStart - inlineEnd;
+		this.#gap = this.#node.multicolGap;
 		this.#node.measureSpanners(containerInlineSize);
 		this.#contentInlineSize = containerInlineSize;
-		const { styleMap } = this.#node;
-		// CSS Align 3 §8.1: `normal` is 1em in a multicol container.
-		this.#gap =
-			toPx(styleMap.get("column-gap"), { percentBase: containerInlineSize }) ??
-			toPx(styleMap.get("font-size"));
 
 		// Resolve column count and width (CSS Multicol §3)
 		const { count, width } = resolveColumnDimensions(

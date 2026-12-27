@@ -2,7 +2,7 @@ import { measureCellContentBlockSize } from "../measurement/block-size.js";
 import { EXTENT_TOLERANCE, resolveLineHeight } from "../measurement/line-box.js";
 import { isForcedBreakValue } from "../fragmentation/tokens.js";
 import { computedStyleMap, HAS_TYPED_OM } from "../styles/computed-style-map.js";
-import { hasNonCollapsibleText, typedLengthToPx } from "../styles/css-values.js";
+import { hasNonCollapsibleText, toPx, typedLengthToPx } from "../styles/css-values.js";
 import { cascadedValue } from "../styles/css-wide-keywords.js";
 import { elementDeclarations } from "../styles/rule-cascade.js";
 import { removeTypedAttribute, setTypedAttribute } from "../styles/typed-attr.js";
@@ -158,6 +158,10 @@ export class DOMLayoutNode extends LayoutNode {
 
 	get element() {
 		return this.#element;
+	}
+
+	get isMounted() {
+		return this.element.isConnected;
 	}
 
 	get debugName() {
@@ -365,9 +369,41 @@ export class DOMLayoutNode extends LayoutNode {
 		);
 	}
 
+	staticInlineEdges(container, root) {
+		const parent = this.element.parentElement;
+		const { writingMode, direction: flowDirection } = this.#axes;
+		const { direction } = getComputedStyle(parent);
+		const page = root.element.getBoundingClientRect();
+		const box = parent.getBoundingClientRect();
+		const { inlineStartSide, inlineEndSide } = flowAxes(writingMode, direction);
+		const start = Math.abs(box[inlineStartSide] - page[inlineStartSide]) + container.edges.inlineStart;
+		const end = Math.abs(box[inlineEndSide] - page[inlineEndSide]) + container.edges.inlineEnd;
+		return direction === flowDirection
+			? { inlineStart: start, inlineEnd: end, direction }
+			: { inlineStart: end, inlineEnd: start, direction };
+	}
+
 	get isFloating() {
-		const f = cssKeyword(this.#style("float"), "none");
+		const f = this.floatSide;
 		return f === "left" || f === "right" || f === "inline-start" || f === "inline-end";
+	}
+
+	get floatSide() {
+		return cssKeyword(this.#style("float"), "none");
+	}
+
+	get clear() {
+		return cssKeyword(this.#style("clear"), "none");
+	}
+
+	get blockEdges() {
+		const rect = this.element.getBoundingClientRect();
+		return { start: this.#axes.blockStart(rect), end: this.#axes.blockEnd(rect) };
+	}
+
+	get flowBlockStart() {
+		const root = this.element.getRootNode().host ?? this.element.ownerDocument.body;
+		return this.#axes.blockStart(root.getBoundingClientRect());
 	}
 
 	/**
@@ -578,6 +614,14 @@ export class DOMLayoutNode extends LayoutNode {
 	get columnGap() {
 		const v = this.#style("column-gap");
 		return v && v.unit ? v.value : null;
+	}
+
+	get multicolGap() {
+		if (!this.isMulticolContainer) return 0;
+		const { inlineStart, inlineEnd } = this.edges;
+		const percentBase = this.inlineSize - inlineStart - inlineEnd;
+		// CSS Align 3 §8.1: `normal` is 1em in a multicol container.
+		return toPx(this.styleMap.get("column-gap"), { percentBase }) ?? toPx(this.styleMap.get("font-size"));
 	}
 
 	get rowGap() {

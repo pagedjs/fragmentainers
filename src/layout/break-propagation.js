@@ -14,8 +14,7 @@ function inFlow(child) {
  * @returns {LayoutNode|null|undefined}
  */
 export function edgeChild(node, end = false) {
-	// Segment lookahead boxes have no computed child styles until mounted.
-	if (node.element?.isConnected === false || node.isInlineFormattingContext ||
+	if (node.isMounted === false || node.isInlineFormattingContext ||
 		node.isFlexContainer || node.isGridContainer || node.isTable || node.isMulticolContainer || node.isFlowThread) {
 		return null;
 	}

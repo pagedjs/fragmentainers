@@ -125,6 +125,11 @@ export class LayoutNode {
 		return { inlineStart: 0, inlineEnd: 0, blockStart: 0, blockEnd: 0 };
 	}
 
+	/** Whether the children can be read. Segment lookahead boxes have no computed child styles until mounted. */
+	get isMounted() {
+		return true;
+	}
+
 	get isInlineFormattingContext() {
 		return false;
 	}
@@ -166,6 +171,31 @@ export class LayoutNode {
 	get isFloating() {
 		return false;
 	}
+	/** @returns {string} The computed `float` */
+	get floatSide() {
+		return "none";
+	}
+	/** @returns {string} The computed `clear` */
+	get clear() {
+		return "none";
+	}
+	/**
+	 * Viewport block offsets of the border box as it is now, to compare with
+	 * those of another box or line. Null for a node without a box of its own.
+	 *
+	 * @returns {{ start: number, end: number }|null}
+	 */
+	get blockEdges() {
+		return null;
+	}
+	/**
+	 * Viewport block offset where the measured content of a float's flow starts.
+	 *
+	 * @returns {number|null}
+	 */
+	get flowBlockStart() {
+		return null;
+	}
 	/** @returns {boolean} */
 	get isAbsolutelyPositioned() {
 		return this.position === "absolute";
@@ -199,6 +229,18 @@ export class LayoutNode {
 	 */
 	get hasStaticBlockPosition() {
 		return true;
+	}
+	/**
+	 * The space beside an out-of-flow box when its inline insets are auto, from
+	 * the content edges of the page, and the `direction` of its parent.
+	 *
+	 * @overload
+	 * @param {LayoutNode} container - The parent box
+	 * @param {LayoutNode} root
+	 * @returns {{ inlineStart: number, inlineEnd: number, direction: string }}
+	 */
+	staticInlineEdges() {
+		return { inlineStart: 0, inlineEnd: 0, direction: "ltr" };
 	}
 	/**
 	 * Whether the block size of an absolutely positioned box comes from its
@@ -356,6 +398,10 @@ export class LayoutNode {
 	/** @returns {number|null} */
 	get columnGap() {
 		return null;
+	}
+	/** Used gap between the columns of a multicol container, in CSS pixels. */
+	get multicolGap() {
+		return 0;
 	}
 	/** @returns {number|null} */
 	get rowGap() {

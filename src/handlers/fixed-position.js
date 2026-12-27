@@ -1,7 +1,6 @@
 import { LayoutHandler, REMOVED } from "./handler.js";
 import { clearPersistent, PERSISTENT_ATTR } from "../markers.js";
 import { FRAGMENTATION_PAGE } from "../fragmentation/constraint-space.js";
-import { flowAxes } from "../layout/flow-axes.js";
 import { collapseMargins } from "../layout/margin-collapsing.js";
 import { compareSpecificity, selectorSpecificity, splitSelectorList } from "../styles/selector-utils.js";
 import { wrappersActive } from "../styles/walk-rules.js";
@@ -185,7 +184,7 @@ class FixedPosition extends LayoutHandler {
 		const boxes = new Map();
 		const collect = (container) => {
 			for (const child of container.children) {
-				if (child.element && !child.element.isConnected) continue;
+				if (child.isMounted === false) continue;
 				if (child.position === "fixed") boxes.set(child.element, { container, child });
 				else collect(child);
 			}
@@ -229,7 +228,7 @@ class FixedPosition extends LayoutHandler {
 				source,
 				isNested: container !== node,
 				blockStart: this.#staticBlockStart(box, container, node, constraintSpace),
-				...this.#staticInlineEdges(box.child, container, node),
+				...box.child.staticInlineEdges(container, node),
 			};
 			// A box after content that fills the page belongs to the next one.
 			const isPastEnd = position.blockStart >= box.constraintSpace.fragmentainerBlockSize;
@@ -282,26 +281,6 @@ class FixedPosition extends LayoutHandler {
 		const bodyMargin = container === rootNode ? pageSpace.bodyMarginBlockStart || 0 : 0;
 		const preceding = precedingMargin(container, child) ?? bodyMargin;
 		return offset - collapseMargins(preceding, margin) + preceding;
-	}
-
-	/**
-	 * @param {LayoutNode} child
-	 * @param {LayoutNode} container
-	 * @param {LayoutNode} rootNode
-	 * @returns {{ inlineStart: number, inlineEnd: number, direction: string }}
-	 */
-	#staticInlineEdges(child, container, rootNode) {
-		const parent = child.element.parentElement;
-		const { writingMode, direction: flowDirection } = this.context?.axes ?? flowAxes();
-		const { direction } = getComputedStyle(parent);
-		const page = rootNode.element.getBoundingClientRect();
-		const box = parent.getBoundingClientRect();
-		const { inlineStartSide, inlineEndSide } = flowAxes(writingMode, direction);
-		const start = Math.abs(box[inlineStartSide] - page[inlineStartSide]) + container.edges.inlineStart;
-		const end = Math.abs(box[inlineEndSide] - page[inlineEndSide]) + container.edges.inlineEnd;
-		return direction === flowDirection
-			? { inlineStart: start, inlineEnd: end, direction }
-			: { inlineStart: end, inlineEnd: start, direction };
 	}
 
 	renderFragment({ element: page, fragment, data: positions }) {
