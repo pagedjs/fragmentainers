@@ -558,6 +558,7 @@ export class Fragmenter extends Iterator {
 	// Iterator state
 	#context = null;
 	#done = false;
+	#destroyed = false;
 	#zeroProgressCount = 0;
 	#pushedBreaks = [];
 	#initialFlowSnapshots = null;
@@ -742,7 +743,7 @@ export class Fragmenter extends Iterator {
 	 * @returns {{ value: Element|undefined, done: boolean }}
 	 */
 	next() {
-		if (this.#unsettled) return { value: undefined, done: true };
+		if (this.#destroyed || this.#unsettled) return { value: undefined, done: true };
 		// Lazy initialization
 		if (!this.#done && (!this.#tree || !this.#measureElement)) this.#layout();
 
@@ -838,6 +839,7 @@ export class Fragmenter extends Iterator {
 	 */
 	flow({ start, stop } = {}) {
 		this.#invalidateComposition();
+		if (this.#destroyed) return new FragmentationContext([], null);
 		if (!this.#completed) {
 			this.#layout();
 			this.#runToEnd();
@@ -873,6 +875,10 @@ export class Fragmenter extends Iterator {
 	 * @returns {FragmentationContext}
 	 */
 	reflow(fromIndex = 0, { rebuild = false } = {}) {
+		if (this.#destroyed) {
+			this.#invalidateComposition();
+			return new FragmentationContext([], null);
+		}
 		this.#flowContext.layoutPass = 0;
 		// Author edits since the last index land in source order.
 		this.#measurer?.indexSource();
@@ -1226,6 +1232,17 @@ export class Fragmenter extends Iterator {
 	 */
 	get fragments() {
 		return [...this.#fragments];
+	}
+
+	/**
+	 * The fragment at a zero-based position within this flow, without copying
+	 * the fragments array.
+	 *
+	 * @param {number} index
+	 * @returns {Fragment|undefined}
+	 */
+	fragmentAt(index) {
+		return this.#fragments.at(index);
 	}
 
 	/**
@@ -2030,6 +2047,7 @@ export class Fragmenter extends Iterator {
 	 * @returns {Promise<void>}
 	 */
 	async preload(options = {}) {
+		if (this.#destroyed) return;
 		if (this.#options.measurer) {
 			this.#prepare();
 			return this.#measurer.load(options);
@@ -2181,6 +2199,8 @@ export class Fragmenter extends Iterator {
 	 * Invalidate unfinished contexts and release the resources owned by this flow.
 	 */
 	destroy() {
+		if (this.#destroyed) return;
+		this.#destroyed = true;
 		this.#invalidateComposition();
 		this.#done = true;
 		this.releaseMeasurer();

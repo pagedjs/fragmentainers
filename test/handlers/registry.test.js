@@ -189,4 +189,66 @@ test.describe("Fragmenter.handlers catalog", () => {
 		expect(result.bStillHas).toBe(true);
 		expect(result.aCleared).toBe(true);
 	});
+
+	test("accepts pre-constructed instances, attaches context before init, and rebuilds fresh", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
+			const { HandlerRegistry } = await import("/src/handlers/registry.js");
+			const { LayoutHandler } = await import("/src/handlers/handler.js");
+
+			const events = [];
+			class Prebuilt extends LayoutHandler {
+				#secret = "initial";
+				setSecret(value) { this.#secret = value; }
+				init({ options }) {
+					events.push({ phase: "init", secret: this.#secret, hasContext: this.context !== null, marker: options.marker });
+				}
+				prepareContent() {
+					events.push({ phase: "prepare", secret: this.#secret });
+				}
+				destroy() {
+					events.push({ phase: "destroy", secret: this.#secret });
+				}
+			}
+
+			const instance = new Prebuilt();
+			instance.setSecret("loaded");
+			const template = document.createElement("template");
+			template.innerHTML = "<p>one</p>";
+			const flow = new Fragmenter(template.content, { width: 200, height: 50, marker: "m", handlers: [instance] });
+			[...flow];
+			const sameInstance = flow.handlers.get(Prebuilt) === instance;
+			const hasContext = instance.context !== null;
+			flow.reflow(0, { rebuild: true });
+			const rebuiltFresh = flow.handlers.get(Prebuilt) !== instance;
+			flow.destroy();
+
+			const unused = new Prebuilt();
+			unused.setSecret("unused");
+			const unusedFlow = new Fragmenter(document.createDocumentFragment(), { width: 200, height: 50, handlers: [unused] });
+			unusedFlow.destroy();
+
+			let duplicateError = null;
+			try {
+				new HandlerRegistry([Prebuilt, new Prebuilt()]);
+			} catch (error) {
+				duplicateError = error.message;
+			}
+
+			return { sameInstance, hasContext, rebuiltFresh, events, duplicateError };
+		});
+		expect(result.sameInstance).toBe(true);
+		expect(result.hasContext).toBe(true);
+		expect(result.rebuiltFresh).toBe(true);
+		expect(result.duplicateError).toContain("Prebuilt is registered more than once");
+		expect(result.events).toEqual([
+			{ phase: "init", secret: "loaded", hasContext: true, marker: "m" },
+			{ phase: "prepare", secret: "loaded" },
+			{ phase: "destroy", secret: "loaded" },
+			{ phase: "init", secret: "initial", hasContext: true, marker: "m" },
+			{ phase: "prepare", secret: "initial" },
+			{ phase: "destroy", secret: "initial" },
+			{ phase: "destroy", secret: "unused" },
+		]);
+	});
 });

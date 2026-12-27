@@ -882,4 +882,47 @@ test.describe("Continuation", () => {
 		expect(result.isArray).toBe(true);
 		expect(result.sizes).toEqual([300]);
 	});
+
+	test("exports FragmentationContext, exposes fragmentAt(), and guards methods after destroy()", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter, FragmentationContext } = await import("/src/index.js");
+
+			const template = document.createElement("template");
+			template.innerHTML =
+				'<div style="margin:0; padding:0;"><div style="height: 200px; margin: 0;"></div></div>';
+			const fragmenter = new Fragmenter(template.content, { width: 400, height: 100 });
+			const ctx = fragmenter.flow();
+			const isContext = ctx instanceof FragmentationContext;
+			const firstMatch = fragmenter.fragmentAt(0) === ctx.fragments[0];
+			const lastMatch = fragmenter.fragmentAt(-1) === ctx.fragments[ctx.fragments.length - 1];
+			const outOfRange = fragmenter.fragmentAt(99) === undefined;
+
+			fragmenter.destroy();
+			await fragmenter.preload();
+			const afterFlow = fragmenter.flow();
+			const afterReflow = fragmenter.reflow();
+			const afterNext = fragmenter.next();
+			return {
+				isContext,
+				firstMatch,
+				lastMatch,
+				outOfRange,
+				afterFlow: { count: afterFlow.fragmentainerCount, items: [...afterFlow].length },
+				afterReflow: { count: afterReflow.fragmentainerCount, items: [...afterReflow].length },
+				afterNextDone: afterNext.done,
+				sheets: document.adoptedStyleSheets.length,
+			};
+		});
+
+		expect(result).toEqual({
+			isContext: true,
+			firstMatch: true,
+			lastMatch: true,
+			outOfRange: true,
+			afterFlow: { count: 0, items: 0 },
+			afterReflow: { count: 0, items: 0 },
+			afterNextDone: true,
+			sheets: 0,
+		});
+	});
 });
