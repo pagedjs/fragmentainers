@@ -24,7 +24,7 @@ import "../components/content-measure.js";
 import "../components/fragment-container.js";
 import { DOMMeasurer } from "../measurement/measure.js";
 import { Measurer } from "../measurement/measurer.js";
-import { setTargetDevicePixelRatio } from "../measurement/line-box.js";
+import { setTargetDevicePixelRatio, UnmeasuredError } from "../measurement/line-box.js";
 import { FlowContext } from "./flow-context.js";
 import { flowAxes } from "../layout/flow-axes.js";
 import { locate } from "./locate.js";
@@ -563,6 +563,8 @@ export class Fragmenter extends Iterator {
 	#initialFlowSnapshots = null;
 	// Fragmentainers next() has yielded, composed or not.
 	#issued = 0;
+	/** Whether measure() laid out the page that next() returns. */
+	#isAhead = false;
 	// How many of those were yielded before the layout settled.
 	#provisional = 0;
 	/**
@@ -743,11 +745,13 @@ export class Fragmenter extends Iterator {
 	 */
 	next() {
 		if (this.#unsettled) return { value: undefined, done: true };
+		const isAhead = this.#isAhead;
+		this.#isAhead = false;
 		// Lazy initialization
-		if (!this.#done && (!this.#tree || !this.#measureElement)) this.#layout();
+		if (!this.#done && !isAhead && (!this.#tree || !this.#measureElement)) this.#layout();
 
-		if (!this.#done) {
-			this.#step();
+		if (isAhead || !this.#done) {
+			if (!isAhead) this.#step();
 			if (this.#done) {
 				this.#provisional = this.#issued;
 				this.#changedFrom = null;
@@ -898,6 +902,7 @@ export class Fragmenter extends Iterator {
 	}
 
 	#runToEnd() {
+		this.#isAhead = false;
 		while (!this.#done) this.#step();
 		this.#setTotalPages();
 	}
@@ -1117,6 +1122,7 @@ export class Fragmenter extends Iterator {
 	#restartLayout(fromIndex, { rebuild = false, retree = false } = {}) {
 		this.#invalidateComposition();
 		this.#completed = false;
+		this.#isAhead = false;
 		// Source styles may have been edited since the last layout, inline
 		// counter declarations included.
 		this.#flowContext.styleEpoch++;
@@ -2019,6 +2025,78 @@ export class Fragmenter extends Iterator {
 	}
 
 	/**
+	 * Lay out the next page, for synchronous next() to compose. Pages at the
+	 * same width within a measured segment need no frame request, unless one
+	 * breaks at a line whose offset the frame did not expect to be needed, or
+	 * a float moves past its end.
+	 *
+	 * @param {{ signal?: AbortSignal, timeout?: number }} [options]
+	 * @returns {Promise<void>}
+	 */
+	async measure(options = {}) {
+		if (this.#done || this.#isAhead) return;
+		options.signal?.throwIfAborted();
+		this.#prepare();
+		if (!this.#measurer.measure) throw new Error("The measurer does not support explicit measurement");
+		if (!this.#tree) this.#adoptFlowAxes();
+		const root = this.#tree ?? this.#measurer.createRoot();
+		options = { ...options, counters: this.#prevFragment?.counterState ?? null };
+		// Measuring a box can show that content inside it names another page.
+		while (await this.#measurer.measure(this.#breakToken, { ...options, ...this.#forecast(root) }));
+
+		if (!this.#tree || !this.#measureElement) this.#layout();
+		const mark = this.#pushedBreaks.length;
+		const zeroProgressCount = this.#zeroProgressCount;
+		while (!this.#isAhead) {
+			try {
+				this.#step();
+				this.#isAhead = true;
+			} catch (error) {
+				if (!(error instanceof UnmeasuredError)) throw error;
+				this.#unwindPushedBreaks(mark);
+				this.#resumeFrom(this.#prevFragment);
+				this.#zeroProgressCount = zeroProgressCount;
+				await this.#measurer.measure(this.#breakToken, { ...options, ...this.#forecast(root), ...error.request });
+			}
+		}
+	}
+
+	/**
+	 * What to measure the next pages against: the spaces of the next page and
+	 * the one after it, and a function giving those of the segment that starts
+	 * at a box. Whether that segment starts on a left or a right page is not
+	 * known yet, so it gets the space of one of each.
+	 */
+	#forecast(root) {
+		const resolver = this.#resolver;
+		const resolve = (offset, token) => this.#constraintSpace ??
+			resolver.resolve(this.#fragmentainerIndex + offset, root, token).toConstraintSpace();
+		const following = (offset, token) => resolve(resolver instanceof PageResolver ? offset : 0, token);
+		return {
+			spaces: [resolve(0, this.#breakToken), following(1, this.#breakToken)],
+			spacesFrom: (box) => {
+				const token = new BlockBreakToken(root);
+				token.childBreakTokens = [BlockBreakToken.createBreakBefore(box)];
+				return [following(1, token), following(2, token)];
+			},
+		};
+	}
+
+	/**
+	 * Measure each page before consuming it with the synchronous iterator.
+	 *
+	 * @returns {AsyncGenerator<Element>}
+	 */
+	async *[Symbol.asyncIterator]() {
+		for (;;) {
+			if (this.#options.measurer?.prototype.measure) await this.measure();
+			const { done, value } = this.next();
+			if (done) return;
+			yield value;
+		}
+	}
+
+	/**
 	 * Preload fonts and images before layout.
 	 *
 	 * Optional — call before iterating if you need fonts and images
@@ -2183,6 +2261,7 @@ export class Fragmenter extends Iterator {
 	destroy() {
 		this.#invalidateComposition();
 		this.#done = true;
+		this.#isAhead = false;
 		this.releaseMeasurer();
 		this.#restoreSource();
 		this.#measurer?.destroy();

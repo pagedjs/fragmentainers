@@ -4,7 +4,7 @@ import { BreakScore } from "../fragmentation/break-scoring.js";
 import { INLINE_TEXT, INLINE_CONTROL, INLINE_ATOMIC } from "../measurement/collect-inlines.js";
 import { DEFAULT_OVERFLOW_THRESHOLD } from "../fragmentation/fragmentation-context.js";
 import { FRAGMENTATION_NONE } from "../fragmentation/constraint-space.js";
-import { computeLineExtents } from "../measurement/line-box.js";
+import { computeLineExtents, UnmeasuredError } from "../measurement/line-box.js";
 import { hasNonCollapsibleText } from "../styles/css-values.js";
 import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
 
@@ -331,7 +331,13 @@ export class InlineContentAlgorithm {
 		// do not accumulate an error in the resume index.
 		let resumeLine = 0;
 		let boundaries;
-		if (this.#textOffset > 0) {
+		if (this.#textOffset > 0 && measured.offsets) {
+			const { offsets } = measured;
+			resumeLine = offsets.findLastIndex(offset => offset !== null && offset <= this.#textOffset);
+			const lineStart = skipLeadingCollapsibleSpace(inlineItems.items, inlineItems.textContent, offsets[resumeLine]);
+			// The text can resume on any of the unmeasured lines that follow.
+			if (Number.isNaN(offsets[resumeLine + 1]) && lineStart < this.#textOffset) throw unmeasuredLine();
+		} else if (this.#textOffset > 0) {
 			// Resume and break probes share one set of viewport coordinates.
 			boundaries = this.#node.lineBoundaries();
 			const loc = findItemAtOffset(this.#node.measuredItems, this.#textOffset);
@@ -421,11 +427,12 @@ export class InlineContentAlgorithm {
 			return false;
 		}
 		const breakLineIndex = this.#consumedLines + linesToPlace;
-		let breakFlatOffset = measurer.offsetAtLine(
+		let breakFlatOffset = measured.offsets ? measured.offsets[breakLineIndex] : measurer.offsetAtLine(
 			this.#node.measuredItems,
 			boundaries ?? this.#node.lineBoundaries(),
 			breakLineIndex,
 		);
+		if (Number.isNaN(breakFlatOffset)) throw unmeasuredLine();
 		if (breakFlatOffset == null || breakFlatOffset <= this.#textOffset) {
 			// No text offset covers the break, as in a run of atomic inlines or a
 			// native pseudo that wraps, so the run cannot be split. A continuation
@@ -521,4 +528,8 @@ export class InlineContentAlgorithm {
 			breakScore: actuallyRemains ? this.#breakScore : BreakScore.PERFECT,
 		};
 	}
+}
+
+function unmeasuredLine() {
+	return new UnmeasuredError("No offset was measured for the line at the break", { allOffsets: true });
 }

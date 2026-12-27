@@ -114,6 +114,8 @@ function emptyLines() {
 
 /**
  * @typedef {object} MeasuredLines
+ * @property {number[]} [offsets] - Flat text offset of each line start when
+ *   measured ahead of layout, NaN where a break was not expected
  * @property {number} count
  * @property {number} lineHeight - Gap between the last two line starts
  * @property {number} firstLineHeight - Block extent of the first line's anchor
@@ -702,6 +704,20 @@ export function createMeasurer(axes = HORIZONTAL_AXES) {
 			return offset;
 		},
 	};
+}
+
+/** Thrown when layout needs something that was not measured ahead. */
+export class UnmeasuredError extends Error {
+	/**
+	 * @param {string} missing
+	 * @param {{ allOffsets?: boolean, hiddenFloats?: LayoutNode[] }} request - The
+	 *   options of the measurer's `measure()` that supply it
+	 */
+	constructor(missing, request) {
+		super(`${missing}. Call await flow.measure() before each page`);
+		this.name = "UnmeasuredError";
+		this.request = request;
+	}
 }
 
 const SHARED_MEASURERS = new Map();
