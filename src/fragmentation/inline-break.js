@@ -20,7 +20,7 @@ const COLLAPSES_BREAKS = new Set(["normal", "nowrap"]);
  * @param {string} [whiteSpace] - Computed `white-space` of the text
  * @returns {boolean}
  */
-function collapsesAway(text, from, to, whiteSpace = "normal") {
+export function collapsesAway(text, from, to, whiteSpace = "normal") {
 	const spaces = COLLAPSES_SPACES.has(whiteSpace);
 	const breaks = COLLAPSES_BREAKS.has(whiteSpace);
 	for (let i = from; i < to; i++) {

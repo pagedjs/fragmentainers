@@ -1029,21 +1029,24 @@ export class DOMLayoutNode extends LayoutNode {
 		if (hasInline && hasBlock) {
 			// Mixed content: wrap consecutive inline runs in anonymous blocks
 			let inlineGroup = [];
+			let hasInlineLevel = false;
 			for (let i = 0; i < childNodes.length; i++) {
 				const child = childNodes[i];
 				if (kinds[i] === BLOCK_LEVEL) {
-					if (inlineGroup.length > 0) {
+					if (hasInlineLevel) {
 						this.#children.push(
 							this.#childNode(new AnonymousBlockNode(this.element, inlineGroup, this)),
 						);
-						inlineGroup = [];
 					}
+					inlineGroup = [];
+					hasInlineLevel = false;
 					this.#children.push(this.#childNode(new DOMLayoutNode(child, this)));
-				} else if (kinds[i] === INLINE_LEVEL) {
+				} else if (kinds[i] === INLINE_LEVEL || child.nodeType === Node.TEXT_NODE) {
 					inlineGroup.push(child);
+					hasInlineLevel ||= kinds[i] === INLINE_LEVEL;
 				}
 			}
-			if (inlineGroup.length > 0) {
+			if (hasInlineLevel) {
 				this.#children.push(
 					this.#childNode(new AnonymousBlockNode(this.element, inlineGroup, this)),
 				);

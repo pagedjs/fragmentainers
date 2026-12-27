@@ -4,6 +4,7 @@ import { BreakScore } from "../fragmentation/break-scoring.js";
 import { INLINE_TEXT, INLINE_CONTROL, INLINE_ATOMIC } from "../measurement/collect-inlines.js";
 import { DEFAULT_OVERFLOW_THRESHOLD } from "../fragmentation/fragmentation-context.js";
 import { FRAGMENTATION_NONE } from "../fragmentation/constraint-space.js";
+import { collapsesAway } from "../fragmentation/inline-break.js";
 import { computeLineExtents } from "../measurement/line-box.js";
 import { hasNonCollapsibleText } from "../styles/css-values.js";
 import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
@@ -129,12 +130,16 @@ function advanceToOffset(items, flatOffset, textContentLength) {
 /**
  * True if the item list contains any content-carrying items
  * (text, control, or atomic) — i.e. anything that can produce a line box.
- * False for lists of only open/close tags, where the element is empty.
+ * False for lists of only open/close tags and white space that collapses
+ * away, where the element is empty.
  */
-function hasContentItems(items) {
+function hasContentItems({ items, textContent }) {
 	return items.some(
 		(item) =>
-			item.type === INLINE_TEXT || item.type === INLINE_CONTROL || item.type === INLINE_ATOMIC,
+			(item.type === INLINE_TEXT &&
+				!collapsesAway(textContent, item.startOffset, item.endOffset, item.whiteSpace)) ||
+			item.type === INLINE_CONTROL ||
+			item.type === INLINE_ATOMIC,
 	);
 }
 
@@ -215,7 +220,7 @@ export class InlineContentAlgorithm {
 
 		// Nothing that produces a line box (no items, or only open/close tags):
 		// the containing block sizes itself from the browser measurement.
-		if (!inlineItems?.items?.length || !hasContentItems(inlineItems.items)) {
+		if (!inlineItems?.items?.length || !hasContentItems(inlineItems)) {
 			return this.#buildEmptyFragment();
 		}
 

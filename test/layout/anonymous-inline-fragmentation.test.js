@@ -152,6 +152,34 @@ test.describe("Anonymous inline fragmentation", () => {
 		expect(sizes[0]).toBeCloseTo(sizes[1], 1);
 	});
 
+	test("keeps white space between inline elements beside a block or float", async ({ page }) => {
+		const results = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const block = "<div style='height:20px'></div>";
+			const float = "<div style='float:left;width:20px;height:20px'></div>";
+			return [
+				`${block}<em>one two</em> <b>three</b> four`,
+				`<em>one two</em>${float} <b>three</b> four`,
+				`${block} <a></a> <a></a> ${block}`,
+			].map((markup) => {
+				const root = document.createElement("div");
+				root.style.font = "16px/20px monospace";
+				root.innerHTML = markup;
+				const flow = new Fragmenter(root, { width: 200, height: 100 });
+				const text = Array.from(flow, (el) => el.textContent.trim());
+				const { blockSize } = flow.fragments[0];
+				flow.destroy();
+				return { text, blockSize };
+			});
+		});
+
+		expect(results).toEqual([
+			{ text: ["one two three four"], blockSize: 40 },
+			{ text: ["one two three four"], blockSize: 20 },
+			{ text: [""], blockSize: 40 },
+		]);
+	});
+
 	test("splits a block inside nested inlines, with the text around it", async ({ page }) => {
 		const pages = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/index.js");
