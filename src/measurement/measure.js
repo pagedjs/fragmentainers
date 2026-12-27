@@ -1,11 +1,11 @@
 import { hasFloat, removeNode, resumedCounters, usedContent } from "./used-content.js";
 import { StyleCache } from "../styles/style-cache.js";
 import { AnonymousBlockNode } from "../layout/anonymous-block-node.js";
-import { BLOCK_DISPLAYS, DOMLayoutNode, INLINE_DISPLAYS, isInlineContent } from "../layout/layout-node.js";
+import { BLOCK_DISPLAYS, DOMLayoutNode, isInlineContent } from "../layout/layout-node.js";
 import { flowAxes } from "../layout/flow-axes.js";
 import { isForcedBreakValue, splitValue } from "../fragmentation/tokens.js";
 import { isPersistent } from "../markers.js";
-import { hiddenDisplay, uaDisplay } from "../styles/ua-defaults.js";
+import { uaDisplay } from "../styles/ua-defaults.js";
 import { FlowContext } from "../fragmentation/flow-context.js";
 import { SourceOrder } from "../fragmentation/source-order.js";
 import "../components/content-measure.js";
@@ -16,89 +16,13 @@ import { collectDeclarations, elementDeclarations } from "../styles/rule-cascade
 import { removeTypedAttribute, setTypedAttribute } from "../styles/typed-attr.js";
 import { InternalPasses } from "./internal-passes.js";
 import { Measurer } from "./measurer.js";
+import { findSegments, PRESENTATIONAL_HINT, SKIP_DISPLAYS, SKIP_TAGS, UA_BLOCK_TAGS } from "./segments.js";
 
 export {
 	measureElementBlockSize,
 	measureElementInlineSize,
 } from "./block-size.js";
 
-// Layer identity of presentational hints, which sit below every author layer.
-const PRESENTATIONAL_HINT = Symbol("presentational-hint");
-
-const BREAK_PROPERTIES = ["break-before", "break-after", "page", "float", "position", "column-span"];
-
-/**
- * Resolve break-before, break-after, and page values for top-level elements,
- * and whether they are in flow, by walking CSSStyleSheet rules and matching
- * selectors.
- * Works on elements in a DocumentFragment (no live DOM needed).
- *
- * A value that cannot be read off the document — `var()`, or a rule in a
- * group the walk does not evaluate — resolves as `auto`. The element then
- * starts no segment of its own, and layout reads its break properties from
- * computed style inside the segment that holds it.
- *
- * @param {Element[]} elements — top-level child elements
- * @param {CSSStyleSheet[]} styles — adopted stylesheets
- * @param {Map<Element, string|null>} displays - From resolveDisplayValues()
- * @returns {{ breakBefore: string, breakAfter: string, page: string|null, isInFlow: boolean, columnSpan: string|null }[]}
- */
-function resolveBreakProperties(elements, styles, displays) {
-	const rules = collectDeclarations(styles, BREAK_PROPERTIES);
-	// Inherit: the parent is the flow root, whose own values are not read
-	// here, so it resolves as `auto`. For `page` that names the same page,
-	// because `auto` uses the parent's.
-	const defaults = { initial: "auto", unresolved: "auto" };
-
-	return elements.map((el) => {
-		const declared = elementDeclarations(el, rules);
-		const value = (property) => cascadedValue(declared(property), defaults);
-		const page = value("page");
-		const float = cascadedValue(declared("float"), { initial: "none", unresolved: "auto" });
-		const position = cascadedValue(declared("position"), { initial: "static", unresolved: "auto" });
-		return {
-			breakBefore: value("break-before"),
-			breakAfter: value("break-after"),
-			page: page === "auto" || INLINE_DISPLAYS.has(displays.get(el)) ? null : page,
-			isInFlow: float === "none" && ["static", "relative", "sticky"].includes(position),
-			columnSpan: value("column-span") === "all" ? "all" : null,
-		};
-	});
-}
-
-/**
- * Resolve effective `display` for elements in a DocumentFragment.
- * getComputedStyle is unreliable off-document, so match rules manually.
- *
- * @param {Element[]} elements — top-level child elements
- * @param {import("../styles/rule-cascade.js").CollectedRules} rules — the
- *   adopted stylesheets' `display` declarations
- * @returns {Map<Element, string|null>} Null where the value cannot be read
- *   off the document
- */
-function resolveDisplayValues(elements, rules) {
-	const resolve = (el) => {
-		const declarations = elementDeclarations(el, rules)("display");
-		const hidden = hiddenDisplay(el);
-		if (hidden) declarations.unshift({ value: hidden, layer: PRESENTATIONAL_HINT, rank: -1 });
-		return cascadedValue(declarations, {
-			// CSS Display 3 §2: not inherited, initial `inline`.
-			initial: "inline",
-			// The parent is the body stand-in, which always generates a box.
-			parent: "block",
-			ua: uaDisplay(el) ?? (UA_BLOCK_TAGS.has(el.localName) ? "block" : "inline"),
-		});
-	};
-	return new Map(elements.map((el) => [el, resolve(el)]));
-}
-
-// HTML elements whose UA display is block-level whatever their attributes.
-const UA_BLOCK_TAGS = new Set([
-	"address", "article", "aside", "blockquote", "center", "dd", "details", "div",
-	"dl", "dt", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2",
-	"h3", "h4", "h5", "h6", "header", "hgroup", "hr", "li", "main", "menu", "nav",
-	"ol", "p", "pre", "search", "section", "table", "ul",
-]);
 const HTML_NS = "http://www.w3.org/1999/xhtml";
 
 /**
@@ -138,57 +62,6 @@ function cascadedGeneratesBlock(el, rules) {
 	return BLOCK_DISPLAYS.has(keyword) ? true : null;
 }
 
-/**
- * Whether a top-level element is inline-level and has inline content beside it.
- *
- * @param {Element} el
- * @param {Map<Element, string|null>} displays - From resolveDisplayValues()
- * @returns {boolean}
- */
-function sharesLines(el, displays) {
-	if (!INLINE_DISPLAYS.has(displays.get(el))) return false;
-	return ["previousSibling", "nextSibling"].some((step) => {
-		let node = el[step];
-		while (node && (displays.has(node) ? SKIP_DISPLAYS.has(displays.get(node)) : !isText(node))) node = node[step];
-		return node && (isText(node) || INLINE_DISPLAYS.has(displays.get(node)));
-	});
-}
-
-function isText(node) {
-	return node.nodeType === Node.TEXT_NODE && hasNonCollapsibleText(node.data);
-}
-
-/**
- * Find segment boundaries among top-level children.
- * A segment boundary starts at index i (i > 0) when:
- * - child[i] has forced break-before
- * - child[i-1] has forced break-after
- * - adjacent leaf boxes, both in flow, have different page names
- *
- * @param {{ breakBefore: string, breakAfter: string, page: string|null, isInFlow: boolean, columnSpan: string|null }[]} props
- * @param {Element[]} elements - Top-level flow elements.
- * @param {Map<Element, string|null>} displays - From resolveDisplayValues()
- * @returns {number[]} — start indices of each segment (always starts with 0)
- */
-function findSegmentBoundaries(props, elements, displays) {
-	const boundaries = [0];
-	for (let i = 1; i < props.length; i++) {
-		if (sharesLines(elements[i], displays)) continue;
-		if (
-			isForcedBreakValue(props[i].breakBefore) ||
-			isForcedBreakValue(props[i - 1].breakAfter) ||
-			// CSS Page §8.1: a descendant can override either edge name.
-			// Keep both boxes mounted until layout can compare their used names.
-			(props[i].page !== props[i - 1].page &&
-				props[i].isInFlow && props[i - 1].isInFlow &&
-				!elements[i].childElementCount && !elements[i - 1].childElementCount)
-		) {
-			boundaries.push(i);
-		}
-	}
-	return boundaries;
-}
-
 // The content of a multicol root is in the token of its flow thread.
 function topLevelTokens({ childBreakTokens }) {
 	const [first] = childBreakTokens;
@@ -214,8 +87,6 @@ function unfinishedElements(breakToken) {
 // Segment index for a persistent element: live in every segment.
 const PERSISTENT = -1;
 
-const SKIP_TAGS = new Set(["script", "style", "template"]);
-const SKIP_DISPLAYS = new Set(["table-column", "table-column-group", "none"]);
 const EMBEDDED_SHEETS = "style, link";
 
 /**
@@ -344,23 +215,9 @@ export class DOMMeasurer extends Measurer {
 		const elements = Array.from(this.content.children);
 		this.#allElements = elements;
 		this.#persistent = elements.filter(isPersistent);
-		const persistentSet = new Set(this.#persistent);
-
-		// Resolve break properties only for non-persistent elements
 		this.#displayRules = collectDeclarations(this.styles, ["display"]);
-		const displays = resolveDisplayValues(elements, this.#displayRules);
-		// A skip-tag element generates no box, and #buildSegmentChildren drops
-		// it when the segment's children are built. Left in the flow list it
-		// would still take break properties and split a run of same-named pages
-		// around content that never composes.
-		const flowElements = elements.filter(
-			(el) =>
-				!persistentSet.has(el) &&
-				!SKIP_DISPLAYS.has(displays.get(el)) &&
-				!SKIP_TAGS.has(el.tagName.toLowerCase()),
-		);
-		this.#breakProps = resolveBreakProperties(flowElements, this.styles, displays);
-		const boundaries = findSegmentBoundaries(this.#breakProps, flowElements, displays);
+		const { flowElements, breakProps, boundaries } = findSegments(elements, this.styles, this.#displayRules);
+		this.#breakProps = breakProps;
 
 		if (boundaries.length <= 1) {
 			return this.#setupSingle(resolveConstraintSpace);
