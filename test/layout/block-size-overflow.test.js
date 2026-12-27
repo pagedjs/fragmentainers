@@ -89,4 +89,22 @@ test.describe("Block-size overflow", () => {
 		});
 		expect(result).toEqual(["TitleAuthor", "Part", "Rest"]);
 	});
+
+	test("a float going on past a finished box does not repeat its content", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			const sheet = new CSSStyleSheet();
+			sheet.replaceSync("p, div { margin: 0; font: 16px/20px monospace; orphans: 1; widows: 1 }");
+			const template = document.createElement("template");
+			template.innerHTML =
+				'<div style="height: 20px"><div style="float: left; width: 40px; height: 60px">one one one one one one</div><p>two two</p></div>';
+			const flow = new Fragmenter(template.content, { styles: [sheet], width: 200, height: 100 });
+			try {
+				return [...flow].map((element) => element.textContent.match(/one|two/g));
+			} finally {
+				flow.destroy();
+			}
+		});
+		expect(result).toEqual([["one", "one", "one", "one", "one", "two", "two"], ["one"]]);
+	});
 });

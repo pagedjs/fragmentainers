@@ -666,8 +666,7 @@ export class BlockContainerAlgorithm {
 		if (
 			this.#hasFixedBlockSize &&
 			fits &&
-			this.#hasPlacedContent() &&
-			(this.#blockOffset >= remaining || !contentDone)
+			(contentDone ? this.#blockOffset >= remaining : this.#hasPlacedContent())
 		) {
 			this.#blockOffset = remaining;
 			this.#isAtBlockEnd = !contentDone;
