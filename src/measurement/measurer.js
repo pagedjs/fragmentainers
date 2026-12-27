@@ -138,6 +138,36 @@ export class Measurer {
 	}
 
 	/**
+	 * Whether the current measurement has the content of an element.
+	 *
+	 * @param {Element} element
+	 * @returns {boolean}
+	 */
+	isMeasured(element) {
+		return element.isConnected;
+	}
+
+	/**
+	 * The computed values that decide what an element counts.
+	 *
+	 * @param {Element} element
+	 * @returns {{ display: string, counterReset: string, counterSet: string, counterIncrement: string }}
+	 */
+	counterStyle(element) {
+		return getComputedStyle(element);
+	}
+
+	/**
+	 * The computed `content` that a materialized pseudo leaves to its own pseudo.
+	 *
+	 * @param {Element} pseudo
+	 * @returns {string}
+	 */
+	liveContent(pseudo) {
+		return getComputedStyle(pseudo, `::${pseudo.dataset.pseudo}`).content;
+	}
+
+	/**
 	 * What composed pages are styled with. Without it the flow composes none.
 	 *
 	 * @returns {{ sheets: CSSStyleSheet[] }|null}

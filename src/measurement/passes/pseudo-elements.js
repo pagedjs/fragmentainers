@@ -61,6 +61,17 @@ function wrapRule(ruleText, wrappers) {
 }
 
 /**
+ * @typedef {object} PseudoEntry
+ * @property {Element} el
+ * @property {"before"|"after"} which
+ * @property {string} text
+ * @property {boolean} quotes - Whether it opens or closes a quotation
+ * @property {string} display
+ * @property {boolean} [relocates] - Whether the content stays on the element's own pseudo
+ * @property {Element} [synthetic]
+ */
+
+/**
  * Materializes `::before` and `::after` for layout measurement.
  *
  * Rule matching emits companion styles for synthetic `<frag-pseudo>` children;
@@ -247,9 +258,15 @@ export class PseudoElements {
 		rules.push("[data-frag-resolved-after]::after { content: none !important; }");
 	}
 
+	/**
+	 * Create an element for each pseudo-element under a root that has none.
+	 *
+	 * @param {{ root: Element }} input
+	 * @returns {PseudoEntry[]} Those created
+	 */
 	beforeMeasure({ root: contentRoot }) {
 		this.#hostSelectors ??= this.#resolveHostSelectors();
-		if (!this.#hostSelectors.before && !this.#hostSelectors.after) return;
+		if (!this.#hostSelectors.before && !this.#hostSelectors.after) return [];
 
 		const candidates = [];
 		for (const which of PSEUDOS) {
@@ -261,7 +278,7 @@ export class PseudoElements {
 				candidates.push({ el, which });
 			}
 		}
-		if (candidates.length === 0) return;
+		if (candidates.length === 0) return [];
 
 		this.#insertionInert ??= this.#readInsertionInert();
 		const early =
@@ -285,11 +302,22 @@ export class PseudoElements {
 			}
 		}
 
-		for (const entry of candidates) {
-			if (entry.text === null) {
-				entry.synthetic?.remove();
-				continue;
-			}
+		const created = candidates.filter((entry) => entry.text !== null);
+		for (const { text, synthetic } of candidates) if (text === null) synthetic?.remove();
+		this.materialize(created);
+		return created;
+	}
+
+	/**
+	 * Create the elements of pseudo-elements whose styles were read, here or in
+	 * another document.
+	 *
+	 * @param {PseudoEntry[]} entries
+	 * @returns {void}
+	 */
+	materialize(entries) {
+		for (const entry of entries) {
+			if (!entry.synthetic) insertSynthetic(entry);
 			this.#synthetics.push(entry.synthetic);
 			const attribute = `data-frag-resolved-${entry.which}`;
 			if (!entry.el.hasAttribute(attribute)) this.#resolved.push({ el: entry.el, attribute });

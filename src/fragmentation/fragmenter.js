@@ -1829,13 +1829,13 @@ export class Fragmenter extends Iterator {
 					for (const entry of reset) this.#pageCounter = entry.value;
 					for (const entry of set) this.#pageCounter = entry.value;
 					for (const entry of increment) this.#pageCounter += entry.value;
-				} : null, pseudos);
+				} : null, pseudos, this.#measurer);
 		}
 		if (pseudos) {
 			result.fragment.pseudoTexts = pseudos.texts;
 			for (const { fragment, breakToken } of result.fragment.flowFragments ?? []) {
 				fragment.pseudoTexts = new Map();
-				readPseudoTexts(fragment, breakToken, { ...pseudos, texts: fragment.pseudoTexts });
+				readPseudoTexts(fragment, breakToken, { ...pseudos, texts: fragment.pseudoTexts }, this.#measurer);
 			}
 		}
 		if (result.fragment.constraints.pageBoxSize) result.fragment.page = this.#pageCounter;

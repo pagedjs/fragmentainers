@@ -111,7 +111,7 @@ function* finishedChildren({ node, childBreakTokens, hasSeenAllChildren }) {
 		const child = children[i];
 		if (resumed.has(child)) continue;
 		const nodes = child.isInlineNode ? child.childNodes : [child.element];
-		for (const entry of nodes) if (entry.isConnected) yield entry;
+		yield* nodes;
 	}
 }
 

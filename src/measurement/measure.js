@@ -186,15 +186,7 @@ export class DOMMeasurer extends Measurer {
 
 	/** Also run the internal passes, around the handlers. */
 	prepare() {
-		// User rule hooks run first so internal passes (including PseudoElements)
-		// see handler-injected rules; StyleResolver stamps before user
-		// prepareContent so sibling selectors survive node relocation.
-		const userRules = this.#handlers.processRules(this.styles);
-		const internalRules = this.#internalPasses.processRules(userRules.styles, userRules.injectedSheet);
-		this.styles = internalRules.styles;
-		this.#handlers.setInjectedSheet(internalRules.injectedSheet);
-		this.#internalPasses.prepareBeforeHandlers({ content: this.content });
-		this.#handlers.prepareContent({ content: this.content });
+		this.styles = this.#internalPasses.prepare(this.content, this.styles);
 	}
 
 	/**
@@ -729,7 +721,8 @@ export class DOMMeasurer extends Measurer {
 		if (!this.#resumePoint) return;
 		this.#unmarkResumed();
 		const { breakToken, counters } = this.#resumePoint;
-		const { boxes, finished, texts, shifts, whole } = usedContent(breakToken);
+		const { boxes, finished: used, texts, shifts, whole } = usedContent(breakToken);
+		const finished = used.filter((node) => node.isConnected);
 		// Cache author margins and counter directives before any measurement DOM writes.
 		for (const { node } of shifts) void node.marginBlockStart;
 		// A box with all of its content counts it again.

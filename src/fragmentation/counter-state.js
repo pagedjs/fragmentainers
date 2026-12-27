@@ -2,6 +2,7 @@ import { findChildBreakToken } from "./tokens.js";
 import { rendersNothing } from "./fragment.js";
 import { ensureFlowContext } from "./flow-context.js";
 import { isMeasuredWhole } from "../layout/layout-helpers.js";
+import { Measurer } from "../measurement/measurer.js";
 import { isPseudoElement } from "../measurement/passes/pseudo-elements.js";
 import { generatedText } from "../styles/counter-style.js";
 import { walkSheets } from "../styles/walk-rules.js";
@@ -379,9 +380,9 @@ function childScope(node, parentScope) {
 
 // Chromium scopes a counter to the parent that generates a box, so one made
 // inside a display: contents element goes on after it.
-function boxParent(element, contentRoot) {
+function boxParent(element, { contentRoot, measurer }) {
 	let parent = element.parentElement;
-	while (parent && parent !== contentRoot && getComputedStyle(parent).display === "contents") {
+	while (parent && parent !== contentRoot && measurer.counterStyle(parent).display === "contents") {
 		parent = parent.parentElement;
 	}
 	return parent;
@@ -389,10 +390,10 @@ function boxParent(element, contentRoot) {
 
 // The measurer replaces its content slot on reattach, so operations on the
 // document's own children key to a sentinel instead of that element.
-function scopeFor(node, parentScope, depth, contentRoot) {
+function scopeFor(node, parentScope, depth, walk) {
 	if (depth === 0) return ROOT_SCOPE;
-	const parent = node.element ? boxParent(node.element, contentRoot) : null;
-	if (parent ? parent === contentRoot : depth === 1) return DOCUMENT_SCOPE;
+	const parent = node.element ? boxParent(node.element, walk) : null;
+	if (parent ? parent === walk.contentRoot : depth === 1) return DOCUMENT_SCOPE;
 	return parent ?? parentScope ?? ROOT_SCOPE;
 }
 
@@ -426,10 +427,13 @@ const UNRESOLVED_COUNTERS = new Set(["list-item", "page", "pages"]);
  *   that survives measurer reattachment.
  * @param {Function|null} [applyPageCounter] Apply source page operations to the canonical page counter.
  * @param {PseudoTextReader|null} [pseudos]
+ * @param {Measurer} [measurer] - Has the styles of the elements without a layout node
  * @returns {void}
  */
-export function walkFragmentTree(fragment, inputBreakToken, counterState, contentRoot = null, applyPageCounter = null, pseudos = null) {
-	const walk = { counterState, contentRoot, applyPageCounter, pseudos };
+export function walkFragmentTree(
+	fragment, inputBreakToken, counterState, contentRoot = null, applyPageCounter = null, pseudos = null, measurer = new Measurer(),
+) {
+	const walk = { counterState, contentRoot, applyPageCounter, pseudos, measurer };
 	walkFragment(fragment, inputBreakToken, walk, ROOT_SCOPE, 0);
 }
 
@@ -441,10 +445,11 @@ export function walkFragmentTree(fragment, inputBreakToken, counterState, conten
  * @param {Fragment} fragment - Root fragment of the tree
  * @param {BreakToken|null} inputBreakToken
  * @param {PseudoTextReader} pseudos
+ * @param {Measurer} [measurer]
  * @returns {void}
  */
-export function readPseudoTexts(fragment, inputBreakToken, pseudos) {
-	const walk = { counterState: null, contentRoot: null, applyPageCounter: null, pseudos };
+export function readPseudoTexts(fragment, inputBreakToken, pseudos, measurer = new Measurer()) {
+	const walk = { counterState: null, contentRoot: null, applyPageCounter: null, pseudos, measurer };
 	walkFragment(fragment, inputBreakToken, walk, ROOT_SCOPE, 0);
 }
 
@@ -454,6 +459,7 @@ export function readPseudoTexts(fragment, inputBreakToken, pseudos) {
  * @property {Element|null} contentRoot
  * @property {Function|null} applyPageCounter
  * @property {PseudoTextReader|null} pseudos
+ * @property {Measurer} measurer
  * @property {boolean} [isRead] - Whether the texts of the pseudos are read already
  */
 
@@ -492,7 +498,7 @@ function walkFragment(fragment, inputBreakToken, walk, parentScope, depth) {
 		else if (!isContinuation && isMeasuredWhole(node)) walk.counterState.markStart(node.element);
 	}
 	if (!isContinuation) {
-		applyOperations(walk, node.element ?? node, node, scopeFor(node, parentScope, depth, walk.contentRoot));
+		applyOperations(walk, node.element ?? node, node, scopeFor(node, parentScope, depth, walk));
 	}
 	if (node.isInlineNode) {
 		if (node.inlineItemsData?.items) walkInlineContent(fragment, inputBreakToken, walk);
@@ -583,10 +589,10 @@ function walkDescendants(walk, element) {
  *   §4.6 gives it no effect on counters.
  */
 function applyElement(walk, element) {
-	const { display, counterReset, counterSet, counterIncrement } = getComputedStyle(element);
+	const { display, counterReset, counterSet, counterIncrement } = walk.measurer.counterStyle(element);
 	if (display === "none") return false;
 	const directives = { counterReset, counterSet, counterIncrement };
-	const parent = boxParent(element, walk.contentRoot);
+	const parent = boxParent(element, walk);
 	const scope = parent === walk.contentRoot && parent ? DOCUMENT_SCOPE : parent ?? ROOT_SCOPE;
 	applyOperations(walk, element, directives, scope);
 	return true;
@@ -629,17 +635,16 @@ function repeatPseudoTexts({ texts, earlierText }, element) {
  * @param {CounterWalk} walk
  * @param {Element} element
  */
-function readPseudoText({ counterState, pseudos, isRead }, element) {
+function readPseudoText({ counterState, pseudos, isRead, measurer }, element) {
 	if (!pseudos || !isPseudoElement(element) || element.textContent !== "") return;
 	if (isRead) {
 		const text = pseudos.texts.get(element) ?? pseudos.earlierText(element);
 		if (text !== undefined) pseudos.texts.set(element, text);
 		return;
 	}
-	const { content } = getComputedStyle(element, `::${element.dataset.pseudo}`);
 	const stackOf = (name) =>
 		!counterState || UNRESOLVED_COUNTERS.has(name) ? null : counterState.values(name);
-	const text = generatedText(content, stackOf, pseudos.counterStyles);
+	const text = generatedText(measurer.liveContent(element), stackOf, pseudos.counterStyles);
 	if (text !== null) pseudos.texts.set(element, text);
 }
 

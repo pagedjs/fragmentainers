@@ -192,7 +192,7 @@ class FixedPosition extends LayoutHandler {
 		if (this.#possible) {
 			collect(rootNode);
 			for (const source of this.#nested) {
-				if (!source.isConnected) boxes.set(source, null);
+				if (!this.context.flow.measurer.isMeasured(source)) boxes.set(source, null);
 			}
 		}
 		this.#walk = { rootNode, children, boxes: boxes.size > 0 ? boxes : null };

@@ -40,6 +40,26 @@ export class InternalPasses {
 	}
 
 	/**
+	 * Run the rule and source phases around those of the handlers.
+	 *
+	 * @param {DocumentFragment|Element} content
+	 * @param {CSSStyleSheet[]} styles
+	 * @returns {CSSStyleSheet[]} The style sheets to measure with
+	 */
+	prepare(content, styles) {
+		const { handlers } = this.#context;
+		// User rule hooks run first so internal passes (including PseudoElements)
+		// see handler-injected rules; StyleResolver stamps before user
+		// prepareContent so sibling selectors survive node relocation.
+		const userRules = handlers.processRules(styles);
+		const rules = this.processRules(userRules.styles, userRules.injectedSheet);
+		handlers.setInjectedSheet(rules.injectedSheet);
+		this.prepareBeforeHandlers({ content });
+		handlers.prepareContent({ content });
+		return rules.styles;
+	}
+
+	/**
 	 * Walk author stylesheets plus the user handler-injected sheet, then add
 	 * internal rules to the injected sheet. Rewritten author rules go before the
 	 * handler rules, which win over them at equal specificity.
@@ -111,6 +131,16 @@ export class InternalPasses {
 	 */
 	beforeMeasure(input) {
 		this.#pseudoElements.beforeMeasure(input);
+	}
+
+	/**
+	 * Create the pseudo-elements that were found in another document.
+	 *
+	 * @param {import("./passes/pseudo-elements.js").PseudoEntry[]} entries
+	 * @returns {void}
+	 */
+	materializePseudos(entries) {
+		this.#pseudoElements.materialize(entries);
 	}
 
 	/**
