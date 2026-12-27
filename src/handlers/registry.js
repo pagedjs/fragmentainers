@@ -45,25 +45,36 @@ const INTERRUPTED = Symbol("layout interrupted");
  */
 
 /**
- * Check a handler class list and copy it. Classes run in list order, so a
- * subclass registered beside its parent runs as a separate handler.
+ * Check a handler list of classes or pre-constructed instances and split it
+ * into ordered classes plus any instances supplied for the first `init()`.
+ * Classes run in list order, so a subclass registered beside its parent runs
+ * as a separate handler.
  *
- * @param {Array<typeof LayoutHandler>} classes
- * @returns {Array<typeof LayoutHandler>}
- * @throws {TypeError} for an entry that does not extend LayoutHandler, or a class listed twice
+ * @param {Array<typeof LayoutHandler | LayoutHandler>} entries
+ * @returns {{ classes: Array<typeof LayoutHandler>, prebuilt: Map<typeof LayoutHandler, LayoutHandler> }}
+ * @throws {TypeError} for an entry that is neither a LayoutHandler subclass nor instance, or a class listed twice
  */
-function validateClasses(classes) {
+function validateHandlers(entries) {
+	const classes = [];
+	const prebuilt = new Map();
 	const seen = new Set();
-	for (const Cls of classes) {
-		if (typeof Cls !== "function" || !(Cls.prototype instanceof LayoutHandler)) {
-			throw new TypeError("Handler must be a class that extends LayoutHandler");
+	for (const entry of entries) {
+		let Cls;
+		if (typeof entry === "function" && entry.prototype instanceof LayoutHandler) {
+			Cls = entry;
+		} else if (entry instanceof LayoutHandler) {
+			Cls = entry.constructor;
+			prebuilt.set(Cls, entry);
+		} else {
+			throw new TypeError("Handler must be a class that extends LayoutHandler, or a LayoutHandler instance");
 		}
 		if (seen.has(Cls)) {
 			throw new TypeError(`Handler ${Cls.name} is registered more than once`);
 		}
 		seen.add(Cls);
+		classes.push(Cls);
 	}
-	return [...classes];
+	return { classes, prebuilt };
 }
 
 /**
@@ -206,6 +217,8 @@ function recordHandlerSize(fragment, laidOut) {
  */
 export class HandlerRegistry {
 	#classes;
+	/** @type {Map<typeof LayoutHandler, LayoutHandler>} */
+	#prebuilt;
 	#context;
 	/** @type {LayoutHandler[]} */
 	#handlers = [];
@@ -221,12 +234,14 @@ export class HandlerRegistry {
 	placedNodes = new Set();
 
 	/**
-	 * @param {Array<typeof LayoutHandler>} classes - Ordered handler classes.
-	 * @param {FlowContext|null} [context] - Passed to every handler's constructor.
-	 * @throws {TypeError} for an entry that does not extend LayoutHandler, or a class listed twice
+	 * @param {Array<typeof LayoutHandler | LayoutHandler>} classes - Ordered handler classes or pre-constructed instances.
+	 * @param {FlowContext|null} [context] - Passed to every handler's constructor (or assigned on pre-constructed instances).
+	 * @throws {TypeError} for an entry that is neither a LayoutHandler subclass nor instance, or a class listed twice
 	 */
 	constructor(classes, context = null) {
-		this.#classes = validateClasses(classes);
+		const { classes: validated, prebuilt } = validateHandlers(classes);
+		this.#classes = validated;
+		this.#prebuilt = prebuilt;
 		this.#context = context;
 	}
 
@@ -240,7 +255,8 @@ export class HandlerRegistry {
 	}
 
 	/**
-	 * Create fresh handler instances and initialize them with options.
+	 * Initialize handler instances with options, consuming any pre-constructed
+	 * instances on the first run and creating fresh instances thereafter.
 	 * Destroys any previous instances first.
 	 *
 	 * @param {object} [options] - Fragmenter options passed to each `init()`.
@@ -252,7 +268,15 @@ export class HandlerRegistry {
 		}
 		this.#handlers = [];
 		for (const Cls of this.#classes) {
-			const handler = new Cls(this.#context);
+			const prebuilt = this.#prebuilt.get(Cls);
+			let handler;
+			if (prebuilt) {
+				this.#prebuilt.delete(Cls);
+				prebuilt.context = this.#context;
+				handler = prebuilt;
+			} else {
+				handler = new Cls(this.#context);
+			}
 			handler.init({ options });
 			this.#handlers.push(handler);
 		}
@@ -278,6 +302,10 @@ export class HandlerRegistry {
 		for (const handler of this.#handlers) {
 			handler.destroy();
 		}
+		for (const handler of this.#prebuilt.values()) {
+			handler.destroy();
+		}
+		this.#prebuilt.clear();
 		this.#handlers = [];
 		this.#nodeHandlers = [];
 		this.#injectedSheet = null;
