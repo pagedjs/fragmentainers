@@ -134,6 +134,10 @@ export class LayoutNode {
 	get isMathRoot() {
 		return false;
 	}
+	/** @returns {boolean} Whether the shadow tree has boxes besides the element's content */
+	get hasShadowBoxes() {
+		return false;
+	}
 	get isScrollable() {
 		return false;
 	}

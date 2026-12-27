@@ -14,6 +14,7 @@
  *   the same advances as it visits each child.
  */
 
+import { hasNonCollapsibleText } from "../styles/css-values.js";
 import { collapseMargins } from "./margin-collapsing.js";
 
 /** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
@@ -34,10 +35,28 @@ export function isReplacedElement(element) {
 	return REPLACED_ELEMENTS.has(element.tagName?.toLowerCase());
 }
 
+const BOXLESS_ELEMENTS = new Set(["style", "link", "script", "template"]);
+
 /**
- * Replaced elements, math roots, scroll containers and `overflow: hidden`
- * boxes with an explicit block size, and boxes whose block flow direction
- * differs from their parent's have no internal break points.
+ * Whether an open shadow tree holds anything besides unnamed slots for the
+ * element's content. Composition clones a shadow tree whole, so such an
+ * element cannot be divided.
+ *
+ * @param {Element} element
+ * @returns {boolean}
+ */
+export function hasShadowBoxes({ shadowRoot }) {
+	return Array.from(shadowRoot?.childNodes ?? []).some((node) => {
+		if (node.nodeType === Node.TEXT_NODE) return hasNonCollapsibleText(node.data);
+		if (node.nodeType !== Node.ELEMENT_NODE || BOXLESS_ELEMENTS.has(node.localName)) return false;
+		return node.localName !== "slot" || node.name !== "";
+	});
+}
+
+/**
+ * Replaced elements, math roots, whole shadow hosts, scroll containers and
+ * `overflow: hidden` boxes with an explicit block size, and boxes whose block
+ * flow direction differs from their parent's have no internal break points.
  * @param {LayoutNode} node
  * @returns {boolean}
  */
@@ -45,6 +64,7 @@ export function isMonolithic(node) {
 	return (
 		node.isReplacedElement ||
 		node.isMathRoot ||
+		node.hasShadowBoxes ||
 		// CSS Writing Modes 4 §7.3.4: an orthogonal flow's lines each span its
 		// whole extent in the parent's flow, leaving no break between them. A
 		// reversed block flow is not orthogonal but is monolithic by design.

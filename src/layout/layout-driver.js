@@ -86,7 +86,7 @@ export function layoutNode(node, constraintSpace, breakToken = null) {
  * @returns {typeof BlockContainerAlgorithm|typeof FlexAlgorithm|typeof GridAlgorithm|typeof InlineContentAlgorithm|typeof MulticolAlgorithm|typeof TableRowAlgorithm} Layout algorithm class
  */
 export function getLayoutAlgorithm(node) {
-	if (node.hasOrthogonalFlow) return BlockContainerAlgorithm;
+	if (node.hasOrthogonalFlow || node.hasShadowBoxes) return BlockContainerAlgorithm;
 	if (node.isMulticolContainer) return MulticolAlgorithm;
 	if (node.isFlexContainer) return FlexAlgorithm;
 	if (node.isGridContainer) return GridAlgorithm;

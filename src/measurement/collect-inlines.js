@@ -1,4 +1,4 @@
-import { isReplacedElement } from "../layout/layout-helpers.js";
+import { hasShadowBoxes, isReplacedElement } from "../layout/layout-helpers.js";
 
 // Inline item types (InlineItemsData.items[].type)
 export const INLINE_TEXT = "Text";
@@ -87,7 +87,8 @@ export function collectInlineItems(nodes) {
 
 		const isInline = display === "inline" || display === "ruby";
 		const isAtomicInline =
-			display === "inline-block" || display === "inline-table" || isReplacedElement(el);
+			display === "inline-block" || display === "inline-table" ||
+			isReplacedElement(el) || hasShadowBoxes(el);
 
 		// Native generated content: an empty inline still occupies a position
 		// in the text stream, so a split cannot copy it onto both pages.

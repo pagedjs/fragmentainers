@@ -381,3 +381,42 @@ test.describe("Phase 4: Monolithic content", () => {
 		expect(result.p1MonoBlockSize).toBe(100);
 	});
 });
+
+test("a host with boxes in its shadow tree stays whole", async ({ page }) => {
+	const pages = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		customElements.define("x-note", class extends HTMLElement {
+			constructor() {
+				super();
+				const styles = "<style>:host { display: block } b { display: block; height: 35px }</style>";
+				this.attachShadow({ mode: "open" }).innerHTML = `${styles}<b></b><slot></slot><b></b>`;
+			}
+		});
+		customElements.define("x-wrap", class extends HTMLElement {
+			constructor() {
+				super();
+				this.attachShadow({ mode: "open" }).innerHTML = "<style>:host { display: block }</style><slot></slot>";
+			}
+		});
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync("p { margin: 0; font: 16px/20px monospace; orphans: 1; widows: 1 }");
+		const line = "<p>line</p>";
+		const paginate = (html) => {
+			const content = document.createRange().createContextualFragment(html);
+			const flow = new Fragmenter(content, { styles: [sheet], width: 180, height: 140 });
+			const texts = Array.from(flow, (el) => el.textContent.match(/note|line/g));
+			flow.destroy();
+			return texts;
+		};
+		return {
+			fits: paginate(`<x-note><p>note</p></x-note>${line.repeat(3)}`),
+			moves: paginate(`${line.repeat(3)}<x-note><p>note</p></x-note>${line}`),
+			slotOnly: paginate(`<x-wrap>${line.repeat(9)}</x-wrap>`),
+		};
+	});
+	expect(pages).toEqual({
+		fits: [["note", "line", "line"], ["line"]],
+		moves: [["line", "line", "line"], ["note", "line"]],
+		slotOnly: [Array(7).fill("line"), Array(2).fill("line")],
+	});
+});

@@ -8,6 +8,7 @@ import { elementDeclarations } from "../styles/rule-cascade.js";
 import { removeTypedAttribute, setTypedAttribute } from "../styles/typed-attr.js";
 import {
 	buildCumulativeHeights,
+	hasShadowBoxes,
 	isReplacedElement,
 	MIN_CHILDREN_FOR_ESTIMATE,
 } from "./layout-helpers.js";
@@ -437,6 +438,10 @@ export class DOMLayoutNode extends LayoutNode {
 
 	get isReplacedElement() {
 		return isReplacedElement(this.element);
+	}
+
+	get hasShadowBoxes() {
+		return hasShadowBoxes(this.element);
 	}
 
 	get isScrollable() {
@@ -996,7 +1001,7 @@ export class DOMLayoutNode extends LayoutNode {
 			return this.#flowChildNodes;
 		}
 		const flow = { nodes: [], displays: [] };
-		collectFlowChildNodes(this.element.childNodes, flow);
+		collectFlowChildNodes(this.hasShadowBoxes ? [] : this.element.childNodes, flow);
 		if (keep) {
 			this.#flowChildNodes = flow;
 			this.#flowChildNodesEpoch = this.context.styleEpoch;
@@ -1189,12 +1194,12 @@ export class DOMLayoutNode extends LayoutNode {
 	}
 
 	/**
-	 * Replaced elements, math roots and orthogonal flow roots size from
-	 * rendering: an orthogonal box's own block-size lies on the wrong axis for
-	 * its parent's flow.
+	 * Replaced elements, math roots, whole shadow hosts and orthogonal flow
+	 * roots size from rendering: an orthogonal box's own block-size lies on the
+	 * wrong axis for its parent's flow.
 	 */
 	get #hasRenderedBlockSize() {
-		return this.isReplacedElement || this.isMathRoot || this.hasOrthogonalFlow;
+		return this.isReplacedElement || this.isMathRoot || this.hasShadowBoxes || this.hasOrthogonalFlow;
 	}
 
 	computedBlockSize(_availableInlineSize) {
