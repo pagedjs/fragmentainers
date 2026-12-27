@@ -9,7 +9,7 @@ export default defineConfig({
 	retries: 0,
 	workers: 8,
 	webServer: {
-		command: `serve . -p ${PORT} --no-clipboard`,
+		command: `serve . -p ${PORT} --cors --no-clipboard`,
 		port: PORT,
 		cwd: "..",
 		reuseExistingServer: true,

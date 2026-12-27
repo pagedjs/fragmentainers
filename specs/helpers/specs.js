@@ -39,14 +39,14 @@ export function createSpecSuite(suiteName, suiteDir, { threshold = 0.1 } = {}) {
 					waitUntil: "load",
 				});
 				await applyVerifyBoxes(page);
-				await page.evaluate((t) => {
-					document.documentElement.dataset.specType = t;
-				}, type);
+				await page.evaluate(([type, measurer]) => {
+					Object.assign(document.documentElement.dataset, { specType: type, specMeasurer: measurer });
+				}, [type, process.env.FRAG_SPEC_MEASURER ?? "dom"]);
 				await page.addScriptTag({
 					type: "module",
 					url: "/specs/helpers/process.js",
 				});
-				await page.waitForSelector("[data-spec-ready]", { timeout: 15000 });
+				await page.waitForSelector("[data-spec-ready]", { state: "attached", timeout: 15000 });
 
 				const error = await page.getAttribute("html", "data-spec-error");
 				if (error) {

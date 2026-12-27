@@ -6,6 +6,7 @@
  */
 import { Fragmenter, PageResolver } from "../../src/index.js";
 import { ContentParser } from "../../debug/content-parser.js";
+import { FrameMeasurer } from "../../src/measurement/frame-measurer.js";
 import "../../src/components/fragment-container.js";
 import "./page-container.js";
 
@@ -19,12 +20,13 @@ export async function paginate() {
 	}
 
 	const styles = ContentParser.collectDocumentStyles();
-	const layout = new Fragmenter(frag, { resolver, styles });
+	const isFramed = document.documentElement.dataset.specMeasurer === "frame";
+	const layout = new Fragmenter(frag, { resolver, styles, ...(isFramed && { measurer: FrameMeasurer }) });
 	await layout.preload();
-	const flow = layout.flow();
+	const flow = isFramed ? layout : layout.flow();
 
 	let pageNumber = 0;
-	for (const frag of flow) {
+	for await (const frag of flow) {
 		const page = document.createElement("page-container");
 		page.className = "spec-page";
 		page.dataset.pageIndex = pageNumber++;
