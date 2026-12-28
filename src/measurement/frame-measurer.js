@@ -67,6 +67,7 @@ const UNMEASURED_VALUES = {
  * @property {Node[]} nodes
  * @property {import("../fragmentation/constraint-space.js").ConstraintSpace[]} spaces
  * @property {Remainder} remainder
+ * @property {boolean} isContinued - Whether earlier pages hold the start of the root
  * @property {boolean} allOffsets
  * @property {MeasuredNode[]} hiddenFloats
  * @property {object} [box] - The reply
@@ -223,8 +224,8 @@ function updateBox(node, reply, measurement, lookahead = null) {
 }
 
 /** @returns {Measurement} */
-function createMeasurement(nodes, spaces, remainder) {
-	return { nodes, spaces, remainder, allOffsets: false, hiddenFloats: [] };
+function createMeasurement(nodes, spaces, remainder, isContinued) {
+	return { nodes, spaces, remainder, isContinued, allOffsets: false, hiddenFloats: [] };
 }
 
 function hidesSame({ hiddenFloats }, floats) {
@@ -445,7 +446,7 @@ export class FrameMeasurer extends Measurer {
 		// Boxes of earlier segments can continue in parallel (CSS Fragmentation §2.1).
 		const kept = isStart ? this.#root.children.filter(box => box !== segment.box && findChildBreakToken(breakToken, box)) : [];
 		const nodes = isStart ? [...kept.map(({ element }) => element), ...segment.nodes] : this.#applied.nodes;
-		const measurement = createMeasurement(nodes, spaces, remainderAt(breakToken, this.content, isStart ? {} : { counters, previous: this.#applied.remainder }));
+		const measurement = createMeasurement(nodes, spaces, remainderAt(breakToken, this.content, isStart ? {} : { counters, previous: this.#applied.remainder }), breakToken !== null);
 		// A fixed box is measured with every segment.
 		if (isStart) for (const node of segment.nodes) measurement.remainder.finished.delete(node);
 		const { ahead } = segment;
@@ -522,7 +523,7 @@ export class FrameMeasurer extends Measurer {
 			if (!isUniform(spaces)) return;
 			const width = spaces[0].availableInlineSize;
 			if (segment.ahead?.width === width) continue;
-			const measurement = createMeasurement(segment.nodes, spaces, remainderAt(null, this.content));
+			const measurement = createMeasurement(segment.nodes, spaces, remainderAt(null, this.content), true);
 			// As `remainderAt` does for the break before this box.
 			if (segment.box.isFloating) measurement.remainder.margins.set(null, 0);
 			segment.ahead = { width, reply: this.#request(measurement) };
@@ -530,7 +531,7 @@ export class FrameMeasurer extends Measurer {
 	}
 
 	/** @param {Measurement} measurement */
-	#request({ nodes: content, spaces, remainder, allOffsets, hiddenFloats }) {
+	#request({ nodes: content, spaces, remainder, isContinued, allOffsets, hiddenFloats }) {
 		const reply = new Promise((resolve, reject) => {
 			const { nodes, sources } = copyContent(content, this.content, remainder);
 			const idOf = element => (element ? sources.indexOf(element) : null);
@@ -542,7 +543,7 @@ export class FrameMeasurer extends Measurer {
 			if (!this.#frame) this.#open();
 			this.#waiting.push({ resolve: result => resolve({ ...result, sources }), reject });
 			this.#port.postMessage({
-				nodes, overrides, width: spaces[0].availableInlineSize,
+				nodes, overrides, isContinued, width: spaces[0].availableInlineSize,
 				// The page starts inside such a box, so its end cannot be expected.
 				allOffsets: allOffsets || remainder.hasWhole,
 				blockSizes: spaces.map(space => space.fragmentainerBlockSize),

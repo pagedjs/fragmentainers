@@ -32,7 +32,7 @@ function isNearPageEnd(lineStart, lineHeight, { origin, first, next, count }) {
 	let end = origin + first;
 	for (let page = 1; page <= count; page++, end += next) {
 		if (lineStart > end + (1 + page) * lineHeight) continue;
-		return lineStart >= end - (4 + 2 * page) * lineHeight;
+		return lineStart >= end - (3 + 2 * page) * lineHeight;
 	}
 	return false;
 }
@@ -191,7 +191,7 @@ function nextTask() {
  *
  * @param {{ css: string, htmlAttributes: string[][], bodyAttributes: string[][], writingMode: string, direction: string }} input -
  *   The last two are of the principal writing mode
- * @param {MessagePort} port - Receives `{ nodes, overrides, width, blockSizes, pageCount, allOffsets }`
+ * @param {MessagePort} port - Receives `{ nodes, overrides, width, isContinued, blockSizes, pageCount, allOffsets }`
  * @returns {Promise<void>}
  */
 export async function readFrame({ css, htmlAttributes, bodyAttributes, writingMode, direction }, port) {
@@ -218,7 +218,7 @@ export async function readFrame({ css, htmlAttributes, bodyAttributes, writingMo
 	slot.setAttribute("data-hides-floats", "");
 	document.body.append(container);
 
-	async function measure({ nodes, overrides, width, blockSizes: [first, next], pageCount, allOffsets }) {
+	async function measure({ nodes, overrides, width, isContinued, blockSizes: [first, next], pageCount, allOffsets }) {
 		const { content, copies, ids } = createContent(nodes);
 		await Promise.all(copies.filter(({ localName }) => localName === "img").map(image => image.decode().catch(() => {})));
 		slot.replaceChildren(content);
@@ -242,7 +242,8 @@ export async function readFrame({ css, htmlAttributes, bodyAttributes, writingMo
 		await document.fonts.ready;
 		context.layoutEpoch++;
 		const blockSizes = mergeColumns(root);
-		const pages = { origin: context.axes.blockStart(slot.getBoundingClientRect()), first, next, count: pageCount };
+		const origin = root.blockEdges.start + (isContinued ? root.edges.blockStart : 0);
+		const pages = { origin, first, next, count: pageCount };
 		return {
 			box: readBox(root, ids, allOffsets ? null : pages, blockSizes),
 			counterStyles: Array.from(ids).flatMap(([node, id]) => {
