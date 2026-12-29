@@ -1,7 +1,7 @@
 import { edgePage, propagatedBreakBefore } from "../layout/break-propagation.js";
 import { ConstraintSpace, FRAGMENTATION_PAGE } from "../fragmentation/constraint-space.js";
 import { BREAK_TOKEN_INLINE } from "../fragmentation/tokens.js";
-import { toPx } from "../styles/css-values.js";
+import { resolveFontSize, toPx } from "../styles/css-values.js";
 import { createLayer, sublayer } from "../styles/rule-cascade.js";
 import { cascadedValue } from "../styles/css-wide-keywords.js";
 import { parseAnPlusB, matchesAnPlusB } from "../styles/an-plus-b.js";
@@ -58,6 +58,7 @@ export class PageRule {
 	 * @param {Record<string, {width: string|null, style: string|null, color: string|null}>|null} [options.border] - Per-side border declarations, or null
 	 * @param {string[]} [options.order] - Longhand names in the order they are declared. The later
 	 *   of a physical and a logical name sets the edge both stand for.
+	 * @param {string|null} [options.fontSize] - CSS font-size value, or null when absent
 	 * @param {string|null} [options.pageOrientation] - 'rotate-left', 'rotate-right', or null
 	 * @param {string|null} [options.counterReset] - CSS counter-reset value, or null when absent
 	 * @param {string|null} [options.counterIncrement] - CSS counter-increment value, or null when absent
@@ -74,6 +75,7 @@ export class PageRule {
 		padding,
 		border,
 		order = [],
+		fontSize,
 		pageOrientation,
 		counterReset,
 		counterIncrement,
@@ -89,6 +91,7 @@ export class PageRule {
 		this.padding = padding ?? null;
 		this.border = border ?? null;
 		this.order = order;
+		this.fontSize = fontSize ?? null;
 		this.pageOrientation = pageOrientation ?? null;
 		this.counterReset = counterReset ?? null;
 		this.counterIncrement = counterIncrement ?? null;
@@ -208,7 +211,7 @@ export class PageConstraints {
  * @returns {PageResolver} Page constraint resolver
  */
 export class PageResolver {
-	/** @type {Map<string, object>} Page box by matched rule indices. */
+	/** @type {Map<string, object>} Page box by root font size and matched rule indices. */
 	#boxes = new Map();
 	/** @type {PageRule[]|null} The rule list `#boxes` was resolved from. */
 	#boxRules = null;
@@ -236,6 +239,14 @@ export class PageResolver {
 	 * @type {FlowAxes}
 	 */
 	rootAxes = HORIZONTAL_AXES;
+
+	/**
+	 * Font size of the root element in CSS pixels, which the page context
+	 * inherits.
+	 *
+	 * @type {number}
+	 */
+	rootFontSize = 16;
 
 	/**
 	 * @param {(PageRule | object)[]} rules - `@page` rules in document order.
@@ -308,7 +319,7 @@ export class PageResolver {
 			this.#boxRootAxes = this.rootAxes;
 			this.#boxes.clear();
 		}
-		const key = matchingRules.map((rule) => this.pageRules.indexOf(rule)).join(",");
+		const key = [this.rootFontSize, ...matchingRules.map((rule) => this.pageRules.indexOf(rule))].join(",");
 		let box = this.#boxes.get(key);
 		if (!box) {
 			box = this.#resolveBox(matchingRules);
@@ -344,11 +355,14 @@ export class PageResolver {
 	 */
 	#resolveBox(matchingRules) {
 		const resolved = this.cascadeRules(matchingRules);
-		const pageSize = this.resolveSize(resolved.size);
+		// CSS Values 4 §6.1.1 has rem refer to the root element, but Chromium
+		// resolves it against the page context's font, like em.
+		const fontSize = resolveFontSize(resolved.fontSize, this.rootFontSize) ?? this.rootFontSize;
+		const pageSize = this.resolveSize(resolved.size, fontSize);
 		const orientedSize = this.applyOrientation(pageSize, resolved.pageOrientation);
-		const margins = this.resolveMargins(resolved.margin, orientedSize);
-		const padding = this.resolvePadding(resolved.padding, orientedSize);
-		const borderWidths = this.resolveBorderWidths(resolved.border);
+		const margins = this.resolveMargins(resolved.margin, orientedSize, fontSize);
+		const padding = this.resolvePadding(resolved.padding, orientedSize, fontSize);
+		const borderWidths = this.resolveBorderWidths(resolved.border, fontSize);
 		const contentBox = {
 			// Added up first, as rounding could otherwise make left and right pages
 			// with mirrored margins differ in width.
@@ -430,6 +444,7 @@ export class PageResolver {
 			margin: null,
 			padding: null,
 			border: null,
+			fontSize: null,
 			pageOrientation: null,
 			counterReset: null,
 			counterIncrement: null,
@@ -449,9 +464,9 @@ export class PageResolver {
 					}
 					return b.rule.compareSpecificity(a.rule) || b.index - a.index;
 				});
-			// None of the properties read here inherits, and no UA rule sets
-			// them, so each CSS-wide keyword but `revert-layer` leaves the
-			// property unset.
+			// Of the properties read here only font-size inherits, and no UA rule
+			// sets them, so each CSS-wide keyword but `revert-layer` leaves the
+			// property unset. An unset font-size is the root element's.
 			// Inherit: the page context's parent is the root element, which is
 			// not read; it resolves as the initial value too.
 			return cascadedValue(
@@ -459,8 +474,8 @@ export class PageResolver {
 				{ initial: null },
 			);
 		};
-		for (const [field, property] of [["size", "size"], ["pageOrientation", "page-orientation"],
-			["counterReset", "counter-reset"], ["counterIncrement", "counter-increment"]]) {
+		for (const [field, property] of [["size", "size"], ["fontSize", "font-size"],
+			["pageOrientation", "page-orientation"], ["counterReset", "counter-reset"], ["counterIncrement", "counter-increment"]]) {
 			result[field] = resolve((rule) => ({ value: rule[field], isImportant: !!rule.important[property] }));
 		}
 		for (const property of ["margin", "padding"]) {
@@ -511,9 +526,10 @@ export class PageResolver {
 	/**
 	 * Resolve a CSS `size` string to physical dimensions in CSS pixels.
 	 * @param {string|null} sizeValue
+	 * @param {number} [fontSize] - Base for em and rem
 	 * @returns {{ width: number, height: number }}
 	 */
-	resolveSize(sizeValue) {
+	resolveSize(sizeValue, fontSize = this.rootFontSize) {
 		if (!sizeValue || sizeValue === "auto") return { ...this.size };
 
 		const parts = sizeValue.toLowerCase().split(/\s+/);
@@ -531,7 +547,7 @@ export class PageResolver {
 		} else if (orientation === "portrait") {
 			return { ...this.size };
 		} else {
-			const px = parts.map((s) => toPx(s)).filter((v) => v !== null);
+			const px = parts.map((s) => toPx(s, { rootFontSize: fontSize })).filter((v) => v !== null);
 			width = px[0] ?? this.size.width;
 			height = px[1] ?? px[0] ?? this.size.height;
 		}
@@ -559,9 +575,10 @@ export class PageResolver {
 	 *
 	 * @param {PageRule["margin"]} marginDecl
 	 * @param {{width: number, height: number}} pageSize
+	 * @param {number} [fontSize] - Base for em and rem
 	 * @returns {{top: number, right: number, bottom: number, left: number}}
 	 */
-	resolveMargins(marginDecl, pageSize) {
+	resolveMargins(marginDecl, pageSize, fontSize = this.rootFontSize) {
 		const margins = {};
 		for (const side of MARGIN_SIDES) {
 			const raw = marginDecl?.[side];
@@ -569,7 +586,7 @@ export class PageResolver {
 				const percentBase = side === "left" || side === "right"
 					? pageSize?.width ?? null
 					: pageSize?.height ?? null;
-				margins[side] = toPx(String(raw).trim(), { percentBase }) ?? 0;
+				margins[side] = toPx(String(raw).trim(), { rootFontSize: fontSize, percentBase }) ?? 0;
 			} else {
 				margins[side] = 0;
 			}
@@ -584,9 +601,10 @@ export class PageResolver {
 	 *
 	 * @param {PageRule["padding"]} paddingDecl
 	 * @param {{width: number, height: number}} pageSize
+	 * @param {number} [fontSize] - Base for em and rem
 	 * @returns {{top: number, right: number, bottom: number, left: number}}
 	 */
-	resolvePadding(paddingDecl, pageSize) {
+	resolvePadding(paddingDecl, pageSize, fontSize = this.rootFontSize) {
 		const padding = {};
 		for (const side of MARGIN_SIDES) {
 			const raw = paddingDecl?.[side];
@@ -594,7 +612,7 @@ export class PageResolver {
 				? pageSize?.width ?? null
 				: pageSize?.height ?? null;
 			padding[side] = raw
-				? Math.max(0, toPx(String(raw).trim(), { percentBase }) ?? 0)
+				? Math.max(0, toPx(String(raw).trim(), { rootFontSize: fontSize, percentBase }) ?? 0)
 				: 0;
 		}
 		return padding;
@@ -603,8 +621,9 @@ export class PageResolver {
 	/**
 	 * Resolve the used border widths after border-style suppression.
 	 * @param {PageRule["border"]} borderDecl
+	 * @param {number} [fontSize] - Base for em and rem
 	 */
-	resolveBorderWidths(borderDecl) {
+	resolveBorderWidths(borderDecl, fontSize = this.rootFontSize) {
 		const widths = {};
 		for (const side of MARGIN_SIDES) {
 			const declared = borderDecl?.[side];
@@ -618,7 +637,7 @@ export class PageResolver {
 			const keyword = BORDER_WIDTH_KEYWORDS[String(raw).trim().toLowerCase()];
 			widths[side] = Math.max(
 				0,
-				Math.round(keyword ?? toPx(String(raw).trim()) ?? 0),
+				Math.round(keyword ?? toPx(String(raw).trim(), { rootFontSize: fontSize }) ?? 0),
 			);
 		}
 		return widths;
@@ -816,6 +835,7 @@ function pageRulesFromCSSPageRule(cssPageRule, layer) {
 		padding,
 		border,
 		order: Array.from(style),
+		fontSize: style.getPropertyValue("font-size").trim() || null,
 		pageOrientation: style.getPropertyValue("page-orientation").trim() || null,
 		important: Object.fromEntries(
 			Array.from(style, (property) => [property, style.getPropertyPriority(property) === "important"]),

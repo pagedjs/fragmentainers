@@ -1917,7 +1917,8 @@ export class Fragmenter extends Iterator {
 	/**
 	 * Map the flow's fragmentainer sizes through its principal axes, once
 	 * they are known: the resolver's rect and page-box reads, and the fixed
-	 * `width`/`height` options. A page resolver also gets the root element's.
+	 * `width`/`height` options. A page resolver also gets the root element's,
+	 * and its font size.
 	 */
 	#adoptFlowAxes() {
 		const { axes } = this.#flowContext;
@@ -1925,8 +1926,9 @@ export class Fragmenter extends Iterator {
 			this.#resolver.axes = axes;
 		}
 		if (this.#resolver instanceof PageResolver) {
-			const { writingMode, direction } = getComputedStyle(document.documentElement);
+			const { writingMode, direction, fontSize } = getComputedStyle(document.documentElement);
 			this.#resolver.rootAxes = flowAxes(writingMode, direction);
+			this.#resolver.rootFontSize = parseFloat(fontSize);
 		}
 		if (this.#fixedSize) this.#constraintSpace = fixedConstraintSpace(this.#options, axes);
 	}

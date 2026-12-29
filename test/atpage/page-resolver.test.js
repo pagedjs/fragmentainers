@@ -306,6 +306,28 @@ test.describe("PageResolver", () => {
 		expect(result).toEqual({ top: 32, right: 32, bottom: 32, left: 32 });
 	});
 
+	test("resolves em and rem against the font size of the page, which inherits the root's", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter } = await import("/src/index.js");
+			document.documentElement.style.fontSize = "20px";
+			return ["", "font-size: 10px", "font-size: 75%", "font-size: xxx-large"].map((fontSize) => {
+				const sheet = new CSSStyleSheet();
+				sheet.replaceSync(`@page { size: 40em; margin: 4em 4rem; padding: 1em; border: 0.5em solid; ${fontSize} }`);
+				const template = document.createElement("template");
+				template.innerHTML = "<p>A</p>";
+				const [el] = new Fragmenter(template.content, { styles: [sheet] });
+				const { pageBoxSize, margins, padding, borderWidths } = el.constraints;
+				return [pageBoxSize.width, margins.top, margins.left, padding.top, borderWidths.top];
+			});
+		});
+		expect(result).toEqual([
+			[800, 80, 80, 20, 10],
+			[400, 40, 40, 10, 5],
+			[600, 60, 60, 15, 8],
+			[1920, 192, 192, 48, 24],
+		]);
+	});
+
 	test("resolves percentage margins against the corresponding page axis", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { PageRule, PageResolver } = await import("/src/resolvers/page-resolver.js");
