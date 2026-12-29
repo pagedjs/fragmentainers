@@ -227,6 +227,10 @@ export class LayoutNode {
 	get isTableRow() {
 		return false;
 	}
+	/** @returns {"none"|"header"|"footer"} The role when the parent fragments. */
+	get repeatOnBreak() {
+		return "none";
+	}
 	get isTableHeaderGroup() {
 		return false;
 	}

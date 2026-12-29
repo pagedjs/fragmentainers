@@ -28,6 +28,14 @@ UA_DEFAULTS.replaceSync(`
   }
   `);
 
+// Chromium applies this UA rule only in print media. Page layout also runs on screen.
+const TABLE_PAGE_DEFAULTS = new CSSStyleSheet();
+TABLE_PAGE_DEFAULTS.replaceSync(`
+  @layer fragmentainers-ua {
+    :where(thead, tfoot) { break-inside: avoid; }
+  }
+`);
+
 const UA_DEFAULTS_HOST_TEXT = `
 :scope { margin: 8px; }
 :scope:not([data-first]) { margin-block-start: 0 !important; }
@@ -82,4 +90,4 @@ export function hiddenDisplay(el) {
 	return el.hasAttribute("hidden") ? "none" : null;
 }
 
-export { UA_DEFAULTS, UA_DEFAULTS_HOST_TEXT };
+export { TABLE_PAGE_DEFAULTS, UA_DEFAULTS, UA_DEFAULTS_HOST_TEXT };

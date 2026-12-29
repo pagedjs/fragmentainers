@@ -33,6 +33,7 @@ const DEFAULTS = {
 	isTable: false,
 	isTableRow: false,
 	isTableHeaderGroup: false,
+	repeatOnBreak: "none",
 	isFlexContainer: false,
 	isGridContainer: false,
 	isMulticolContainer: false,
@@ -339,6 +340,7 @@ export function tableHeaderNode({ debugName, children = [], ...overrides } = {})
 		...DEFAULTS,
 		debugName: debugName || "thead",
 		isTableHeaderGroup: true,
+		repeatOnBreak: "header",
 		children,
 		...overrides,
 	};
