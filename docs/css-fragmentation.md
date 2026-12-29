@@ -97,6 +97,12 @@ content. [CSS Fragmentation §5.4](https://www.w3.org/TR/css-break-3/#break-deco
 [Block layout](../src/algorithms/block-container.js) ·
 [Border and padding reftest](../specs/fragmentation/border-padding-overflow.html)
 
+## Repeating table groups
+
+Table headers and footers with `break-inside: avoid`, the default for `thead`
+and `tfoot`, repeat on each page. Set `break-inside: auto` to turn this off.
+[CSS Tables §6.2](https://drafts.csswg.org/css-tables-3/#repeated-headers)
+
 ## Parallel flows
 
 Cells in a table row fragment independently. A forced break in one cell

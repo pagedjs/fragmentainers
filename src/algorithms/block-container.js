@@ -90,7 +90,7 @@ export class BlockContainerAlgorithm {
 
 	// Derived from #node/#constraintSpace during #setup, used in layoutChildren + #finalize
 	#tableSpacing = 0;
-	// The child a handler places after the others, on every fragment of the box.
+	#hasRepeatingHeader = false;
 	#trailing = null;
 	#childGap = 0;
 	#containerOffsetInFragmentainer = 0;
@@ -948,15 +948,38 @@ export class BlockContainerAlgorithm {
 		this.#enterFloatContext();
 	}
 
+	#repeatedGroups() {
+		const groups = [];
+		if (!this.#node.isTable || this.#constraintSpace.fragmentationType !== FRAGMENTATION_PAGE) return groups;
+		const { children } = this.#node;
+		const token = this.#breakToken;
+		// A bottom caption or overflow can continue after the last row.
+		if (token?.isAtBlockEnd) return groups;
+		const resume = token?.childBreakTokens[0]?.node;
+		const lastGroup = children.findLastIndex((child) => child.display !== "table-caption");
+		if (children.indexOf(resume) > lastGroup) return groups;
+
+		const header = children.find((child) => child.repeatOnBreak === "header");
+		const footer = children.find((child) => child.repeatOnBreak === "footer");
+		if (header) {
+			this.#hasRepeatingHeader = true;
+			if (token && !findChildBreakToken(token, header)) groups.push({ child: header, isRepeated: true });
+		}
+		// CSS Tables 3 §6.2: a repeating footer can occupy up to a quarter of the page.
+		if (!footer || footer.blockSize > this.#constraintSpace.fragmentainerBlockSize / 4) return groups;
+		if (children.every((child) => child === footer || child.blockSize === 0)) return groups;
+		groups.push({ child: footer, isRepeated: this.#hasConsumedExtent(), isAtEnd: true });
+		return groups;
+	}
+
 	*runBeforeChildren() {
 		const descriptors = this.#node.context.handlers.beforeChildren({
 			node: this.#node,
 			constraintSpace: this.#constraintSpace,
 			breakToken: this.#breakToken,
 		});
-		if (!descriptors || descriptors.length === 0) return;
 
-		for (const descriptor of descriptors) {
+		for (const descriptor of [...this.#repeatedGroups(), ...descriptors]) {
 			if (descriptor.isAtEnd) {
 				this.#trailing = descriptor;
 			} else {
@@ -1221,12 +1244,7 @@ export class BlockContainerAlgorithm {
 		}
 		// Repeated page headers: a prefix without placed body rows leaves the
 		// same header ahead of the first row, so it cannot improve that split.
-		if (
-			this.#constraintSpace.fragmentationType === FRAGMENTATION_PAGE &&
-			this.#node.isTable &&
-			this.#node.children.some((child) => child.isTableHeaderGroup) &&
-			!this.#hasPlacedBodyRow()
-		) {
+		if (this.#hasRepeatingHeader && !this.#hasPlacedBodyRow()) {
 			return;
 		}
 

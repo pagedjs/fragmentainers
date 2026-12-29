@@ -1,6 +1,6 @@
 import { measureCellContentBlockSize } from "../measurement/block-size.js";
 import { EXTENT_TOLERANCE, resolveLineHeight } from "../measurement/line-box.js";
-import { isForcedBreakValue } from "../fragmentation/tokens.js";
+import { isAvoidBreakValue, isForcedBreakValue } from "../fragmentation/tokens.js";
 import { computedStyleMap, HAS_TYPED_OM } from "../styles/computed-style-map.js";
 import { hasNonCollapsibleText, typedLengthToPx } from "../styles/css-values.js";
 import { cascadedValue } from "../styles/css-wide-keywords.js";
@@ -471,6 +471,13 @@ export class DOMLayoutNode extends LayoutNode {
 
 	get isTableRow() {
 		return this.display === "table-row";
+	}
+
+	/** CSS Tables 3 §6.2: only groups with break-inside: avoid or avoid-page repeat. */
+	get repeatOnBreak() {
+		if (this.isTableHeaderGroup && isAvoidBreakValue(this.breakInside)) return "header";
+		if (this.isTableFooterGroup && isAvoidBreakValue(this.breakInside)) return "footer";
+		return "none";
 	}
 
 	/** Whether this is the group its table lays out before the body groups. */

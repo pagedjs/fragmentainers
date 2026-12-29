@@ -5,11 +5,6 @@ space on a page, or builds the output DOM. Each handler overrides the
 `LayoutHandler` hooks for the stages it needs. Every hook receives one object
 of named values, so a handler destructures only what it reads.
 
-The built-in [RepeatedTableHeader](../src/handlers/repeated-header.js)
-uses `beforeChildren()` to lay out the header before the remaining rows
-on each continuation page. A handler that only annotates rendered pages can
-use `afterRender()`.
-
 | Stage | Hooks | Runs |
 | --- | --- | --- |
 | Setup | `init`, `matchRule`, `appendRules`, `prepareContent` | Before measurement, and again after a rebuild |
@@ -28,7 +23,7 @@ by all flows. Assigning an array to `Fragmenter.handlers` wraps it in a
 
 ```js
 import { Fragmenter, LayoutHandler } from "@pagedjs/fragmentainers";
-import { RepeatedTableHeader } from "@pagedjs/fragmentainers/handlers.js";
+import { FixedPosition } from "@pagedjs/fragmentainers/handlers.js";
 
 class PageNumber extends LayoutHandler {
 	afterRender({ element }) {
@@ -37,7 +32,7 @@ class PageNumber extends LayoutHandler {
 }
 
 Fragmenter.handlers.register(PageNumber);
-Fragmenter.handlers.register(PageNumber, { before: RepeatedTableHeader });
+Fragmenter.handlers.register(PageNumber, { before: FixedPosition });
 Fragmenter.handlers.unregister(PageNumber);
 ```
 
@@ -50,14 +45,14 @@ To customize handlers for a single flow without mutating global state, pass
   or `() => []`).
 
 ```js
-class MyHeader extends RepeatedTableHeader {}
+class MyHeader extends FixedPosition {}
 
 const flow = new Fragmenter(content, {
 	handlers: [PageNumber],
 });
 
 const custom = new Fragmenter(content, {
-	handlers: (list) => list.register(MyHeader, { replace: RepeatedTableHeader }),
+	handlers: (list) => list.register(MyHeader, { replace: FixedPosition }),
 });
 ```
 
@@ -67,9 +62,9 @@ array that repeats a global handler, throws a `TypeError`.
 `flow.handlers.get(Cls)` returns the instance of exactly that class, or `null`
 when it is not registered or layout has not started.
 
-[Default handlers](../src/handlers/catalog.js) (`RepeatedTableHeader`,
-`RepeatedTableFooter`, `FixedPosition`) are registered automatically. The engine's own passes run
-around these handlers and are not part of `Fragmenter.handlers`.
+[Default handlers](../src/handlers/catalog.js) (`FixedPosition`) are registered
+automatically. The engine's own passes run around these handlers and are not
+part of `Fragmenter.handlers`.
 
 ## Initialization and `FlowContext`
 

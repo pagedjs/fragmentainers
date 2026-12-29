@@ -233,8 +233,8 @@ export class LayoutHandler {
 	}
 
 	/**
-	 * Return a child to lay out before a container's own children, such as a
-	 * repeated table header. All non-null results are collected in registration
+	 * Return a child to lay out before a container's own children.
+	 * All non-null results are collected in registration
 	 * order; omitting `constraintSpace` defaults to unfragmented at the
 	 * container's inline size. With `isAtEnd`, room is kept for the child after
 	 * the others instead, and it is not laid out at its own place.

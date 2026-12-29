@@ -17,7 +17,7 @@ import {
 	readPseudoTexts,
 	walkFragmentTree,
 } from "./counter-state.js";
-import { ConstraintSpace, FRAGMENTATION_COLUMN } from "./constraint-space.js";
+import { ConstraintSpace, FRAGMENTATION_COLUMN, FRAGMENTATION_PAGE } from "./constraint-space.js";
 import { Fragment, cloneWithCanvases, writePseudoTexts } from "./fragment.js";
 import { fillSplitBoxes } from "./fill-split-boxes.js";
 import "../components/content-measure.js";
@@ -32,7 +32,7 @@ import { BlockBreakToken, isAvoidBreakValue } from "./tokens.js";
 import { defaultHandlers } from "../handlers/catalog.js";
 import { HandlerList } from "../handlers/handler-list.js";
 import { LayoutHandler } from "../handlers/handler.js";
-import { UA_DEFAULTS } from "../styles/ua-defaults.js";
+import { TABLE_PAGE_DEFAULTS, UA_DEFAULTS } from "../styles/ua-defaults.js";
 import { buildCompositeText, buildUaLayerText, stylesFirstLetter } from "../styles/composite-sheet.js";
 
 // Content that can declare counters without a processed rule.
@@ -1939,12 +1939,15 @@ export class Fragmenter extends Iterator {
 		if (this.#prepared) return;
 		const content = this.#content;
 		const styles = this.#styles;
-		// For page-based flows, prepend UA defaults (body margin)
-		// so the slot matches the browser's body element.
+		// Prepend UA defaults: the body margin for page-based flows, so the slot matches
+		// the browser's body element, and the table group rule for all page fragmentation.
 		this.#isPageBased =
 			this.#resolver instanceof PageResolver ||
 			(!this.#resolver && !this.#constraintSpace && !this.#fixedSize);
-		const layoutStyles = this.#isPageBased ? [UA_DEFAULTS, ...styles] : styles;
+		const type = this.#fixedSize ? this.#options.type : this.#constraintSpace?.fragmentationType;
+		let layoutStyles = styles;
+		if (this.#isPageBased) layoutStyles = [UA_DEFAULTS, TABLE_PAGE_DEFAULTS, ...styles];
+		else if (type === FRAGMENTATION_PAGE) layoutStyles = [TABLE_PAGE_DEFAULTS, ...styles];
 		// Set target devicePixelRatio before handlers init and measurement.
 		// Explicit option overrides window.devicePixelRatio.
 		if (this.#options.devicePixelRatio != null) {
