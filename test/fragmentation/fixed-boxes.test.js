@@ -380,6 +380,26 @@ test.describe("position: fixed in paged media (browser)", () => {
 		expect(result).toEqual(["pin", "pin"]);
 	});
 
+	test("repeats a box that a handler adds on pages of another width", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
+			class Add extends LayoutHandler {
+				beforeMeasure({ root }) {
+					root.querySelector("p").insertAdjacentHTML("afterend", "<i style='position: fixed'>pin</i>");
+				}
+			}
+			const styles = new CSSStyleSheet();
+			styles.replaceSync("@page { size: 200px 100px; margin: 0; } @page :left { size: 300px 100px; } body, p { margin: 0; }");
+			const template = document.createElement("template");
+			template.innerHTML = "<div><p>a</p><p style='height: 200px'></p></div>";
+			const flow = new Fragmenter(template.content, { styles: [styles], handlers: [Add] });
+			const pages = [...flow].map((element) => element.textContent);
+			flow.destroy();
+			return pages;
+		});
+		expect(result).toEqual(["apin", "pin", "pin"]);
+	});
+
 	test("keeps other pages when a layout pass invalidates one", async ({ page }) => {
 		const laidOut = await page.evaluate(async () => {
 			const { Fragmenter, LayoutHandler } = await import("/src/index.js");

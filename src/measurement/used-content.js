@@ -109,8 +109,7 @@ function* finishedChildren({ node, childBreakTokens, hasSeenAllChildren }) {
 	const last = children.indexOf(childBreakTokens.at(-1).node);
 	for (let i = hasSeenAllChildren ? children.length - 1 : last; i >= 0; i--) {
 		const child = children[i];
-		// Later pages repeat a fixed box, and find its place in the source.
-		if (resumed.has(child) || child.position === "fixed") continue;
+		if (resumed.has(child)) continue;
 		const nodes = child.isInlineNode ? child.childNodes : [child.element];
 		for (const entry of nodes) if (entry.isConnected) yield entry;
 	}

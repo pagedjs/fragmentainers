@@ -879,11 +879,13 @@ export class DOMMeasurer extends Measurer {
 	 *   Where the next fragment resumes
 	 * @param {import('../fragmentation/counter-state.js').CounterSnapshot|null} [options.counters]
 	 *   Counter values at that break
+	 * @param {import('../fragmentation/fixed-boxes.js').FixedBox[]|null} [options.fixedBoxes]
+	 *   The boxes that later pages repeat, which stay in the measurement
 	 * @returns {void}
 	 */
-	applyConstraintSpace(constraintSpace, { skipFlows = false, isChanged = false, breakToken = null, counters = null } = {}) {
+	applyConstraintSpace(constraintSpace, { skipFlows = false, isChanged = false, breakToken = null, counters = null, fixedBoxes = null } = {}) {
 		if (!this.#measureElement) return;
-		const point = breakToken ? { breakToken, counters } : null;
+		const point = breakToken ? { breakToken, counters, fixedBoxes } : null;
 		const isResized = this.#applyConstraintSpace(this.#measureElement, constraintSpace, { skipFlows });
 		const isResumed = isResized || isChanged || breakToken?.followsRemovedFloat || hasFloat(breakToken);
 		if (isResumed && breakToken) this.#hasResumed = true;
@@ -911,7 +913,7 @@ export class DOMMeasurer extends Measurer {
 		this.#isStale = false;
 		if (!this.#resumePoint) return;
 		this.#unmarkResumed();
-		const { breakToken, counters } = this.#resumePoint;
+		const { breakToken, counters, fixedBoxes } = this.#resumePoint;
 		const { boxes, finished, texts, shifts, whole } = usedContent(breakToken);
 		// Cache author margins and counter directives before any measurement DOM writes.
 		for (const { node } of shifts) void node.marginBlockStart;
@@ -919,9 +921,10 @@ export class DOMMeasurer extends Measurer {
 		const before = counters?.starts.get(whole) ?? counters;
 		const counterEntries = resumedCounters(boxes, finished, before);
 
+		const repeated = new Set(fixedBoxes?.map(({ source }) => source));
 		for (const node of finished) {
 			const isKept = node.nodeType === Node.ELEMENT_NODE &&
-				(isPersistent(node) || node.matches(EMBEDDED_SHEETS) || node.querySelector(EMBEDDED_SHEETS) !== null);
+				(isPersistent(node) || repeated.has(node) || node.matches(EMBEDDED_SHEETS) || node.querySelector(EMBEDDED_SHEETS) !== null);
 			if (!isKept) this.#removed.push(removeNode(node));
 		}
 		for (const { node, textOffset } of texts) {

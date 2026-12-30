@@ -1806,6 +1806,7 @@ export class Fragmenter extends Iterator {
 			skipFlows: true,
 			breakToken: this.#breakToken,
 			counters: this.#prevFragment?.counterState ?? null,
+			fixedBoxes: this.#prevFragment?.fixedBoxes ?? null,
 		});
 
 		// Layout this fragmentainer
@@ -1826,6 +1827,7 @@ export class Fragmenter extends Iterator {
 				isChanged: true,
 				breakToken: this.#breakToken,
 				counters: this.#prevFragment?.counterState ?? null,
+				fixedBoxes: this.#prevFragment?.fixedBoxes ?? null,
 			});
 		}
 		if (constraintSpace.fragmentationType === FRAGMENTATION_PAGE) {

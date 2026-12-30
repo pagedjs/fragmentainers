@@ -1,6 +1,7 @@
 /** @import { FlowContext } from "../fragmentation/flow-context.js" */
 /** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
 /** @import { CounterSnapshot } from "../fragmentation/counter-state.js" */
+/** @import { FixedBox } from "../fragmentation/fixed-boxes.js" */
 /** @import { Fragment } from "../fragmentation/fragment.js" */
 /** @import { BlockBreakToken } from "../fragmentation/tokens.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
@@ -90,6 +91,7 @@ export class Measurer {
 	 * @param {boolean} [_options.isChanged] - Whether the content changed since it was measured
 	 * @param {BlockBreakToken|null} [_options.breakToken] - Where it resumes
 	 * @param {CounterSnapshot|null} [_options.counters] - Counter values at that break
+	 * @param {FixedBox[]|null} [_options.fixedBoxes] - The boxes that later pages repeat
 	 * @returns {void}
 	 */
 	applyConstraintSpace(_constraintSpace, _options) {}
