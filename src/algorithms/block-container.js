@@ -1003,9 +1003,10 @@ export class BlockContainerAlgorithm {
 	}
 
 	*#layoutTrailing() {
-		// The spacing after the last row is there only when its section ended.
+		// A row or section that moved to the next page is below the spacing already.
 		const last = this.#childFragments.at(-1);
-		this.#blockOffset = last.blockOffset + last.blockSize + this.#tableSpacing;
+		const isPushed = [last, last.childFragments.at(-1)].some((fragment) => fragment?.blockSize === 0 && fragment.breakToken);
+		this.#blockOffset = last.blockOffset + last.blockSize + (isPushed ? 0 : this.#tableSpacing);
 		const fragment = yield* this.#layoutDescribed(this.#trailing);
 		fragment.blockOffset = this.#blockOffset - fragment.blockSize;
 	}

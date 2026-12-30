@@ -816,6 +816,21 @@ test("the room a split cell fills does not count as its content", async ({ page 
 	expect(pages.map(({ text }) => text)).toEqual(["head 1", "head 23", "head 4"]);
 });
 
+test("a footer is one border-spacing below the rows when the next one moves on", async ({ page }) => {
+	const offsets = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync(`@page { size: 300px 100px; margin: 0; }
+			table { border-spacing: 0 5px; } td { height: 20px; padding: 0; line-height: 20px; }`);
+		const template = document.createElement("template");
+		const rows = "<tr><td>row</td></tr>".repeat(4);
+		template.innerHTML = `<table><tfoot><tr><td>foot</td></tr></tfoot>${rows}</table>`;
+		const { fragments } = new Fragmenter(template.content, { styles: [sheet] }).flow();
+		return fragments.map(({ childFragments: [table] }) => table.childFragments.at(-1).blockOffset);
+	});
+	expect(offsets).toEqual([55, 50]);
+});
+
 test("a header and footer are not repeated beside what overflows the table", async ({ page }) => {
 	const cell = '<td style="position: relative">1<div style="position: absolute">2<br>3<br>4<br>5<br>6<br>7<br>8<br>9</div></td>';
 	const pages = await drawnTables(page, `<table>${HEAD}${FOOT}<tr>${cell}</tr></table>`);
