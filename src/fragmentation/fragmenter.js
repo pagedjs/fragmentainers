@@ -20,6 +20,7 @@ import {
 import { ConstraintSpace, FRAGMENTATION_COLUMN, FRAGMENTATION_PAGE } from "./constraint-space.js";
 import { Fragment, cloneWithCanvases, writePseudoTexts } from "./fragment.js";
 import { fillSplitBoxes } from "./fill-split-boxes.js";
+import { fixedBoxesEqual, placeFixedBoxes } from "./fixed-boxes.js";
 import "../components/content-measure.js";
 import "../components/fragment-container.js";
 import { DOMMeasurer } from "../measurement/measure.js";
@@ -29,10 +30,9 @@ import { FlowContext } from "./flow-context.js";
 import { flowAxes } from "../layout/flow-axes.js";
 import { locate } from "./locate.js";
 import { BlockBreakToken, isAvoidBreakValue } from "./tokens.js";
-import { defaultHandlers } from "../handlers/catalog.js";
 import { HandlerList } from "../handlers/handler-list.js";
 import { LayoutHandler } from "../handlers/handler.js";
-import { TABLE_PAGE_DEFAULTS, UA_DEFAULTS } from "../styles/ua-defaults.js";
+import { TABLE_DEFAULTS, UA_DEFAULTS } from "../styles/ua-defaults.js";
 import { buildCompositeText, buildUaLayerText, stylesFirstLetter } from "../styles/composite-sheet.js";
 
 // Content that can declare counters without a processed rule.
@@ -157,15 +157,17 @@ function handlerCarryoverEqual(left, right) {
 
 // Whether re-laying a fragmentainer left the state the next one resumes from
 // as it was: the resume point and queue of the main flow and of every parallel
-// flow, what handlers carry over (`breakData` and `hasPending`), the counters
-// and page number, and the count of pushed forced breaks. A fragment that
-// matches can be swapped in without re-laying the rest of the flow.
+// flow, what handlers carry over (`breakData` and `hasPending`), the fixed
+// boxes, the counters and page number, and the count of pushed forced breaks. A
+// fragment that matches can be swapped in without re-laying the rest of the
+// flow.
 function fragmentOutputsEqual(left, right, privateCounters) {
 	if (!breakTokensEqual(left.breakToken, right.breakToken)) return false;
 	if (left.pushedBreakMark !== right.pushedBreakMark) return false;
 	if (left.page !== right.page) return false;
 	if (!counterSnapshotsEqual(left.counterState, right.counterState, privateCounters)) return false;
 	if (!handlerCarryoverEqual(left.handlerPlacements, right.handlerPlacements)) return false;
+	if (!fixedBoxesEqual(left.fixedBoxes, right.fixedBoxes)) return false;
 	if (left.flowSnapshots.length !== right.flowSnapshots.length) return false;
 	for (let i = 0; i < left.flowSnapshots.length; i++) {
 		const leftFlow = left.flowSnapshots[i];
@@ -494,7 +496,7 @@ function findBlockAncestor(node, targetEl) {
  */
 export class Fragmenter extends Iterator {
 	/** @type {HandlerList} */
-	static #handlers = new HandlerList(...defaultHandlers);
+	static #handlers = new HandlerList();
 
 	/**
 	 * Global handler registry, in execution order. Assigning an array wraps it
@@ -1742,6 +1744,7 @@ export class Fragmenter extends Iterator {
 					blankFragment.constraints = blankConstraints;
 					blankFragment.breakToken = this.#breakToken;
 					blankFragment.handlerPlacements = carryoverPlacements(this.#prevFragment?.handlerPlacements ?? null);
+					blankFragment.fixedBoxes = this.#prevFragment?.fixedBoxes ?? null;
 					this.#advancePageCounter(blankFragment, blankConstraints);
 					if (!this.#counterState.isEmpty()) {
 						blankFragment.counterState = this.#counterState.snapshot();
@@ -1803,6 +1806,7 @@ export class Fragmenter extends Iterator {
 			skipFlows: true,
 			breakToken: this.#breakToken,
 			counters: this.#prevFragment?.counterState ?? null,
+			fixedBoxes: this.#prevFragment?.fixedBoxes ?? null,
 		});
 
 		// Layout this fragmentainer
@@ -1823,6 +1827,14 @@ export class Fragmenter extends Iterator {
 				isChanged: true,
 				breakToken: this.#breakToken,
 				counters: this.#prevFragment?.counterState ?? null,
+				fixedBoxes: this.#prevFragment?.fixedBoxes ?? null,
+			});
+		}
+		if (constraintSpace.fragmentationType === FRAGMENTATION_PAGE) {
+			result.fragment.fixedBoxes = placeFixedBoxes(result.fragment, {
+				constraintSpace,
+				measurer: this.#measurer,
+				previous: this.#prevFragment?.fixedBoxes ?? null,
 			});
 		}
 		if (constraints) {
@@ -1939,15 +1951,12 @@ export class Fragmenter extends Iterator {
 		if (this.#prepared) return;
 		const content = this.#content;
 		const styles = this.#styles;
-		// Prepend UA defaults: the body margin for page-based flows, so the slot matches
-		// the browser's body element, and the table group rule for all page fragmentation.
+		// For page-based flows, prepend UA defaults (body margin)
+		// so the slot matches the browser's body element.
 		this.#isPageBased =
 			this.#resolver instanceof PageResolver ||
 			(!this.#resolver && !this.#constraintSpace && !this.#fixedSize);
-		const type = this.#fixedSize ? this.#options.type : this.#constraintSpace?.fragmentationType;
-		let layoutStyles = styles;
-		if (this.#isPageBased) layoutStyles = [UA_DEFAULTS, TABLE_PAGE_DEFAULTS, ...styles];
-		else if (type === FRAGMENTATION_PAGE) layoutStyles = [TABLE_PAGE_DEFAULTS, ...styles];
+		const layoutStyles = this.#isPageBased ? [UA_DEFAULTS, TABLE_DEFAULTS, ...styles] : [TABLE_DEFAULTS, ...styles];
 		// Set target devicePixelRatio before handlers init and measurement.
 		// Explicit option overrides window.devicePixelRatio.
 		if (this.#options.devicePixelRatio != null) {

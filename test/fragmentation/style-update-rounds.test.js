@@ -150,7 +150,6 @@ async function arrangeSecondSegment(page, css) {
 		const { DOMMeasurer } = await import("/src/measurement/measure.js");
 		const { FlowContext } = await import("/src/fragmentation/flow-context.js");
 		const { LayoutHandler } = await import("/src/handlers/handler.js");
-		const { defaultHandlers } = await import("/src/handlers/catalog.js");
 
 		class Hider extends LayoutHandler {
 			beforeMeasure({ root }) {
@@ -162,7 +161,7 @@ async function arrangeSecondSegment(page, css) {
 		const template = document.createElement("template");
 		template.innerHTML = `<h2>A</h2><p>a</p>
 			<h2 id="second">B</h2><p id="hidden" class="hide">x</p><p id="kept" class="hide keep">y</p><p id="custom">z</p>`;
-		const context = new FlowContext({ handlerClasses: [...defaultHandlers, Hider] });
+		const context = new FlowContext({ handlerClasses: [Hider] });
 		const measurer = new DOMMeasurer(template.content, [sheet], context);
 		measurer.prepare();
 		measurer.setup();

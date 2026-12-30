@@ -363,38 +363,6 @@ export function tableRowNode({ debugName, cells = [], ...overrides } = {}) {
 }
 
 /**
- * Create a position: fixed node for testing the fixed-position handler.
- * @param {Object} opts
- * @param {string} [opts.anchorEdge="block-start"] - "block-start", "block-end", or "overlay"
- * @param {number} [opts.blockSize=0] - Intrinsic block size
- */
-export function fixedNode({
-	debugName,
-	anchorEdge = "block-start",
-	blockSize,
-	children = [],
-	...overrides
-} = {}) {
-	// Build mock inline style for anchor edge classification.
-	// The handler reads element.style.top / element.style.bottom to
-	// classify which edge the fixed element anchors to.
-	const inlineStyle = {
-		"block-start": { top: "0px", bottom: "" },
-		"block-end": { top: "", bottom: "0px" },
-		overlay: { top: "", bottom: "" },
-	}[anchorEdge];
-
-	return blockNode({
-		debugName: debugName || `fixed-${anchorEdge}(${blockSize ?? overrides.specifiedBlockSize ?? 0})`,
-		blockSize,
-		children,
-		position: "fixed",
-		element: { style: inlineStyle },
-		...overrides,
-	});
-}
-
-/**
  * Build InlineItemsData from a simple text string.
  * Splits into kText items per word and inserts kControl for \n.
  * Each kText item includes a mock domNode for Range-based measurement.

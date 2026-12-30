@@ -161,25 +161,26 @@ test.describe("Fragmenter.handlers catalog", () => {
 	test("two flows get distinct handler instances and destroying one leaves the other intact", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
-			const { FixedPosition } = await import("/src/handlers/fixed-position.js");
+			const { LayoutHandler } = await import("/src/handlers/handler.js");
+			class Probe extends LayoutHandler {}
 
 			const make = () => {
 				const template = document.createElement("template");
 				template.innerHTML = "<p>one</p><p>two</p>";
-				return new Fragmenter(template.content, { width: 200, height: 50 });
+				return new Fragmenter(template.content, { width: 200, height: 50, handlers: [Probe] });
 			};
 			const a = make();
 			const b = make();
 			a.next();
 			b.next();
-			const ia = a.handlers.get(FixedPosition);
-			const ib = b.handlers.get(FixedPosition);
+			const ia = a.handlers.get(Probe);
+			const ib = b.handlers.get(Probe);
 			a.destroy();
 			const res = {
 				bothExist: ia !== null && ib !== null,
 				distinct: ia !== ib,
-				bStillHas: b.handlers.get(FixedPosition) === ib,
-				aCleared: a.handlers.get(FixedPosition) === null,
+				bStillHas: b.handlers.get(Probe) === ib,
+				aCleared: a.handlers.get(Probe) === null,
 			};
 			b.destroy();
 			return res;

@@ -78,7 +78,7 @@ export function* layoutAbsoluteChildren(fragment, constraintSpace, breakToken, c
 			childFragments.splice(next < 0 ? childFragments.length : next, 0, result.fragment);
 			if (result.breakToken) breakTokens.push(result.breakToken);
 		} else {
-			removedChildren.push(child);
+			removedChildren.push({ node: child, constraintSpace: childSpace });
 			if (result.breakToken) breakTokens.push(BlockBreakToken.createDeferred(result.breakToken));
 		}
 	}

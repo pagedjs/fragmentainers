@@ -37,6 +37,29 @@ for (const [selector, expected, value = "auto"] of [
 	});
 }
 
+test("repeats a header in page spaces from a custom resolver", async ({ page }) => {
+	const pages = await page.evaluate(async () => {
+		const { ConstraintSpace, Fragmenter } = await import("/src/index.js");
+		const template = document.createElement("template");
+		template.innerHTML = `<table>
+			<thead><tr><td>H</td></tr></thead>
+			<tbody>${[1, 2].map((n) => `<tr><td><div style="height: 60px">${n}</div></td></tr>`).join("")}</tbody>
+		</table>`;
+		const constraintSpace = new ConstraintSpace({
+			availableInlineSize: 200, availableBlockSize: 100, fragmentainerBlockSize: 100, fragmentationType: "page",
+		});
+		const contentArea = { inlineSize: 200, blockSize: 100 };
+		const resolver = { resolve: () => ({ contentArea, toConstraintSpace: () => constraintSpace }) };
+		const flow = new Fragmenter(template.content, { resolver, handlers: () => [] });
+		try {
+			return [...flow].map((el) => el.textContent.replace(/\s/g, ""));
+		} finally {
+			flow.destroy();
+		}
+	});
+	expect(pages).toEqual(["H1", "H2"]);
+});
+
 test("groups made with display repeat only with break-inside: avoid", async ({ page }) => {
 	const roles = await page.evaluate(async () => {
 		const { DOMLayoutNode } = await import("/src/layout.js");

@@ -528,9 +528,10 @@ export class HandlerRegistry {
 	 * @returns {NodeLayout|null} Null when every handler left the box alone and it has not been laid out.
 	 */
 	layoutNode(box, run) {
+		if (this.#isSuspended && !this.#isMeasuring) return null;
 		// CSS Positioned Layout 3 §2: a fixed box takes no space in what holds it.
-		if (this.#isMeasuring) return box.node.position === "fixed" ? REMOVED : null;
-		if (this.#isSuspended) return null;
+		if (!box.isRoot && box.node.position === "fixed") return REMOVED;
+		if (this.#isMeasuring) return null;
 		this.#ensureReady();
 		return this.#layoutNodeFrom(0, box, box.constraintSpace, run);
 	}

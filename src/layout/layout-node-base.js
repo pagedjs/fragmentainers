@@ -1,3 +1,4 @@
+import { isAvoidBreakValue } from "../fragmentation/tokens.js";
 import { collectThroughMarginEnd } from "./margin-collapsing.js";
 
 /** @import { FlowContext } from "../fragmentation/flow-context.js" */
@@ -227,8 +228,14 @@ export class LayoutNode {
 	get isTableRow() {
 		return false;
 	}
-	/** @returns {"none"|"header"|"footer"} The role when the parent fragments. */
+	/**
+	 * CSS Tables 3 §6.2: only groups with break-inside: avoid or avoid-page repeat.
+	 *
+	 * @returns {"none"|"header"|"footer"} The role when the parent fragments.
+	 */
 	get repeatOnBreak() {
+		if (this.isTableHeaderGroup && isAvoidBreakValue(this.breakInside)) return "header";
+		if (this.isTableFooterGroup && isAvoidBreakValue(this.breakInside)) return "footer";
 		return "none";
 	}
 	get isTableHeaderGroup() {
