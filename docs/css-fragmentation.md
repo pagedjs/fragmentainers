@@ -100,7 +100,8 @@ content. [CSS Fragmentation §5.4](https://www.w3.org/TR/css-break-3/#break-deco
 ## Repeating table groups
 
 Table headers and footers with `break-inside: avoid`, the default for `thead`
-and `tfoot`, repeat on each page. Set `break-inside: auto` to turn this off.
+and `tfoot`, repeat on each page when they take up at most a quarter of it.
+Set `break-inside: auto` to turn this off.
 [CSS Tables §6.2](https://drafts.csswg.org/css-tables-3/#repeated-headers)
 
 ## Parallel flows
