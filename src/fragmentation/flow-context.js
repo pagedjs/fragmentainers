@@ -1,5 +1,4 @@
 import { HandlerRegistry } from "../handlers/registry.js";
-import { defaultHandlers } from "../handlers/catalog.js";
 import { CloneMap } from "./clone-map.js";
 import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
 
@@ -105,13 +104,12 @@ export class FlowContext {
 	/**
 	 * @param {object} [options] - Handler classes and owning flow
 	 * @param {Array<typeof LayoutHandler>} [options.handlerClasses]
-	 *   defaults to the shared catalog (`Fragmenter.handlers`)
 	 * @param {Fragmenter|null} [options.flow]
 	 * @param {(() => void)|null} [options.onStyleSheetChange]
 	 * @param {((name: string, value: string|null) => void)|null} [options.onLivePropertyChange]
 	 */
 	constructor({
-		handlerClasses = defaultHandlers,
+		handlerClasses = [],
 		flow = null,
 		onStyleSheetChange = null,
 		onLivePropertyChange = null,

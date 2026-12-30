@@ -5,16 +5,13 @@
  * before constructing a Fragmenter) can set them.
  *
  * - data-frag-persistent: a top-level element that must be present in
- *   every measurement segment (e.g. position: fixed elements that repeat
- *   on every page). The value names the owner that set it; handlers
- *   clear only their own value on re-runs, caller-set markers ("") are
- *   never cleared.
+ *   every measurement segment. The value names the owner that set it.
  * - data-frag-native-pseudo-{before,after}: leave this element's native
  *   ::before/::after alone; the PseudoElements handler will not
  *   materialize it as a <frag-pseudo>.
  */
 
-export const PERSISTENT_ATTR = "data-frag-persistent";
+const PERSISTENT_ATTR = "data-frag-persistent";
 const NATIVE_PSEUDO_PREFIX = "data-frag-native-pseudo-";
 
 /**
@@ -36,19 +33,6 @@ export function markPersistent(element, owner = "") {
  */
 export function isPersistent(element) {
 	return element.hasAttribute(PERSISTENT_ATTR);
-}
-
-/**
- * Remove the marker only if it was set by `owner`.
- *
- * @param {Element} element
- * @param {string} owner
- * @returns {void}
- */
-export function clearPersistent(element, owner) {
-	if (element.getAttribute(PERSISTENT_ATTR) === owner) {
-		element.removeAttribute(PERSISTENT_ATTR);
-	}
 }
 
 /**

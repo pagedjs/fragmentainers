@@ -215,7 +215,7 @@ export class FlexAlgorithm {
 
 			const result = yield* layoutItem(item, itemConstraint, itemBreakToken);
 			if (!result.fragment) {
-				removedItems.push(item);
+				removedItems.push({ node: item, constraintSpace: itemConstraint });
 				itemBreakTokens.push(result.breakToken && BlockBreakToken.createDeferred(result.breakToken));
 				if (result.breakToken) anyBroke = anyBrokeInFlow = true;
 				continue;

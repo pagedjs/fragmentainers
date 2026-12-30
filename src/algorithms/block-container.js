@@ -71,7 +71,7 @@ export class BlockContainerAlgorithm {
 	// Cross-phase state (persist across #setup → layoutChildren → #finalize)
 	#childFragments = [];
 	#childBreakTokens = [];
-	/** @type {LayoutNode[]} */
+	/** @type {Fragment["removedChildren"]} */
 	#removedChildren = [];
 	#blockOffset = 0;
 	#margins;
@@ -809,7 +809,7 @@ export class BlockContainerAlgorithm {
 		const offered = yield new LayoutOffer(child, space, token, () => isMoved);
 		if (offered && !offered.fragment && !offered.isPushed) {
 			removedFloats.add(child);
-			this.#leaveOut(child, offered.breakToken);
+			this.#leaveOut(child, space, offered.breakToken);
 			return;
 		}
 		if (isMoved) {
@@ -1261,9 +1261,9 @@ export class BlockContainerAlgorithm {
 		return this.#spanningCellScore(result.fragment.node, result.breakScore ?? BreakScore.PERFECT);
 	}
 
-	/** Leave out a child a handler removed, or moved when it has a token. */
-	#leaveOut(child, token) {
-		this.#removedChildren.push(child);
+	/** Leave out a child that is fixed or that a handler removed, or moved when it has a token. */
+	#leaveOut(child, constraintSpace, token) {
+		this.#removedChildren.push({ node: child, constraintSpace });
 		if (token) this.#childBreakTokens.push(BlockBreakToken.createDeferred(token));
 	}
 
@@ -1364,7 +1364,7 @@ export class BlockContainerAlgorithm {
 
 		const offered = yield new LayoutOffer(child, constraintSpace, started, isPushed);
 		if (offered && !offered.fragment && !offered.isPushed) {
-			this.#leaveOut(child, offered.breakToken);
+			this.#leaveOut(child, constraintSpace, offered.breakToken);
 			return;
 		}
 		if (offered?.isPushed || isPushed(constraintSpace)) {
@@ -1513,7 +1513,7 @@ export class BlockContainerAlgorithm {
 					() => isPushed,
 				);
 				if (offered && !offered.isPushed && !offered.fragment) {
-					this.#leaveOut(child, offered.breakToken);
+					this.#leaveOut(child, constraintSpace, offered.breakToken);
 				} else if (isPushed) {
 					if (offered?.fragment) handlers.discardLayout(child);
 					this.#childBreakTokens.push(effectiveChildBreakToken);
@@ -1601,7 +1601,7 @@ export class BlockContainerAlgorithm {
 				this.#blockOffset = blockOffsetBeforeMargin;
 				this.#margins.restoreMarginBefore(consumedPrevMarginEnd, bodyMarginOffset);
 				if (placed) handlers.discardLayout(child);
-				if (isLeftOut) this.#leaveOut(child, offered.breakToken);
+				if (isLeftOut) this.#leaveOut(child, childConstraint, offered.breakToken);
 				else this.#childBreakTokens.push(childBreakToken);
 				continue;
 			}

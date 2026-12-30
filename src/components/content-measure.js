@@ -95,6 +95,26 @@ const MEASURE_HOST_STYLES = resolveTypedAttrs(`
 let hostSheet = null;
 
 /**
+ * Hold content in copies of the document's html and body, so that a selector
+ * through either one matches it as it does on the finished pages. The
+ * innermost element stands for whatever holds a page in body, where
+ * `body > *` does not reach the content.
+ *
+ * @param {Node} content
+ * @returns {Element} The innermost element
+ */
+export function copyAncestors(content) {
+	const { ownerDocument } = content;
+	const html = ownerDocument.importNode(document.documentElement);
+	const body = ownerDocument.importNode(document.body);
+	const ancestors = ownerDocument.createElement("page-ancestors");
+	html.append(body);
+	body.append(ancestors);
+	ancestors.append(content);
+	return ancestors;
+}
+
+/**
  * Off-screen measurement container with Shadow DOM.
  *
  * Injects content and CSS into a shadow root so the host page's styles do
@@ -134,22 +154,6 @@ export class ContentMeasureElement extends HTMLElement {
 		this.#slot = document.createElement("slot");
 		this.#shadow.appendChild(this.#slot);
 		this.#syncLangDir();
-	}
-
-	/**
-	 * Hold the slot in copies of the document's html and body, so that a
-	 * selector through either one matches the content here as it does on the
-	 * finished pages. The innermost element stands for whatever holds a page
-	 * in body, where `body > *` does not reach the content.
-	 */
-	#copyAncestors() {
-		const html = document.documentElement.cloneNode(false);
-		const body = document.body.cloneNode(false);
-		const ancestors = document.createElement("page-ancestors");
-		html.append(body);
-		body.append(ancestors);
-		ancestors.append(this.#slot);
-		this.#shadow.replaceChildren(html);
 	}
 
 	/**
@@ -241,7 +245,7 @@ export class ContentMeasureElement extends HTMLElement {
 		this.#ensureSetup();
 		this.#slot.innerHTML = "";
 		this.#shadow.adoptedStyleSheets = [hostSheet, ...styles];
-		this.#copyAncestors();
+		this.#shadow.replaceChildren(copyAncestors(this.#slot).getRootNode());
 		this.#syncLangDir();
 		return this.#slot;
 	}

@@ -2,6 +2,7 @@ import { locate } from "./locate.js";
 import { restoreComposedCounters } from "./counter-state.js";
 import { HORIZONTAL_AXES } from "../layout/flow-axes.js";
 import { isContinuation } from "./tokens.js";
+import { composeFixedBoxes } from "./fixed-boxes.js";
 import { setTypedAttribute } from "../styles/typed-attr.js";
 
 /** @import { HandlerRegistry } from "../handlers/registry.js" */
@@ -160,6 +161,7 @@ export class FragmentationContext extends Iterator {
 			restoreComposedCounters(content, fragment, counterSnapshot);
 			el.appendChild(content);
 			el.reservedBlockStart = fragment.reservedBlockStart;
+			if (fragment.fixedBoxes) composeFixedBoxes(el, fragment);
 
 			this.#handlers?.renderFragment({
 				element: el,

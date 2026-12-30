@@ -195,6 +195,16 @@ export class Measurer {
 		return false;
 	}
 
+	/**
+	 * The elements known to be `position: fixed` before layout reaches them,
+	 * which every page repeats.
+	 *
+	 * @returns {Element[]}
+	 */
+	get fixedElements() {
+		return [];
+	}
+
 	/** Kept on each fragment, for `rewind()`. */
 	get resumePoint() {
 		return null;

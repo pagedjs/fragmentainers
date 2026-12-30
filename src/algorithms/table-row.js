@@ -113,7 +113,7 @@ export class TableRowAlgorithm {
 
 			const result = yield* layoutItem(cell, cellConstraint, cellBreakToken);
 			if (!result.fragment) {
-				this.#removedCells.push(cell);
+				this.#removedCells.push({ node: cell, constraintSpace: cellConstraint });
 				this.#cellBreakTokens.push(result.breakToken && BlockBreakToken.createDeferred(result.breakToken));
 				if (result.breakToken) this.#anyChildBroke = this.#anyChildBrokeInFlow = true;
 				continue;

@@ -23,7 +23,8 @@ by all flows. Assigning an array to `Fragmenter.handlers` wraps it in a
 
 ```js
 import { Fragmenter, LayoutHandler } from "@pagedjs/fragmentainers";
-import { FixedPosition } from "@pagedjs/fragmentainers/handlers.js";
+
+class Header extends LayoutHandler {}
 
 class PageNumber extends LayoutHandler {
 	afterRender({ element }) {
@@ -31,8 +32,8 @@ class PageNumber extends LayoutHandler {
 	}
 }
 
-Fragmenter.handlers.register(PageNumber);
-Fragmenter.handlers.register(PageNumber, { before: FixedPosition });
+Fragmenter.handlers.register(Header);
+Fragmenter.handlers.register(PageNumber, { before: Header });
 Fragmenter.handlers.unregister(PageNumber);
 ```
 
@@ -45,14 +46,14 @@ To customize handlers for a single flow without mutating global state, pass
   or `() => []`).
 
 ```js
-class MyHeader extends FixedPosition {}
+class MyHeader extends Header {}
 
 const flow = new Fragmenter(content, {
 	handlers: [PageNumber],
 });
 
 const custom = new Fragmenter(content, {
-	handlers: (list) => list.register(MyHeader, { replace: FixedPosition }),
+	handlers: (list) => list.register(MyHeader, { replace: Header }),
 });
 ```
 
@@ -62,9 +63,8 @@ array that repeats a global handler, throws a `TypeError`.
 `flow.handlers.get(Cls)` returns the instance of exactly that class, or `null`
 when it is not registered or layout has not started.
 
-[Default handlers](../src/handlers/catalog.js) (`FixedPosition`) are registered
-automatically. The engine's own passes run around these handlers and are not
-part of `Fragmenter.handlers`.
+The engine's own passes run around these handlers and are not part of
+`Fragmenter.handlers`.
 
 ## Initialization and `FlowContext`
 
@@ -201,7 +201,8 @@ it. The page is laid out again to do so, and the hook is called again for its no
 
 Some nodes are not passed to the hook: lines of text, inline elements, the content
 of parallel flows, and anything inside a node laid out whole, such as one with
-`break-inside: avoid`.
+`break-inside: avoid`. The engine itself takes `position: fixed` boxes out
+of the flow and draws them on every page, so handlers are not offered them.
 
 ### Moving a node to the next page
 

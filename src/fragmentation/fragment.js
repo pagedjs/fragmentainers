@@ -107,6 +107,12 @@ export class Fragment {
 		 * pixels. The content is composed after it.
 		 */
 		this.reservedBlockStart = 0;
+		/**
+		 * Page root only: the fixed boxes of the flow, or null for none. Every
+		 * page repeats them but a blank one, which only passes them on.
+		 * @type {import("./fixed-boxes.js").FixedBox[]|null}
+		 */
+		this.fixedBoxes = null;
 		this.flowFragments = null;
 		this.isFirst = false;
 		this.blockOffset = 0;
@@ -132,7 +138,11 @@ export class Fragment {
 		this.isPastMinimum = false;
 		/** The part of `blockSize` that is a child's margin above the box. */
 		this.collapsedMarginStart = 0;
-		/** @type {LayoutNode[]} Children handlers moved or removed, which have no child fragment. */
+		/**
+		 * Children that are fixed, or that handlers moved or removed, with the
+		 * space each was offered. They have no child fragment.
+		 * @type {{ node: LayoutNode, constraintSpace: ConstraintSpace }[]}
+		 */
 		this.removedChildren = [];
 		/** Whether a handler set `blockSize`, which the clone then takes. */
 		this.isBlockSizeSet = false;

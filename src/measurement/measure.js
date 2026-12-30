@@ -8,7 +8,7 @@ import { isPersistent } from "../markers.js";
 import { hiddenDisplay, uaDisplay } from "../styles/ua-defaults.js";
 import { FlowContext } from "../fragmentation/flow-context.js";
 import { SourceOrder } from "../fragmentation/source-order.js";
-import "../components/content-measure.js";
+import { copyAncestors } from "../components/content-measure.js";
 import { hasNonCollapsibleText } from "../styles/css-values.js";
 import { cascadedValue } from "../styles/css-wide-keywords.js";
 import { hasComputedPage } from "../styles/computed-style-map.js";
@@ -90,6 +90,44 @@ function resolveDisplayValues(elements, rules) {
 		});
 	};
 	return new Map(elements.map((el) => [el, resolve(el)]));
+}
+
+/**
+ * @param {Element} el
+ * @param {Node} end - The ancestor to stop at
+ * @param {(el: Element) => string|null} display - Null when uncertain
+ * @returns {boolean} Whether `el` or an ancestor of it may not be displayed
+ */
+function isHidden(el, end, display) {
+	return el !== end && ([null, "none"].includes(display(el)) || isHidden(el.parentNode, end, display));
+}
+
+/**
+ * The outermost elements that style sheets or inline styles make fixed, but
+ * for those that are not displayed.
+ *
+ * @param {Iterable<Node>} nodes - Top-level source nodes
+ * @param {import("../styles/rule-cascade.js").CollectedRules} rules - With
+ *   the `position` and `display` declarations
+ * @returns {Element[]}
+ */
+function findFixedElements(nodes, rules) {
+	const selectors = rules.rules
+		.filter(({ declared }) => declared.position?.value === "fixed")
+		.map(({ selector }) => selector);
+	// Measurement adds the pseudo elements, so the first index has none.
+	const selector = `:is(${["[style*=fixed i]", ...selectors].join(",")}):not(frag-pseudo)`;
+	const display = (el) => resolveDisplayValues([el], rules).get(el);
+	const fixed = [];
+	for (const node of nodes) {
+		if (node.nodeType !== Node.ELEMENT_NODE) continue;
+		for (const el of [node, ...node.querySelectorAll(selector)]) {
+			if (!el.matches(selector) || fixed.at(-1)?.contains(el)) continue;
+			const position = cascadedValue(elementDeclarations(el, rules)("position"), { initial: "static" });
+			if (position === "fixed" && !isHidden(el, node.parentNode, display)) fixed.push(el);
+		}
+	}
+	return fixed;
 }
 
 // HTML elements whose UA display is block-level whatever their attributes.
@@ -245,8 +283,10 @@ export class DOMMeasurer extends Measurer {
 	#flowElements = null;
 	#breakProps = null;
 	/** @type {import("../styles/rule-cascade.js").CollectedRules|null} */
-	#displayRules = null;
+	#rules = null;
 	#persistent = [];
+	/** @type {Element[]} */
+	#fixedElements = [];
 	#nodes = null;
 	#segmentOf = null;
 	#activatedElements = new WeakSet();
@@ -281,7 +321,7 @@ export class DOMMeasurer extends Measurer {
 	 * @param {import('../fragmentation/flow-context.js').FlowContext} [context]
 	 *   the owning flow's context; its handlers drive measurement hooks and
 	 *   every layout node created here carries it. Defaults to a context
-	 *   built from the handler catalog for flow-less callers.
+	 *   without handlers for flow-less callers.
 	 * @param {object} [options]
 	 * @param {boolean} [options.inheritWritingMode=false] - Take the principal
 	 *   writing mode and direction from the document the container is attached
@@ -343,12 +383,11 @@ export class DOMMeasurer extends Measurer {
 
 		const elements = Array.from(this.content.children);
 		this.#allElements = elements;
-		this.#persistent = elements.filter(isPersistent);
+		this.#persistent = elements.filter((el) => isPersistent(el) || this.#fixedElements.includes(el));
 		const persistentSet = new Set(this.#persistent);
 
 		// Resolve break properties only for non-persistent elements
-		this.#displayRules = collectDeclarations(this.styles, ["display"]);
-		const displays = resolveDisplayValues(elements, this.#displayRules);
+		const displays = resolveDisplayValues(elements, this.#rules);
 		// A skip-tag element generates no box, and #buildSegmentChildren drops
 		// it when the segment's children are built. Left in the flow list it
 		// would still take break properties and split a run of same-named pages
@@ -383,6 +422,7 @@ export class DOMMeasurer extends Measurer {
 		const input = { root: measurer.contentRoot, segment: 0, pass: this.context.layoutPass };
 		this.#internalPasses.beforeMeasure(input);
 		this.#handlers.beforeMeasure(input);
+		this.#fixedElements = findFixedElements(measurer.contentRoot.childNodes, this.#rules);
 		void measurer.offsetHeight;
 
 		this.#measureElement = measurer;
@@ -689,7 +729,7 @@ export class DOMMeasurer extends Measurer {
 		for (const child of this.#measureElement.contentRoot.childNodes) {
 			if (child.nodeType === Node.ELEMENT_NODE) {
 				if (SKIP_TAGS.has(child.localName)) continue;
-				const isBlock = cascadedGeneratesBlock(child, this.#displayRules);
+				const isBlock = cascadedGeneratesBlock(child, this.#rules);
 				if (isBlock === false) continue;
 				if (isBlock === null && SKIP_DISPLAYS.has(getComputedStyle(child).display)) continue;
 				if (isBlock || child === boundary || !isInlineContent(child)) {
@@ -1046,13 +1086,37 @@ export class DOMMeasurer extends Measurer {
 	}
 
 	/**
-	 * Index the source in document order as `context.sourceOrder`.
+	 * Index the source in document order as `context.sourceOrder`, and find its
+	 * fixed boxes.
 	 *
 	 * @returns {void}
 	 */
 	indexSource() {
 		this.restore();
-		this.context.sourceOrder = new SourceOrder(this.sourceNodes);
+		this.#nodes = this.#nodes?.filter((node) => !this.#isTakenOut(node)) ?? null;
+		const { sourceNodes } = this;
+		this.context.sourceOrder = new SourceOrder(sourceNodes);
+		this.#rules = collectDeclarations(this.styles, ["position", "display"]);
+		for (const node of sourceNodes) if (!node.parentNode) this.content.append(node);
+		const ancestors = copyAncestors(this.content);
+		this.#fixedElements = findFixedElements(sourceNodes, this.#rules);
+		while (ancestors.firstChild) this.content.append(ancestors.firstChild);
+	}
+
+	get fixedElements() {
+		// The cascade reads neither a `<style>` in the source nor the real medium.
+		this.#fixedElements = this.#fixedElements.filter((el) =>
+			this.contentRoot.contains(el)
+				? getComputedStyle(el).position === "fixed" &&
+					!isHidden(el, this.contentRoot, (box) => getComputedStyle(box).display)
+				: !this.#isTakenOut(el),
+		);
+		return this.#fixedElements;
+	}
+
+	// Measurement never detaches these, so the author or a handler did.
+	#isTakenOut(node) {
+		return !node.parentNode && this.#persistent.includes(node);
 	}
 
 	/** The current measurement container's content root (slot element). */

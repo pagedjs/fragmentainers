@@ -28,9 +28,9 @@ UA_DEFAULTS.replaceSync(`
   }
   `);
 
-// Chromium applies this UA rule only in print media. Page layout also runs on screen.
-const TABLE_PAGE_DEFAULTS = new CSSStyleSheet();
-TABLE_PAGE_DEFAULTS.replaceSync(`
+// Chromium applies this UA rule only in print media. Layout also runs on screen.
+const TABLE_DEFAULTS = new CSSStyleSheet();
+TABLE_DEFAULTS.replaceSync(`
   @layer fragmentainers-ua {
     :where(thead, tfoot) { break-inside: avoid; }
   }
@@ -62,9 +62,10 @@ const UA_DISPLAY_NONE = new Set([
  * rules are not reachable through `document.styleSheets`; a caller seeds the
  * cascade with this, so any author or inline declaration replaces it.
  *
- * Covers the hidden elements of HTML §15.3.1 and the two column displays of
- * §15.3.9 (tables). Everything else is left at its initial value. The
- * `hidden` attribute is not a UA rule here: see `hiddenDisplay()`.
+ * Covers the hidden elements of HTML §15.3.1, closed dialogs and popovers,
+ * and the two column displays of §15.3.9 (tables). Everything else is left at
+ * its initial value. The `hidden` attribute is not a UA rule here: see
+ * `hiddenDisplay()`.
  *
  * @param {Element} el - The element to classify.
  * @returns {string|null} A CSS display value, or null when the UA sheet sets none.
@@ -72,6 +73,7 @@ const UA_DISPLAY_NONE = new Set([
 export function uaDisplay(el) {
 	const tag = el.tagName.toLowerCase();
 	if (UA_DISPLAY_NONE.has(tag)) return "none";
+	if (el.matches("dialog:not([open]), [popover]:not(dialog[open])")) return "none";
 	if (tag === "col") return "table-column";
 	if (tag === "colgroup") return "table-column-group";
 	return null;
@@ -90,4 +92,4 @@ export function hiddenDisplay(el) {
 	return el.hasAttribute("hidden") ? "none" : null;
 }
 
-export { TABLE_PAGE_DEFAULTS, UA_DEFAULTS, UA_DEFAULTS_HOST_TEXT };
+export { TABLE_DEFAULTS, UA_DEFAULTS, UA_DEFAULTS_HOST_TEXT };
