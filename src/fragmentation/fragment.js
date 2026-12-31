@@ -114,6 +114,8 @@ export class Fragment {
 		this.flowFragments = null;
 		this.isFirst = false;
 		this.blockOffset = 0;
+		/** Whether a handler asked for this fragment with `layoutNextFragment()`. */
+		this.isMeasured = false;
 		/**
 		 * Offset of the box in its page or column, in CSS pixels. Null for one a
 		 * handler laid out itself.

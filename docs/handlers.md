@@ -184,9 +184,34 @@ a parallel flow or pending handler content.
 `beforeLayout()`, `layoutNode()` and `afterLayout()` can be generators. One that
 yields nothing can be a plain method. In a generator,
 `yield node.layoutNextFragment(constraintSpace, breakToken = null)` returns a
-`Fragment` without placing it. The driver skips `layoutNode()`
-for this node and its descendants. Yield an array of them to receive an array
-of fragments.
+`Fragment` without placing it. Yield an array of them to receive an array
+of fragments. `constraintSpace` can be a plain object, and a node measured with
+one is not split unless you pass `blockFragmentationType`.
+
+In `layoutNode()`, a child with an automatic width shrinks to fit
+`availableInlineSize`, and its percentage widths resolve against it.
+`fixedInlineSize` and `fixedBlockSize` set its border-box size instead.
+Percentage heights resolve against `availableBlockSize`. Set `percentageInlineSize`
+or `percentageBlockSize` to resolve percentages against another size.
+
+`constraintSpace.fixedInlineSize` and `constraintSpace.fixedBlockSize` are the
+border-box size of the node that `layoutNode()` received. `fixedBlockSize` is `null`
+when the height depends on the content.
+
+`constraintSpace.forChild({ fixedInlineSize: 150 })` gives a child a width of
+150px and keeps the remaining space on the page. It clears both fixed sizes
+before applying the child's overrides. Spreading the space received by
+`layoutNode()` or passing it to `new ConstraintSpace()` also omits both sizes.
+
+`yield node.intrinsicSizes()` returns `{ minContentSize, maxContentSize }`.
+
+When `layoutNode()` measures a child of its node, handlers are called for the
+child and everything in it, as when the engine lays it out. The fragment is `null`
+for a child that a handler removed. `children` leaves out absolutely positioned
+and fixed boxes, which the engine places itself. A child that a handler moves is
+laid out anyway. When it measures the node itself, they are called only for what is
+in it. Handlers are not called for nodes measured in `beforeLayout()` or
+`afterLayout()`, or after `yield layout()`.
 
 To resume layout, yield the method again on the same node with the new constraint
 space and `fragment.breakToken`. A `null` token means the node is complete.
@@ -242,7 +267,8 @@ const { fragment, breakToken } = yield layout({ constraintSpace });
 ```
 
 - `constraintSpace`: the space to lay the node out in. Leave it out to use the
-  space it already has.
+  space it already has. Its `fixedInlineSize` sets the border-box width of an
+  element, and the content wraps to it.
 - `fragment` and `breakToken`: the result, to return from `layoutNode()`.
 
 `layout()` can be called once, must be yielded on its own (not in an array), and
@@ -256,6 +282,17 @@ page:
 	if (node.element?.localName !== "blockquote") return;
 	const availableBlockSize = constraintSpace.availableBlockSize - 20;
 	return yield layout({ constraintSpace: new ConstraintSpace({ ...constraintSpace, availableBlockSize }) });
+}
+```
+
+This handler halves the width of a `.half-width` container. The engine wraps
+its contents at that width and handles page breaks.
+
+```js
+*layoutNode({ node, constraintSpace, layout }) {
+	if (!node.element?.matches(".half-width")) return;
+	const fixedInlineSize = constraintSpace.fixedInlineSize / 2;
+	return yield layout({ constraintSpace: new ConstraintSpace({ ...constraintSpace, fixedInlineSize }) });
 }
 ```
 

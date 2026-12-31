@@ -2,7 +2,7 @@ import { measureCellContentBlockSize } from "../measurement/block-size.js";
 import { EXTENT_TOLERANCE, resolveLineHeight } from "../measurement/line-box.js";
 import { isForcedBreakValue } from "../fragmentation/tokens.js";
 import { computedStyleMap, HAS_TYPED_OM } from "../styles/computed-style-map.js";
-import { hasNonCollapsibleText, typedLengthToPx } from "../styles/css-values.js";
+import { hasNonCollapsibleText, toPx, typedLengthToPx } from "../styles/css-values.js";
 import { cascadedValue } from "../styles/css-wide-keywords.js";
 import { elementDeclarations } from "../styles/rule-cascade.js";
 import { removeTypedAttribute, setTypedAttribute } from "../styles/typed-attr.js";
@@ -143,6 +143,8 @@ export class ElementLayoutNode extends LayoutNode {
 	#scannedChildren = null;
 	/** @type {number|null} Container width the spanners are measured against */
 	#spanningInlineSize = null;
+	/** @type {number|null} Content-box block size set by setChildSpace() */
+	#childBlockSpace = null;
 
 	/**
 	 * @param {Element} element - Element represented by the layout node
@@ -675,6 +677,37 @@ export class ElementLayoutNode extends LayoutNode {
 		if (spanners.length > 0) this.context.layoutEpoch++;
 	}
 
+	/**
+	 * Set the CSS inline size this box is measured at, or null for its own. The
+	 * caller starts a new layout epoch after its last write.
+	 *
+	 * @param {string|number|null} size - In CSS pixels, or a sizing keyword
+	 * @returns {string|null} The size that was set before
+	 */
+	setMeasuredInlineSize(size) {
+		const previous = this.element.getAttribute("data-fixed-inline-size");
+		if (size === null) removeTypedAttribute(this.element, "data-fixed-inline-size");
+		else setTypedAttribute(this.element, "data-fixed-inline-size", size);
+		return previous;
+	}
+
+	/**
+	 * Set the space this box gives each of its children while a handler measures
+	 * them, or null for its own. The caller starts a new layout epoch likewise.
+	 *
+	 * @param {{ inline: number, block: number|null }|null} space - Content-box sizes in CSS pixels
+	 */
+	setChildSpace(space) {
+		this.#childBlockSpace = space?.block ?? null;
+		const isBorderBox = this.boxSizing === "border-box";
+		for (const axis of ["inline", "block"]) {
+			const name = `data-child-${axis}-space`;
+			const size = space?.[axis] ?? null;
+			if (size === null) removeTypedAttribute(this.element, name);
+			else setTypedAttribute(this.element, name, size + (isBorderBox ? this.edges[axis] : 0));
+		}
+	}
+
 	get columnSpan() {
 		return this.#columnSpanOverride ?? cssKeyword(this.#style("column-span"), "none");
 	}
@@ -761,6 +794,11 @@ export class ElementLayoutNode extends LayoutNode {
 		const padding =
 			typedLengthToPx(this.#style(`padding-${side}`)) ?? this.#resolvedPadding()[paddingIndex];
 		return padding + cssBorderWidth({ get: (property) => this.#style(property) }, side);
+	}
+
+	/** The axes of the flow, with the direction of this box. */
+	get axes() {
+		return flowAxes(this.#axes.writingMode, cssKeyword(this.#style("direction"), "ltr"));
 	}
 
 	get borderBlockStart() {
@@ -1249,6 +1287,34 @@ export class ElementLayoutNode extends LayoutNode {
 			min: length("min-block-size") ?? 0,
 			max: length("max-block-size") ?? Infinity,
 		};
+	}
+
+	resolvedBlockSizeLimits() {
+		const limits = this.blockSizeLimits();
+		const base = this.#hasRenderedBlockSize ? null : this.#percentageBase();
+		if (base === null) return limits;
+		const percentage = (property) => {
+			const value = String(this.#style(property));
+			if (!value.includes("%")) return null;
+			const px = toPx(value.replace(/([\d.]+)%/g, (_, number) => `${(number / 100) * base}px`));
+			return px === null ? null : this.#toBorderBox(Math.max(0, px));
+		};
+		return {
+			specified: percentage("block-size") ?? limits.specified,
+			min: percentage("min-block-size") ?? limits.min,
+			max: percentage("max-block-size") ?? limits.max,
+		};
+	}
+
+	/** The content-box height of the parent, or null when it is automatic or not the containing block. */
+	#percentageBase() {
+		const parent = this.#parent;
+		if (!parent || this.isAbsolutelyPositioned || parent.hasOrthogonalFlow) return null;
+		if (parent.#childBlockSpace !== null) return parent.#childBlockSpace;
+		if (parent.isGridContainer || TABLE_PART.test(parent.display)) return null;
+		const { specified, min, max } = parent.resolvedBlockSizeLimits();
+		if (specified === null) return null;
+		return Math.max(min, Math.min(specified, max)) - parent.edges.block;
 	}
 
 	#toBorderBox(cssLength) {

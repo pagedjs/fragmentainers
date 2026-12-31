@@ -12,7 +12,17 @@ export const FRAGMENTATION_REGION = "region";
 export class ConstraintSpace {
 	/**
 	 * @param {object} [options]
-	 * @param {number} [options.availableInlineSize]
+	 * @param {number} [options.availableInlineSize] - For a child that `layoutNode()` measures, an
+	 *   auto inline size shrinks to fit it, and percentages resolve against it.
+	 * @param {number|null} [options.fixedInlineSize] - Border-box inline size the node is measured
+	 *   and laid out at, in place of the one its style gives. The boxes inside it do not inherit it.
+	 * @param {number|null} [options.fixedBlockSize] - Border-box block size of a fragment that a hook
+	 *   asks for, in place of the one its content gives. It does not apply to one that breaks.
+	 * @param {number|null} [options.percentageInlineSize] - For a child that `layoutNode()` measures,
+	 *   the size that percentages resolve against in place of `availableInlineSize`.
+	 * @param {number|null} [options.percentageBlockSize] - The same for the block axis. Defaults to
+	 *   `availableBlockSize` for a child that is not fragmented.
+	 * @param {unknown} [options.data] - Passed to the handler that lays the node out.
 	 * @param {number} [options.availableBlockSize] - Remaining block space for this layout pass.
 	 * @param {number} [options.fragmentainerBlockSize] - Full block size before subtracting the offset.
 	 * @param {number} [options.blockOffsetInFragmentainer] - Block space already consumed.
@@ -43,41 +53,53 @@ export class ConstraintSpace {
 	 * @param {number} [options.openLine] - Block size of the line above that this text continues, likewise.
 	 * @param {number} [options.linesAfter] - Lines of the same paragraph after this text, likewise.
 	 */
-	constructor({
-		availableInlineSize = 0,
-		fragmentainerBlockSize = 0,
-		blockOffsetInFragmentainer = 0,
-		containingBlockOffset = 0,
-		collapsedMarginStart = 0,
-		// Zero can mean ancestor insets consumed the remaining space.
-		availableBlockSize = Math.max(0, fragmentainerBlockSize - blockOffsetInFragmentainer),
-		blockFragmentationType = FRAGMENTATION_NONE,
-		isNewFormattingContext = false,
-		reservedBlockStart = 0,
-		reservedBlockEnd = 0,
-		cssInlineSize = null,
-		cssBlockSize = null,
-		fragmentainerContentStart = 0,
-		isAtFragmentainerStart = blockFragmentationType === FRAGMENTATION_NONE ||
-			blockOffsetInFragmentainer <= fragmentainerContentStart,
-		isBreakBeforeTaken = false,
-		isAtTableBreak = false,
-		isLastResort = false,
-		bodyMarginBlockStart = 0,
-		isFullyReserved = false,
-		floatContext = null,
-		collapsedThrough = 0,
-		linesBefore = 0,
-		openLine = 0,
-		linesAfter = 0,
-	} = {}) {
+	constructor(options) {
+		// The sizes of the node in the space a handler receives are not enumerable, so the copy leaves them out.
+		const {
+			availableInlineSize = 0,
+			fixedInlineSize = null,
+			fixedBlockSize = null,
+			percentageInlineSize = null,
+			percentageBlockSize = null,
+			data = null,
+			fragmentainerBlockSize = 0,
+			blockOffsetInFragmentainer = 0,
+			containingBlockOffset = 0,
+			collapsedMarginStart = 0,
+			// Zero can mean ancestor insets consumed the remaining space.
+			availableBlockSize = Math.max(0, fragmentainerBlockSize - blockOffsetInFragmentainer),
+			blockFragmentationType = FRAGMENTATION_NONE,
+			isNewFormattingContext = false,
+			reservedBlockStart = 0,
+			reservedBlockEnd = 0,
+			cssInlineSize = null,
+			cssBlockSize = null,
+			fragmentainerContentStart = 0,
+			isAtFragmentainerStart = blockFragmentationType === FRAGMENTATION_NONE ||
+				blockOffsetInFragmentainer <= fragmentainerContentStart,
+			isBreakBeforeTaken = false,
+			isAtTableBreak = false,
+			isLastResort = false,
+			bodyMarginBlockStart = 0,
+			isFullyReserved = false,
+			floatContext = null,
+			collapsedThrough = 0,
+			linesBefore = 0,
+			openLine = 0,
+			linesAfter = 0,
+		} = options instanceof ConstraintSpace ? { ...options } : options ?? {};
 		this.availableInlineSize = availableInlineSize;
+		this.fixedInlineSize = fixedInlineSize;
+		this.fixedBlockSize = fixedBlockSize;
+		this.percentageInlineSize = percentageInlineSize;
+		this.percentageBlockSize = percentageBlockSize;
+		this.data = data;
 		this.availableBlockSize = availableBlockSize;
 		this.fragmentainerBlockSize = fragmentainerBlockSize;
 		this.blockOffsetInFragmentainer = blockOffsetInFragmentainer;
 		this.containingBlockOffset = containingBlockOffset;
 		this.collapsedMarginStart = collapsedMarginStart;
-		this.blockFragmentationType = blockFragmentationType; // "none" | "page" | "column"
+		this.blockFragmentationType = blockFragmentationType;
 		this.isNewFormattingContext = isNewFormattingContext;
 		this.reservedBlockStart = reservedBlockStart;
 		this.reservedBlockEnd = reservedBlockEnd;
@@ -106,5 +128,16 @@ export class ConstraintSpace {
 		this.linesBefore = linesBefore;
 		this.openLine = openLine;
 		this.linesAfter = linesAfter;
+	}
+
+	/**
+	 * Copy the space for a child, keeping the fragmentation constraints and
+	 * clearing the parent's fixed sizes before applying overrides.
+	 *
+	 * @param {ConstructorParameters<typeof ConstraintSpace>[0]} [overrides]
+	 * @returns {ConstraintSpace} The child's constraint space.
+	 */
+	forChild(overrides = {}) {
+		return new ConstraintSpace({ ...this, fixedInlineSize: null, fixedBlockSize: null, ...overrides });
 	}
 }

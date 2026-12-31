@@ -29,6 +29,17 @@ export const DEFAULT_OVERFLOW_THRESHOLD = 16 * 1.2;
 const REPLACED_ELEMENTS = new Set(["img", "video", "canvas", "iframe", "embed", "object", "svg"]);
 
 /**
+ * The CSS `inline-size` that gives a box a border-box inline size.
+ *
+ * @param {LayoutNode} node
+ * @param {number} inlineSize - Border-box size in CSS pixels
+ * @returns {number}
+ */
+export function cssInlineSize(node, inlineSize) {
+	return Math.max(0, inlineSize - (node.boxSizing === "border-box" ? 0 : node.edges.inline));
+}
+
+/**
  * Whether layout treats the element as a replaced box.
  * @param {Element} element
  * @returns {boolean}

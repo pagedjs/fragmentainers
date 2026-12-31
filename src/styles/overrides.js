@@ -287,9 +287,10 @@ ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
   block-size: attr(data-block-size px) !important;
 }
 
+/* The limits hold a flex item at the size too. */
 [data-inline-size] {
-  min-inline-size: 0 !important;
-  max-inline-size: none !important;
+  min-inline-size: attr(data-inline-size px) !important;
+  max-inline-size: attr(data-inline-size px) !important;
   inline-size: attr(data-inline-size px) !important;
 }
 

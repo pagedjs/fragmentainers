@@ -1,7 +1,8 @@
+import { LayoutHandler } from "./handler.js";
 import { LayoutRequest } from "../layout/layout-request.js";
+import { ConstraintSpace } from "../fragmentation/constraint-space.js";
+import { cssInlineSize } from "../layout/layout-helpers.js";
 
-/** @import { LayoutHandler } from "./handler.js" */
-/** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
 /** @import { Fragment } from "../fragmentation/fragment.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 /** @import { NodeLayout, OfferedBox } from "./registry.js" */
@@ -14,6 +15,8 @@ class NodeInput {
 	#layout = null;
 	/** @type {LayoutRequest|null} */
 	#request = null;
+	#space;
+	#ownSpace = null;
 
 	/**
 	 * @param {OfferedBox} box
@@ -21,17 +24,59 @@ class NodeInput {
 	 */
 	constructor({ node, breakToken, isRoot = false }, constraintSpace) {
 		this.node = node;
-		this.constraintSpace = constraintSpace;
+		this.#space = constraintSpace;
 		// A break before the box that the engine made starts it here.
 		this.breakToken = breakToken?.isBreakBefore && !breakToken.isDeferred ? null : breakToken;
 		this.isRoot = isRoot;
 	}
 
+	/** @returns {ConstraintSpace} */
+	get constraintSpace() {
+		return (this.#ownSpace ??= this.isRoot || !this.node.element ? this.#space : this.#readSpace());
+	}
+
+	// The engine passes on the inline size of an ancestor. A handler receives
+	// the border-box size of the node, as in CSS Layout API §4.4.
+	#readSpace() {
+		const { inlineSize } = this.node;
+		const { specified, min, max } = this.node.resolvedBlockSizeLimits();
+		const space = new ConstraintSpace({ ...this.#space, availableInlineSize: inlineSize });
+		// A space made for a child by spreading this one leaves out its fixed sizes.
+		Object.defineProperties(space, {
+			fixedInlineSize: { value: inlineSize, enumerable: false },
+			fixedBlockSize: {
+				value: this.#space.fixedBlockSize ?? (specified === null ? null : Math.max(min, Math.min(specified, max))),
+				enumerable: false,
+			},
+		});
+		return space;
+	}
+
+	/** @returns {LayoutNode[]} The children in flow and the floats, without the boxes the engine positions. */
+	get children() {
+		return this.node.children.filter(({ position }) => position !== "absolute" && position !== "fixed");
+	}
+
+	/** The fixed sizes of the space a handler received do not apply to a box it passes that space on to. */
+	#restoreSpace(request) {
+		if (request.constraintSpace !== this.#ownSpace) return request;
+		request.constraintSpace = request.node === this.node ? this.#space : new ConstraintSpace(this.#ownSpace);
+		return request;
+	}
+
+	/**
+	 * @param {NodeInput} input
+	 * @param {LayoutRequest|LayoutRequest[]} work
+	 */
+	static restoreSpaces(input, work) {
+		for (const request of [work].flat()) input.#restoreSpace(request);
+	}
+
 	/** @returns {import("./handler.js").LayoutFunction} */
 	get layout() {
-		return (this.#layout ??= ({ constraintSpace = this.constraintSpace } = {}) => {
+		return (this.#layout ??= ({ constraintSpace = this.#space } = {}) => {
 			if (this.#request) throw new Error("layoutNode() called layout() twice");
-			this.#request = new LayoutRequest(this.node, constraintSpace);
+			this.#request = this.#restoreSpace(new LayoutRequest(this.node, constraintSpace));
 			return this.#request;
 		});
 	}
@@ -76,8 +121,99 @@ function recordHandlerSize(fragment, laidOut) {
 	const before = fragment === laidOut?.fragment ? laidOut : null;
 	if (blockSize !== before?.blockSize) fragment.isBlockSizeSet = true;
 	if (inlineSize !== (before?.inlineSize ?? 0)) {
-		const insets = node.boxSizing === "border-box" ? 0 : node.edges.inline;
-		fragment.cssInlineSize = Math.max(0, inlineSize - insets);
+		fragment.cssInlineSize = cssInlineSize(node, inlineSize);
+	}
+}
+
+/**
+ * The fragments a `layoutNode()` pass asked for before it yielded `layout()`,
+ * and which of them its result holds. One it does not hold is discarded, as the
+ * engine does with a layout it gives up.
+ */
+class Measurements {
+	#node;
+	#children = null;
+	/** @type {{ request: LayoutRequest, fragment: Fragment|null }[]} */
+	#entries = [];
+
+	/** @param {LayoutNode} node - The node the pass is for */
+	constructor(node) {
+		this.#node = node;
+	}
+
+	/**
+	 * Have handlers see the children of the node as when the engine lays them
+	 * out. The node itself has been passed to them already.
+	 *
+	 * @param {LayoutRequest|LayoutRequest[]} work
+	 */
+	scope(work) {
+		for (const request of [work].flat()) {
+			if (request.isIntrinsic) continue;
+			if (request.node === this.#node) {
+				request.handlerScope = "content";
+				continue;
+			}
+			this.#children ??= new Set(this.#node.children);
+			if (!this.#children.has(request.node)) continue;
+			request.handlerScope = request.node.isInlineNode ? "content" : "node";
+			request.container = this.#node;
+		}
+	}
+
+	/**
+	 * @param {LayoutRequest|LayoutRequest[]} work
+	 * @param {Fragment|null|(Fragment|null)[]} answer
+	 */
+	add(work, answer) {
+		const fragments = [answer].flat();
+		for (const [i, request] of [work].flat().entries()) {
+			if (request.container && request.node.isAbsolutelyPositioned) continue;
+			if (request.handlerScope) this.#entries.push({ request, fragment: fragments[i] });
+		}
+	}
+
+	/**
+	 * Sort the measurements by whether a result holds them, and record the
+	 * children that handlers took out of it.
+	 *
+	 * @param {Fragment|null} result
+	 * @returns {{ repeated: LayoutRequest[], discarded: LayoutNode[] }} The nodes
+	 *   to discard, and the used measurements to lay out again after that.
+	 */
+	settle(result) {
+		const held = new Set(result?.childFragments).add(result);
+		const isBuilt = result !== null && !this.#entries.some(({ fragment }) => fragment === result);
+		const removed = new Set();
+		const used = [];
+		const discarded = new Set();
+		const discard = (request) => this.#childrenIn(request).forEach((child) => discarded.add(child));
+		for (const { request, fragment } of this.#entries) {
+			if (fragment) {
+				if (held.has(fragment)) used.push(request);
+				else discard(request);
+			} else if (isBuilt && !removed.has(request.node)) {
+				removed.add(request.node);
+				used.push(request);
+				result.removedChildren.push({ node: request.node, constraintSpace: request.constraintSpace });
+			} else {
+				discard(request);
+			}
+		}
+		this.#entries = [];
+		// Handlers record nodes in layout order, so every used measurement after a
+		// repeated one is repeated too.
+		let start = used.length;
+		for (let i = used.length - 1; i >= 0; i--) {
+			if (!this.#childrenIn(used[i]).some((child) => discarded.has(child))) continue;
+			used.slice(i, start).forEach(discard);
+			start = i;
+		}
+		return { repeated: used.slice(start), discarded: [...discarded] };
+	}
+
+	#childrenIn({ node }) {
+		return node === this.#node ? node.children : [node];
 	}
 }
 
@@ -109,6 +245,22 @@ export function discardLayout(handlers, node, start = 0) {
 }
 
 /**
+ * Discard the measurements a result does not hold. A handler can only forget
+ * a node altogether, so its other measurements are then laid out again.
+ *
+ * @param {LayoutHandler[]} handlers
+ * @param {Measurements} measurements
+ * @param {Fragment|null} result
+ * @returns {Generator<LayoutRequest[], void, Fragment[]>}
+ */
+function* settle(handlers, measurements, result) {
+	const { repeated, discarded } = measurements.settle(result);
+	for (const node of discarded) discardLayout(handlers, node);
+	const canForget = handlers.some((handler) => handler.discardLayout !== LayoutHandler.prototype.discardLayout);
+	if (canForget && repeated.length > 0) yield repeated;
+}
+
+/**
  * Offer a box to each handler until one supplies its layout. Yielding
  * `layout()` delegates the same box to the remaining handlers.
  *
@@ -128,24 +280,33 @@ export function* runNodeHandlers(handlers, placedNodes, box, run, start = 0, con
 		/** @type {NodeLayout|null} */
 		let inner = null;
 		let size = null;
+		const measurements = new Measurements(box.node);
 		let step = hook.next();
 		while (!step.done) {
 			const work = step.value;
 			const layoutRequest = NodeInput.requestOf(input);
 			const isLayout = layoutRequest !== null && work === layoutRequest;
+			const isMeasurement = !isLayout && !inner;
 			let answer;
 			try {
 				if (isLayout && inner) throw new Error("layoutNode() yielded layout() twice");
 				if (layoutRequest !== null && Array.isArray(work) && work.includes(layoutRequest)) {
 					throw new TypeError("layoutNode() must yield layout() on its own");
 				}
+				if (isLayout) yield* settle(handlers, measurements, null);
+				if (!isLayout && work) {
+					NodeInput.restoreSpaces(input, work);
+					if (isMeasurement) measurements.scope(work);
+				}
 				answer = isLayout
-					? (yield* runNodeHandlers(handlers, placedNodes, box, run, i + 1, work.constraintSpace)) ?? run(box, work.constraintSpace)
+					? (yield* runNodeHandlers(handlers, placedNodes, box, run, i + 1, work.constraintSpace)) ??
+						run(box, work.constraintSpace)
 					: yield work;
 			} catch (error) {
 				step = hook.throw(error);
 				continue;
 			}
+			if (isMeasurement) measurements.add(work, answer);
 			if (!isLayout) {
 				step = hook.next(answer);
 				continue;
@@ -161,6 +322,7 @@ export function* runNodeHandlers(handlers, placedNodes, box, run, start = 0, con
 			step = hook.next({ fragment, breakToken });
 		}
 		const result = step.value;
+		if (!inner) yield* settle(handlers, measurements, result?.fragment ?? null);
 		if (result == null) {
 			if (inner) {
 				throw new TypeError(`${handler.constructor.name}.layoutNode() yielded layout() but returned nothing`);
@@ -175,7 +337,8 @@ export function* runNodeHandlers(handlers, placedNodes, box, run, start = 0, con
 			fragment.breakToken = outgoing;
 			return { ...inner, fragment, breakToken: outgoing };
 		}
-		if (outgoing && placedNodes.has(box.node)) {
+		// A handler that lays out the box around it has no way to move it.
+		if (outgoing && (placedNodes.has(box.node) || box.handlerScope === "node")) {
 			if (inner) return inner;
 			continue;
 		}

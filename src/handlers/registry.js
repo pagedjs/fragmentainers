@@ -34,7 +34,7 @@ import { walkSheets, insertWrappedRule } from "../styles/walk-rules.js";
 /**
  * A box handlers can lay out.
  *
- * @typedef {{ node: LayoutNode, constraintSpace: ConstraintSpace, breakToken: BreakToken|null, isRoot?: boolean }} OfferedBox
+ * @typedef {{ node: LayoutNode, constraintSpace: ConstraintSpace, breakToken: BreakToken|null, isRoot?: boolean, handlerScope?: LayoutRequest["handlerScope"] }} OfferedBox
  */
 
 /**
