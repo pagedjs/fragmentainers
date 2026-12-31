@@ -699,13 +699,13 @@ export class ElementLayoutNode extends LayoutNode {
 	 */
 	setChildSpace(space) {
 		this.#childBlockSpace = space?.block ?? null;
-		const isBorderBox = this.boxSizing === "border-box";
-		for (const axis of ["inline", "block"]) {
-			const name = `data-child-${axis}-space`;
-			const size = space?.[axis] ?? null;
-			if (size === null) removeTypedAttribute(this.element, name);
-			else setTypedAttribute(this.element, name, size + (isBorderBox ? this.edges[axis] : 0));
-		}
+		const insets = space && this.boxSizing === "border-box" ? this.edges : null;
+		const inline = space ? space.inline + (insets?.inline ?? 0) : null;
+		const block = space?.block != null ? space.block + (insets?.block ?? 0) : null;
+		if (inline === null) removeTypedAttribute(this.element, "data-child-inline-space");
+		else setTypedAttribute(this.element, "data-child-inline-space", inline);
+		if (block === null) removeTypedAttribute(this.element, "data-child-block-space");
+		else setTypedAttribute(this.element, "data-child-block-space", block);
 	}
 
 	get columnSpan() {
@@ -1310,7 +1310,7 @@ export class ElementLayoutNode extends LayoutNode {
 	#percentageBase() {
 		const parent = this.#parent;
 		if (!parent || this.isAbsolutelyPositioned || parent.hasOrthogonalFlow) return null;
-		if (parent.#childBlockSpace !== null) return parent.#childBlockSpace;
+		if (parent instanceof ElementLayoutNode && parent.#childBlockSpace !== null) return parent.#childBlockSpace;
 		if (parent.isGridContainer || TABLE_PART.test(parent.display)) return null;
 		const { specified, min, max } = parent.resolvedBlockSizeLimits();
 		if (specified === null) return null;

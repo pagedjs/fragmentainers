@@ -128,7 +128,7 @@ function measure(context, requests) {
 			}
 			if (!request.breakToken && !fragment.breakToken) {
 				if (constraintSpace.fixedBlockSize !== null) fragment.blockSize = constraintSpace.fixedBlockSize;
-				else if (containerSpace?.block && hasPercentageBlockSize(node)) fragment.blockSize = node.blockSize;
+				else if (containerSpace?.block != null && hasPercentageBlockSize(node)) fragment.blockSize = node.blockSize;
 			}
 			fragment.isMeasured = true;
 			return fragment;
@@ -251,15 +251,21 @@ function withInlineSizes(boxes, containerSpace, run) {
 function withMeasuredSizes(sizes, container, space, run) {
 	if (sizes.size === 0 && !space) return run();
 	const contexts = new Set([...sizes.keys(), ...(space ? [container] : [])].map((node) => node.context));
-	const previous = [...sizes].map(([node, size]) => [node, node.setMeasuredInlineSize(size)]);
 	if (space) container.setChildSpace(space);
-	for (const context of contexts) context.layoutEpoch++;
+	const previous = [...sizes].map(([node, size]) => [node, node.setMeasuredInlineSize(size)]);
+	for (const context of contexts) {
+		context.layoutEpoch++;
+		context.styleEpoch++;
+	}
 	try {
 		return run();
 	} finally {
 		for (const [node, size] of previous) node.setMeasuredInlineSize(size);
 		if (space) container.setChildSpace(null);
-		for (const context of contexts) context.layoutEpoch++;
+		for (const context of contexts) {
+			context.layoutEpoch++;
+			context.styleEpoch++;
+		}
 	}
 }
 

@@ -56,7 +56,8 @@ function fillColumns({ breakToken, multicolData, childFragments: columns }, bloc
 
 function fillBox(fragment, blockEnd) {
 	const { node, breakToken, fragmentainerBlockOffset: start } = fragment;
-	const isSplit = start !== null && fragment.blockSize > 0 && continuesInPlace(fragment);
+	if (start === null || fragment.margins !== null) return -Infinity;
+	const isSplit = fragment.blockSize > 0 && continuesInPlace(fragment);
 	const clonedEnd = clonedBlockEnd(fragment);
 	const contentEnd = fillContent(fragment, blockEnd - clonedEnd) + clonedEnd;
 	if (!isSplit) return -Infinity;

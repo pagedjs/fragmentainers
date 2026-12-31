@@ -94,9 +94,11 @@ function createFragment({ node, inlineSize, blockSize, childFragments, multicolD
 	const fragment = new Fragment(node, blockSize, childFragments);
 	fragment.multicolData = multicolData;
 	fragment.data = data;
-	if (inlineSize !== node.inlineSize) fragment.inlineSize = inlineSize;
+	fragment.inlineSize = inlineSize;
 	return fragment;
 }
+
+const RESULT_OPTIONS = ["autoBlockSize", "blockSize", "inlineSize", "childFragments", "multicolData", "data"];
 
 /**
  * Read what `layoutNode()` returned: a layout of the box, or how it moves.
@@ -106,20 +108,24 @@ function createFragment({ node, inlineSize, blockSize, childFragments, multicolD
  * @param {NodeInput} input - What the hook received
  * @param {object} result
  * @param {Fragment|null} laidOut - What `layout()` gave the handler
- * @returns {{ fragment: Fragment|null, breakToken: BreakToken|null }}
+ * @returns {{ fragment: Fragment|null, breakToken: BreakToken|null, hasInlineSize: boolean, isOwnResult: boolean }}
  * @throws {TypeError} when it is not a result for the box
  */
 function readNodeResult(handler, box, input, result, laidOut) {
 	const { node, isRoot } = box;
 	const hook = `${handler.constructor.name}.layoutNode()`;
 	let { fragment, breakToken = fragment?.breakToken ?? null } = result;
-	if (["autoBlockSize", "blockSize", "inlineSize", "childFragments"].some((name) => name in result)) {
+	let hasInlineSize = false;
+	let isOwnResult = false;
+	if (result instanceof FragmentResult || (!("fragment" in result) && RESULT_OPTIONS.some((name) => name in result))) {
 		const own = result instanceof FragmentResult ? result : new FragmentResult(node, result, input.breakToken);
 		if (own.node === node && own.inputBreakToken !== (input.breakToken ?? null)) {
 			throw new TypeError(`${hook} must give its FragmentResult the breakToken it received`);
 		}
 		fragment = createFragment(own);
 		breakToken = outgoingToken(box, own);
+		hasInlineSize = own.hasInlineSize;
+		isOwnResult = true;
 	} else if (fragment === undefined) {
 		throw new TypeError(`${hook} must return a FragmentResult or its options, { fragment, breakToken }, or nothing to leave the box alone`);
 	} else if (fragment && fragment !== laidOut && !fragment.isMeasured) {
@@ -131,7 +137,7 @@ function readNodeResult(handler, box, input, result, laidOut) {
 		}
 	}
 	if (isRoot && !fragment) throw new TypeError(`${hook} must return a fragment for the root`);
-	return { fragment, breakToken };
+	return { fragment, breakToken, hasInlineSize, isOwnResult };
 }
 
 /**
@@ -144,13 +150,16 @@ function readNodeResult(handler, box, input, result, laidOut) {
  */
 function outgoingToken({ node, breakToken: incoming }, { blockSize, childFragments, breakToken }) {
 	if (!breakToken || breakToken instanceof BreakToken) return breakToken;
+	const resumed = incoming?.isBreakBefore ? null : incoming;
 	const token = new BlockBreakToken(node);
-	token.consumedBlockSize = (incoming?.consumedBlockSize ?? 0) + blockSize;
-	token.sequenceNumber = (incoming?.sequenceNumber ?? -1) + 1;
+	token.consumedBlockSize = (resumed?.consumedBlockSize ?? 0) + blockSize;
+	token.sequenceNumber = (resumed?.sequenceNumber ?? -1) + 1;
 	token.childBreakTokens = breakToken.childBreakTokens ?? [];
 	const last = node.children.findLast((child) => !child.isOutOfFlow);
-	token.hasSeenAllChildren = !!incoming?.hasSeenAllChildren ||
-		[...childFragments, ...token.childBreakTokens].some((part) => part.node === last);
+	token.hasSeenAllChildren = !!resumed?.hasSeenAllChildren || (
+		breakToken.data == null &&
+		[...childFragments, ...token.childBreakTokens].some((part) => part.node === last)
+	);
 	token.data = breakToken.data ?? null;
 	// Composition clones everything in a box that has a size and no children, with the absolute ones.
 	const isClonedWhole = blockSize > 0 && token.childBreakTokens.length === 0;
@@ -170,14 +179,50 @@ function awaitsAbsoluteChildren(breakToken) {
  * @param {Fragment} fragment
  * @param {{ fragment: Fragment, blockSize: number, inlineSize: number }|null} laidOut -
  *   What yielding `layout()` returned and its sizes at the time, or null when it was not called.
+ * @param {boolean} [hasInlineSize=false] - Whether a FragmentResult explicitly set `inlineSize`.
  * @returns {void}
  */
-function recordHandlerSize(fragment, laidOut) {
+function recordHandlerSize(fragment, laidOut, hasInlineSize = false) {
 	const { node, blockSize, inlineSize } = fragment;
 	const before = fragment === laidOut?.fragment ? laidOut : null;
 	if (blockSize !== before?.blockSize) fragment.isBlockSizeSet = true;
-	if (inlineSize !== (before?.inlineSize ?? 0)) {
+	if (hasInlineSize || (before ? inlineSize !== before.inlineSize : inlineSize !== 0 && inlineSize !== node.inlineSize)) {
 		fragment.cssInlineSize = cssInlineSize(node, inlineSize);
+	}
+}
+
+/**
+ * Work out the margins of the children a handler measured. As in the CSS Layout
+ * API, their offsets start at the border edges of the container, follow its
+ * writing mode and direction, and come before relative positioning.
+ *
+ * @param {LayoutHandler} handler
+ * @param {Fragment} fragment - The container
+ * @param {BreakToken|null} breakToken - Where the container resumes
+ * @returns {void}
+ * @throws {TypeError} when a child has no element to place
+ */
+function setChildMargins(handler, { node, childFragments }, breakToken) {
+	const placed = childFragments.filter((child) => child.isMeasured);
+	if (placed.length === 0) return;
+	const isResumed = node.boxDecorationBreak !== "clone" && breakToken?.consumedBlockSize > 0;
+	const { axes, edges } = node;
+	const blockEdge = isResumed ? 0 : edges.blockStart;
+	for (const child of placed) {
+		if (!child.node.element) {
+			throw new TypeError(`${handler.constructor.name}.layoutNode() placed a child without an element`);
+		}
+		const blockStart = child.blockOffset - blockEdge;
+		const inlineStart = child.inlineOffset - edges.inlineStart;
+		child.margins = {
+			[axes.blockStartSide]: blockStart,
+			[axes.blockEndSide]: -blockStart - child.blockSize,
+			[axes.inlineStartSide]: inlineStart,
+			[axes.inlineEndSide]: -inlineStart - child.inlineSize,
+		};
+		child.isBlockSizeSet = true;
+		child.cssInlineSize = cssInlineSize(child.node, child.inlineSize);
+		child.isMeasured = false;
 	}
 }
 
@@ -286,6 +331,36 @@ export function toGenerator(returned) {
 }
 
 /**
+ * Lay out the absolutely positioned children of a container a handler laid out.
+ * They take no space in it, and CSS places their clones.
+ *
+ * @param {Fragment} fragment - The container
+ * @returns {Generator<LayoutRequest[], void, (Fragment|null)[]>}
+ */
+function* addAbsoluteChildren({ node, childFragments, removedChildren }) {
+	const requests = [];
+	for (const child of node.children) {
+		if (!child.isAbsolutelyPositioned) continue;
+		const request = new LayoutRequest(child, { availableInlineSize: child.inlineSize });
+		request.handlerScope = "node";
+		requests.push(request);
+	}
+	if (requests.length === 0) return;
+	const fragments = yield requests;
+	for (const [i, { node: child, constraintSpace }] of requests.entries()) {
+		if (!fragments[i]) {
+			removedChildren.push({ node: child, constraintSpace });
+			continue;
+		}
+		fragments[i].isMeasured = false;
+		// Boxes of the same z-index paint in source order (CSS2 Appendix E).
+		const index = node.children.indexOf(child);
+		const next = childFragments.findIndex((sibling) => node.children.indexOf(sibling.node) > index);
+		childFragments.splice(next < 0 ? childFragments.length : next, 0, fragments[i]);
+	}
+}
+
+/**
  * Notify handlers that a layout was discarded. A handler replacing the
  * result of `yield layout()` keeps its own state for the replacement.
  *
@@ -337,49 +412,55 @@ export function* runNodeHandlers(handlers, placedNodes, box, run, start = 0, con
 		let inner = null;
 		let size = null;
 		const measurements = new Measurements(box.node);
-		let step = hook.next();
-		while (!step.done) {
-			const work = step.value;
-			const layoutRequest = NodeInput.requestOf(input);
-			const isLayout = layoutRequest !== null && work === layoutRequest;
-			const isMeasurement = !isLayout && !inner;
-			let answer;
-			try {
-				if (isLayout && inner) throw new Error("layoutNode() yielded layout() twice");
-				if (layoutRequest !== null && Array.isArray(work) && work.includes(layoutRequest)) {
-					throw new TypeError("layoutNode() must yield layout() on its own");
+		let result;
+		try {
+			let step = hook.next();
+			while (!step.done) {
+				const work = step.value;
+				const layoutRequest = NodeInput.requestOf(input);
+				const isLayout = layoutRequest !== null && work === layoutRequest;
+				const isMeasurement = !isLayout && !inner;
+				let answer;
+				try {
+					if (isLayout && inner) throw new Error("layoutNode() yielded layout() twice");
+					if (layoutRequest !== null && Array.isArray(work) && work.includes(layoutRequest)) {
+						throw new TypeError("layoutNode() must yield layout() on its own");
+					}
+					if (isLayout) yield* settle(handlers, measurements, null);
+					if (!isLayout && work) {
+						NodeInput.restoreSpaces(input, work);
+						if (isMeasurement) measurements.scope(work);
+					}
+					answer = isLayout
+						? (yield* runNodeHandlers(handlers, placedNodes, box, run, i + 1, work.constraintSpace)) ??
+							run(box, work.constraintSpace)
+						: yield work;
+				} catch (error) {
+					step = hook.throw(error);
+					continue;
 				}
-				if (isLayout) yield* settle(handlers, measurements, null);
-				if (!isLayout && work) {
-					NodeInput.restoreSpaces(input, work);
-					if (isMeasurement) measurements.scope(work);
+				if (isMeasurement) measurements.add(work, answer);
+				if (!isLayout) {
+					step = hook.next(answer);
+					continue;
 				}
-				answer = isLayout
-					? (yield* runNodeHandlers(handlers, placedNodes, box, run, i + 1, work.constraintSpace)) ??
-						run(box, work.constraintSpace)
-					: yield work;
-			} catch (error) {
-				step = hook.throw(error);
-				continue;
+				inner = answer;
+				// The container breaks before the box, so the hook ends here.
+				if (inner.isPushed) {
+					hook.return();
+					return inner;
+				}
+				const { fragment, breakToken } = inner;
+				size = fragment && { fragment, blockSize: fragment.blockSize, inlineSize: fragment.inlineSize };
+				step = hook.next({ fragment, breakToken });
 			}
-			if (isMeasurement) measurements.add(work, answer);
-			if (!isLayout) {
-				step = hook.next(answer);
-				continue;
-			}
-			inner = answer;
-			// The container breaks before the box, so the hook ends here.
-			if (inner.isPushed) {
-				hook.return();
-				return inner;
-			}
-			const { fragment, breakToken } = inner;
-			size = fragment && { fragment, blockSize: fragment.blockSize, inlineSize: fragment.inlineSize };
-			step = hook.next({ fragment, breakToken });
+			result = step.value == null
+				? null
+				: readNodeResult(handler, box, input, step.value, inner?.fragment ?? null);
+		} catch (error) {
+			if (!inner) yield* settle(handlers, measurements, null);
+			throw error;
 		}
-		const result = step.value == null
-			? null
-			: readNodeResult(handler, box, input, step.value, inner?.fragment ?? null);
 		if (!inner) yield* settle(handlers, measurements, result?.fragment ?? null);
 		if (result === null) {
 			if (inner) {
@@ -387,10 +468,17 @@ export function* runNodeHandlers(handlers, placedNodes, box, run, start = 0, con
 			}
 			continue;
 		}
-		const { fragment, breakToken: outgoing } = result;
+		const { fragment, breakToken: outgoing, hasInlineSize, isOwnResult } = result;
 		if (fragment) {
 			if (inner && !inner.fragment) discardLayout(handlers, box.node, i + 1);
-			recordHandlerSize(fragment, size);
+			recordHandlerSize(fragment, size, hasInlineSize);
+			const placesChildren = isOwnResult && (
+				fragment.childFragments.some((child) => child.isMeasured) || fragment.removedChildren.length > 0
+			);
+			if (placesChildren && awaitsAbsoluteChildren(box.breakToken)) {
+				yield* addAbsoluteChildren(fragment);
+			}
+			setChildMargins(handler, fragment, box.breakToken);
 			fragment.isMeasured = false;
 			fragment.breakToken = outgoing;
 			return { ...inner, fragment, breakToken: outgoing };

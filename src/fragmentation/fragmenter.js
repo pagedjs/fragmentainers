@@ -201,6 +201,12 @@ function spanningCellsEqual(left, right) {
 	);
 }
 
+function marginsEqual(left, right) {
+	if (left === right) return true;
+	if (!left || !right) return false;
+	return left.top === right.top && left.right === right.right && left.bottom === right.bottom && left.left === right.left;
+}
+
 // Equal on every field Fragment#forComposition and resolveFragmentainer read.
 // Constraints are left out: they are resolved from the fragmentainer index and
 // the incoming break token, which the callers have already matched.
@@ -222,6 +228,8 @@ function fragmentTreesEqual(left, right) {
 		left.collapsedMarginStart !== right.collapsedMarginStart ||
 		left.isBlockSizeSet !== right.isBlockSizeSet ||
 		left.cssInlineSize !== right.cssInlineSize ||
+		left.inlineOffset !== right.inlineOffset ||
+		!marginsEqual(left.margins, right.margins) ||
 		left.bodyMarginOffset !== right.bodyMarginOffset ||
 		left.reservedBlockStart !== right.reservedBlockStart ||
 		left.gridRowStart !== right.gridRowStart ||

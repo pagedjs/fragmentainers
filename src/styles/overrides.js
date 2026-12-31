@@ -294,6 +294,35 @@ ${FLOW_WRITING_MODES.map(orthogonalRules).join("\n\n")}
   inline-size: attr(data-inline-size px) !important;
 }
 
+/* Children that a handler placed. CSS Layout API §2.1: they paint like inline
+   blocks and z-index applies to them, as with grid items. They share a row that
+   takes no space, so what the handler did not place still starts at the top. */
+[data-places-children="grid"] {
+  display: grid !important;
+  grid: 0 / 100% !important;
+  align-content: start !important;
+  gap: 0 !important;
+}
+
+/* A table cell or a list item cannot be a grid, so floats stand in for the items. */
+[data-places-children="flow"] {
+  vertical-align: top !important;
+}
+
+:is(:scope[data-places-children], [data-places-children]) > [data-placed] {
+  grid-area: 1 / 1 !important;
+  place-self: start !important;
+  order: 0 !important;
+  float: inline-start !important;
+}
+
+:where([data-placed][data-block-slice]) > * {
+  margin: 0 !important;
+}
+
+/* A logical margin would follow the child's own direction. */
+${["top", "right", "bottom", "left"].map((side) => `:is(:scope[data-places-children], [data-places-children]) > [data-margin-${side}] { margin-${side}: attr(data-margin-${side} px) !important; }`).join("\n")}
+
 /* A clipped slice: the wrapper shows this fragment's extent, and the clone
    is pulled up past what earlier fragments consumed. */
 [data-block-slice] {

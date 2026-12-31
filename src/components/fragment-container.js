@@ -34,6 +34,12 @@ const HOST_STYLES = resolveTypedAttrs(`
     box-sizing: border-box;
     padding-block-start: attr(data-reserved-block-start px);
   }
+  :host([data-places-children]) slot {
+    display: grid;
+    grid: 0 / 100%;
+    align-content: start;
+    gap: 0;
+  }
 `);
 
 // One shared constructable sheet for every page's shadow root, so the host

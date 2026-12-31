@@ -197,15 +197,17 @@ passed to the handler that lays the child out, which can set `data` on the
 fragment it returns.
 
 `constraintSpace.fixedInlineSize` and `constraintSpace.fixedBlockSize` are the
-border-box size of the node that `layoutNode()` received. `fixedBlockSize` is `null`
-when the height depends on the content.
+border-box size of the node that `layoutNode()` received (`fixedInlineSize` is
+`null` on the root, and `fixedBlockSize` is `null` when the height depends on
+the content).
 
 `constraintSpace.forChild({ fixedInlineSize: 150 })` gives a child a width of
 150px and keeps the remaining space on the page. It clears both fixed sizes
 before applying the child's overrides. Spreading the space received by
 `layoutNode()` or passing it to `new ConstraintSpace()` also omits both sizes.
 
-`yield node.intrinsicSizes()` returns `{ minContentSize, maxContentSize }`.
+`yield node.intrinsicSizes()` returns `{ minContentSize, maxContentSize }` for
+an element node, and throws a `TypeError` for an anonymous text box.
 
 When `layoutNode()` measures a child of its node, handlers are called for the
 child and everything in it, as when the engine lays it out. The fragment is `null`
@@ -222,7 +224,10 @@ See [`LayoutChild.layoutNextFragment()` in the CSS Layout API](https://drafts.cs
 ### Laying out a node
 
 In `layoutNode()`, use `yield layout()` to inspect the node's normal layout.
-Return the result as is or with your changes.
+Return the result as is or with your changes. To arrange children yourself,
+measure each child with `yield child.layoutNextFragment(space)`. This leaves
+the fragment unplaced. Set the offsets on the fragments and return
+`{ childFragments, autoBlockSize }` to place them and size the parent.
 
 | Return | Result |
 | --- | --- |
@@ -325,6 +330,11 @@ const result = new FragmentResult(node, { autoBlockSize, childFragments }, break
 console.log(result.blockSize);
 return result;
 ```
+
+To place children, pass their fragments from `layoutNextFragment()` as
+`childFragments`, and set `inlineOffset` and `blockOffset` on each. Offsets start at the
+border edges of the node and are 0 by default. Each child must be an element, so
+anonymous text boxes cannot be placed.
 
 This handler scales down an image to fit the page:
 

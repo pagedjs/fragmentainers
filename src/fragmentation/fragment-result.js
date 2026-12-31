@@ -33,6 +33,7 @@ export class FragmentResult {
 		this.data = data;
 		this.breakToken = breakToken;
 		this.inputBreakToken = inputBreakToken;
+		this.hasInlineSize = options.inlineSize !== undefined;
 		/** @type {number} */
 		this.inlineSize = options.inlineSize ?? node.inlineSize;
 		/** @type {number} */
@@ -43,7 +44,8 @@ export class FragmentResult {
 	#resolveBlockSize(autoBlockSize) {
 		const { specified, min, max } = this.node.resolvedBlockSizeLimits();
 		const consumed = this.inputBreakToken?.consumedBlockSize ?? 0;
-		const most = Math.min(specified ?? Infinity, max) - consumed;
+		const cap = specified === null ? Math.max(min, max) : Math.max(min, Math.min(specified, max));
+		const most = cap - consumed;
 		if (this.breakToken) return Math.max(0, Math.min(autoBlockSize, most));
 		return Math.max(0, min - consumed, Math.min(specified === null ? autoBlockSize : Infinity, most));
 	}
