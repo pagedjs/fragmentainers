@@ -3,7 +3,7 @@ import { walkSheets, insertWrappedRule } from "../styles/walk-rules.js";
 
 /** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
 /** @import { FlowContext } from "../fragmentation/flow-context.js" */
-/** @import { FragmentFlow } from "../fragmentation/fragment-flow.js" */
+/** @import { ParallelFlow } from "../fragmentation/parallel-flow.js" */
 /** @import { Fragment } from "../fragmentation/fragment.js" */
 /** @import { BreakToken } from "../fragmentation/tokens.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
@@ -711,7 +711,7 @@ export class HandlerRegistry {
 	/**
 	 * Return active parallel flows in handler registration order.
 	 *
-	 * @returns {FragmentFlow[]}
+	 * @returns {ParallelFlow[]}
 	 */
 	getFlows() {
 		this.#ensureReady();

@@ -3,7 +3,7 @@ import { test, expect } from "../browser-fixture.js";
 test.describe("createFragments", () => {
 	test("no handlers produces same results as before", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
 			const { FRAGMENTATION_PAGE } = await import("/src/fragmentation/constraint-space.js");
@@ -17,7 +17,7 @@ test.describe("createFragments", () => {
         <div style="height:300px;margin:0;padding:0"></div>
       </div>`;
 			document.body.appendChild(container);
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 
 			const cs = new ConstraintSpace({
 				availableInlineSize: 600,

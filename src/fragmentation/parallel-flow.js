@@ -14,7 +14,7 @@ import { BlockBreakToken, isAvoidBreakValue } from "./tokens.js";
  * algorithms dispatch on this node's classification getters; all defaults
  * from LayoutNode apply (block container, no box model, no style).
  */
-class FlowRootNode extends LayoutNode {
+class FragmentationRoot extends LayoutNode {
 	#queue;
 
 	constructor(queue) {
@@ -27,24 +27,24 @@ class FlowRootNode extends LayoutNode {
 	}
 
 	get debugName() {
-		return "[flow-root]";
+		return "[fragmentation-root]";
 	}
 }
 
 /**
- * A parallel fragmentation flow. Holds an append-only queue of LayoutNodes
+ * A parallel fragmentation flow. Holds an append-only queue of layout nodes
  * that share a fragmentainer with the main flow. Each call to
  * `layoutFragmentainer` lays out as much of the queue as fits in the given
  * block space, producing a Fragment and carrying the remainder forward via
  * a BlockBreakToken.
  *
  * Domain hooks may be provided either via the `hooks` delegate object passed
- * to the constructor or by subclassing `FragmentFlow`.
+ * to the constructor or by subclassing `ParallelFlow`.
  */
-export class FragmentFlow {
+export class ParallelFlow {
 	/** @type {LayoutNode[]} */
 	#queue = [];
-	#root = new FlowRootNode(this.#queue);
+	#root = new FragmentationRoot(this.#queue);
 	/** @type {BlockBreakToken|null} */
 	#breakToken = null;
 	#hooks;
@@ -260,7 +260,7 @@ export class FragmentFlow {
 		return { queue: [...this.#queue], breakToken: this.#breakToken };
 	}
 
-	/** @param {ReturnType<FragmentFlow["snapshot"]>} s - Queue and continuation before a speculative pass. */
+	/** @param {ReturnType<ParallelFlow["snapshot"]>} s - Queue and continuation before a speculative pass. */
 	restore(s) {
 		if (!s) return;
 		this.#queue.splice(0, this.#queue.length, ...s.queue);

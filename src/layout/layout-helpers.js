@@ -19,7 +19,7 @@ import { collapseMargins } from "./margin-collapsing.js";
 /** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
 /** @import { BlockBreakToken } from "../fragmentation/tokens.js" */
 /** @import { LayoutNode } from "./layout-node-base.js" */
-/** @import { DOMLayoutNode } from "./layout-node.js" */
+/** @import { ElementLayoutNode } from "./element-layout-node.js" */
 
 export const MIN_CHILDREN_FOR_ESTIMATE = 20;
 
@@ -121,7 +121,7 @@ function childBlockAdvance(children, index, tableSpacing) {
  * Includes the first child's start margin, collapsed margins between
  * siblings and any intervening table border spacing.
  *
- * @param {DOMLayoutNode} node
+ * @param {ElementLayoutNode} node
  * @returns {Float64Array} Length = children.length + 1
  */
 export function buildCumulativeHeights(node) {

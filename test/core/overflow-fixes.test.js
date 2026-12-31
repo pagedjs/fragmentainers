@@ -5,7 +5,7 @@ test.describe("Overflow fixes: margin truncation at breaks", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const words = Array.from({ length: 100 }, () => "word").join(" ");
 			const container = document.createElement("div");
@@ -15,7 +15,7 @@ test.describe("Overflow fixes: margin truncation at breaks", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({
@@ -42,7 +42,7 @@ test.describe("Overflow fixes: margin truncation at breaks", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:200px";
@@ -52,7 +52,7 @@ test.describe("Overflow fixes: margin truncation at breaks", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({
@@ -75,7 +75,7 @@ test.describe("Overflow fixes: margin truncation at breaks", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:200px";
@@ -85,7 +85,7 @@ test.describe("Overflow fixes: margin truncation at breaks", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({
@@ -116,7 +116,7 @@ test.describe("Margin truncation at break boundaries (CSS Fragmentation L3 §5.2
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:200px";
@@ -127,7 +127,7 @@ test.describe("Margin truncation at break boundaries (CSS Fragmentation L3 §5.2
 			</div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({
@@ -221,7 +221,7 @@ test.describe("Margin truncation at break boundaries (CSS Fragmentation L3 §5.2
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:200px";
@@ -230,7 +230,7 @@ test.describe("Margin truncation at break boundaries (CSS Fragmentation L3 §5.2
 			</div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({
@@ -257,7 +257,7 @@ test.describe("Margin truncation at break boundaries (CSS Fragmentation L3 §5.2
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:200px";
@@ -267,7 +267,7 @@ test.describe("Margin truncation at break boundaries (CSS Fragmentation L3 §5.2
 			</div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({
@@ -301,7 +301,7 @@ test.describe("Margin truncation at break boundaries (CSS Fragmentation L3 §5.2
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:200px";
@@ -312,7 +312,7 @@ test.describe("Margin truncation at break boundaries (CSS Fragmentation L3 §5.2
 			</div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({
@@ -342,7 +342,7 @@ test.describe("Margin truncation at break boundaries (CSS Fragmentation L3 §5.2
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const words = Array.from({ length: 100 }, () => "word").join(" ");
 			const container = document.createElement("div");
@@ -353,7 +353,7 @@ test.describe("Margin truncation at break boundaries (CSS Fragmentation L3 §5.2
 			</div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({
@@ -385,7 +385,7 @@ test.describe("Margin truncation at break boundaries (CSS Fragmentation L3 §5.2
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:200px";
@@ -395,7 +395,7 @@ test.describe("Margin truncation at break boundaries (CSS Fragmentation L3 §5.2
 			</div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({
@@ -426,7 +426,7 @@ test.describe("Overflow fixes: availableBlockSize propagation", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const words = Array.from({ length: 200 }, () => "word").join(" ");
 			const container = document.createElement("div");
@@ -438,7 +438,7 @@ test.describe("Overflow fixes: availableBlockSize propagation", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({
@@ -461,7 +461,7 @@ test.describe("Overflow fixes: availableBlockSize propagation", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:200px";
@@ -472,7 +472,7 @@ test.describe("Overflow fixes: availableBlockSize propagation", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({
@@ -497,7 +497,7 @@ test.describe("Overflow fixes: insufficient space for inline content", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const words = Array.from({ length: 50 }, () => "word").join(" ");
 			const container = document.createElement("div");
@@ -508,7 +508,7 @@ test.describe("Overflow fixes: insufficient space for inline content", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({
@@ -535,7 +535,7 @@ test.describe("Overflow fixes: insufficient space for inline content", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const words = Array.from({ length: 50 }, () => "word").join(" ");
 			const container = document.createElement("div");
@@ -545,7 +545,7 @@ test.describe("Overflow fixes: insufficient space for inline content", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({
@@ -572,7 +572,7 @@ test.describe("Overflow fixes: insufficient space for inline content", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:200px";
@@ -583,7 +583,7 @@ test.describe("Overflow fixes: insufficient space for inline content", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({
@@ -610,7 +610,7 @@ test.describe("Overflow fixes: insufficient space for inline content", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:200px";
@@ -621,7 +621,7 @@ test.describe("Overflow fixes: insufficient space for inline content", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({

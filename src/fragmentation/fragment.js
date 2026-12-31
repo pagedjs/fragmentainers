@@ -245,7 +245,7 @@ export class Fragment {
 		const node = this.node;
 
 		if (!node.element && !node.isInlineNode) {
-			// Flow threads: structural nodes carry descendants but no box to clone.
+			// A column flow has no element to clone.
 			this.#buildChildren(parentEl, inputBreakToken, cloneMap);
 		} else if (this.multicolData) {
 			this.#buildMulticol(inputBreakToken, parentEl, cloneMap);

@@ -1,15 +1,15 @@
 import { test, expect } from "../browser-fixture.js";
 
-test.describe("DOMLayoutNode", () => {
+test.describe("ElementLayoutNode", () => {
 	test("snapshots all three counter directives", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 			const element = document.createElement("div");
 			element.style.counterReset = "chapter 2";
 			element.style.counterSet = "chapter 5";
 			element.style.counterIncrement = "chapter 3";
 			document.body.appendChild(element);
-			const node = new DOMLayoutNode(element);
+			const node = new ElementLayoutNode(element);
 			const directives = {
 				reset: node.counterReset,
 				set: node.counterSet,
@@ -27,14 +27,14 @@ test.describe("DOMLayoutNode", () => {
 
 	test("resolves page names from the context's page rules", async ({ page }) => {
 		const names = await page.evaluate(async () => {
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 			const { FlowContext } = await import("/src/fragmentation/flow-context.js");
 			const { collectDeclarations } = await import("/src/styles/rule-cascade.js");
 			const sheet = new CSSStyleSheet();
 			sheet.replaceSync("body .cover { page: cover } p { page: text } .plain { page: auto }");
 			document.body.innerHTML =
 				"<section class='cover'><p></p><p class='plain'></p><p style='page: own'></p></section>";
-			const root = new DOMLayoutNode(document.body.firstElementChild);
+			const root = new ElementLayoutNode(document.body.firstElementChild);
 			root.context = new FlowContext();
 			root.context.pageRules = collectDeclarations([sheet], ["page"]);
 			return [root, ...root.children].map((node) => [node.page, node.usedPage]);
@@ -50,14 +50,14 @@ test.describe("DOMLayoutNode", () => {
 	test.describe("debugName", () => {
 		test("formats tag#id.class1.class2", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const div = document.createElement("div");
 				div.id = "foo";
 				div.className = "bar baz";
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const debugName = node.debugName;
 				container.remove();
 				return { debugName };
@@ -67,12 +67,12 @@ test.describe("DOMLayoutNode", () => {
 
 		test("formats tag only when no id or class", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const p = document.createElement("p");
 				container.appendChild(p);
-				const node = new DOMLayoutNode(p);
+				const node = new ElementLayoutNode(p);
 				const debugName = node.debugName;
 				container.remove();
 				return { debugName };
@@ -84,14 +84,14 @@ test.describe("DOMLayoutNode", () => {
 	test.describe("classification", () => {
 		test("overflow establishes a formatting context unless visible or clip", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const establishes = (overflow) => {
 					const div = document.createElement("div");
 					div.style.overflow = overflow;
 					container.appendChild(div);
-					return new DOMLayoutNode(div).establishesBlockFormattingContext;
+					return new ElementLayoutNode(div).establishesBlockFormattingContext;
 				};
 				const out = {
 					visible: establishes("visible"),
@@ -114,12 +114,12 @@ test.describe("DOMLayoutNode", () => {
 
 		test("img is a replaced element", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const img = document.createElement("img");
 				container.appendChild(img);
-				const node = new DOMLayoutNode(img);
+				const node = new ElementLayoutNode(img);
 				const isReplacedElement = node.isReplacedElement;
 				container.remove();
 				return { isReplacedElement };
@@ -129,12 +129,12 @@ test.describe("DOMLayoutNode", () => {
 
 		test("div is not a replaced element", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const div = document.createElement("div");
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const isReplacedElement = node.isReplacedElement;
 				container.remove();
 				return { isReplacedElement };
@@ -144,13 +144,13 @@ test.describe("DOMLayoutNode", () => {
 
 		test("overflow-y: scroll is scrollable", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const div = document.createElement("div");
 				div.style.overflowY = "scroll";
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const isScrollable = node.isScrollable;
 				container.remove();
 				return { isScrollable };
@@ -160,13 +160,13 @@ test.describe("DOMLayoutNode", () => {
 
 		test("explicit height means hasExplicitBlockSize", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const div = document.createElement("div");
 				div.style.height = "100px";
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const hasExplicitBlockSize = node.hasExplicitBlockSize;
 				container.remove();
 				return { hasExplicitBlockSize };
@@ -176,12 +176,12 @@ test.describe("DOMLayoutNode", () => {
 
 		test("auto height means no explicit block size", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const div = document.createElement("div");
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const hasExplicitBlockSize = node.hasExplicitBlockSize;
 				container.remove();
 				return { hasExplicitBlockSize };
@@ -191,14 +191,14 @@ test.describe("DOMLayoutNode", () => {
 
 		test("percentage height is not an explicit px length", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				container.style.height = "400px";
 				document.body.appendChild(container);
 				const div = document.createElement("div");
 				div.style.height = "50%";
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const out = {
 					hasExplicitBlockSize: node.hasExplicitBlockSize,
 					computedBlockSize: node.computedBlockSize(),
@@ -212,14 +212,14 @@ test.describe("DOMLayoutNode", () => {
 
 		test("percentage margin does not resolve to a bare pixel value", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				container.style.width = "400px";
 				document.body.appendChild(container);
 				const div = document.createElement("div");
 				div.style.marginBlockStart = "10%";
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const margin = node.marginBlockStart;
 				container.remove();
 				return { margin };
@@ -229,13 +229,13 @@ test.describe("DOMLayoutNode", () => {
 
 		test("display: flex is a flex container", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const div = document.createElement("div");
 				div.style.display = "flex";
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const isFlexContainer = node.isFlexContainer;
 				container.remove();
 				return { isFlexContainer };
@@ -245,13 +245,13 @@ test.describe("DOMLayoutNode", () => {
 
 		test("display: grid is a grid container", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const div = document.createElement("div");
 				div.style.display = "grid";
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const isGridContainer = node.isGridContainer;
 				container.remove();
 				return { isGridContainer };
@@ -261,13 +261,13 @@ test.describe("DOMLayoutNode", () => {
 
 		test("column-count: 3 is a multicol container", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const div = document.createElement("div");
 				div.style.columnCount = "3";
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const isMulticolContainer = node.isMulticolContainer;
 				container.remove();
 				return { isMulticolContainer };
@@ -277,13 +277,13 @@ test.describe("DOMLayoutNode", () => {
 
 		test("overflow: hidden sets hasOverflowHidden", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const div = document.createElement("div");
 				div.style.overflow = "hidden";
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const hasOverflowHidden = node.hasOverflowHidden;
 				container.remove();
 				return { hasOverflowHidden };
@@ -295,12 +295,12 @@ test.describe("DOMLayoutNode", () => {
 	test.describe("box model", () => {
 		test("resolves percentage block padding against the containing width", async ({ page }) => {
 			const padding = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				container.style.width = "400px";
 				container.innerHTML = '<div style="width:200px;padding-block:60% 5%"></div>';
 				document.body.appendChild(container);
-				const node = new DOMLayoutNode(container.firstElementChild);
+				const node = new ElementLayoutNode(container.firstElementChild);
 				const values = [node.paddingBlockStart, node.paddingBlockEnd];
 				container.remove();
 				return values;
@@ -310,7 +310,7 @@ test.describe("DOMLayoutNode", () => {
 
 		test("returns margin, padding, and border block-start values", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const div = document.createElement("div");
@@ -318,7 +318,7 @@ test.describe("DOMLayoutNode", () => {
 				div.style.padding = "20px";
 				div.style.border = "5px solid black";
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const marginBlockStart = node.marginBlockStart;
 				const paddingBlockStart = node.paddingBlockStart;
 				const borderBlockStart = node.borderBlockStart;
@@ -332,7 +332,7 @@ test.describe("DOMLayoutNode", () => {
 
 		test("returns margin, padding, and border block-end values", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const div = document.createElement("div");
@@ -340,7 +340,7 @@ test.describe("DOMLayoutNode", () => {
 				div.style.padding = "20px";
 				div.style.border = "5px solid black";
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const marginBlockEnd = node.marginBlockEnd;
 				const paddingBlockEnd = node.paddingBlockEnd;
 				const borderBlockEnd = node.borderBlockEnd;
@@ -354,35 +354,35 @@ test.describe("DOMLayoutNode", () => {
 	});
 
 	test.describe("children", () => {
-		test("returns DOMLayoutNode children for block children", async ({ page }) => {
+		test("returns ElementLayoutNode children for block children", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const parent = document.createElement("div");
 				parent.innerHTML = "<div>A</div><div>B</div>";
 				container.appendChild(parent);
-				const node = new DOMLayoutNode(parent);
+				const node = new ElementLayoutNode(parent);
 				const childrenLength = node.children.length;
-				const child0IsDOMLayoutNode = node.children[0] instanceof DOMLayoutNode;
-				const child1IsDOMLayoutNode = node.children[1] instanceof DOMLayoutNode;
+				const child0IsElementLayoutNode = node.children[0] instanceof ElementLayoutNode;
+				const child1IsElementLayoutNode = node.children[1] instanceof ElementLayoutNode;
 				container.remove();
-				return { childrenLength, child0IsDOMLayoutNode, child1IsDOMLayoutNode };
+				return { childrenLength, child0IsElementLayoutNode, child1IsElementLayoutNode };
 			});
 			expect(result.childrenLength).toBe(2);
-			expect(result.child0IsDOMLayoutNode).toBe(true);
-			expect(result.child1IsDOMLayoutNode).toBe(true);
+			expect(result.child0IsElementLayoutNode).toBe(true);
+			expect(result.child1IsElementLayoutNode).toBe(true);
 		});
 
 		test("skips display:none children", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const parent = document.createElement("div");
 				parent.innerHTML = '<div>A</div><div style="display:none">B</div>';
 				container.appendChild(parent);
-				const node = new DOMLayoutNode(parent);
+				const node = new ElementLayoutNode(parent);
 				const childrenLength = node.children.length;
 				container.remove();
 				return { childrenLength };
@@ -392,13 +392,13 @@ test.describe("DOMLayoutNode", () => {
 
 		test("skips script tags", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const parent = document.createElement("div");
 				parent.innerHTML = "<div>A</div><script>var x=1;</script>";
 				container.appendChild(parent);
-				const node = new DOMLayoutNode(parent);
+				const node = new ElementLayoutNode(parent);
 				const childrenLength = node.children.length;
 				container.remove();
 				return { childrenLength };
@@ -408,13 +408,13 @@ test.describe("DOMLayoutNode", () => {
 
 		test("skips style tags", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const parent = document.createElement("div");
 				parent.innerHTML = "<div>A</div><style>.x{}</style>";
 				container.appendChild(parent);
-				const node = new DOMLayoutNode(parent);
+				const node = new ElementLayoutNode(parent);
 				const childrenLength = node.children.length;
 				container.remove();
 				return { childrenLength };
@@ -422,46 +422,46 @@ test.describe("DOMLayoutNode", () => {
 			expect(result.childrenLength).toBe(1);
 		});
 
-		test("wraps mixed inline/block content with AnonymousBlockNode", async ({ page }) => {
+		test("wraps mixed inline/block content with AnonymousBlockBox", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
-				const { AnonymousBlockNode } = await import("/src/layout/anonymous-block-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
+				const { AnonymousBlockBox } = await import("/src/layout/anonymous-block-box.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const parent = document.createElement("div");
 				parent.innerHTML = "Some text <div>block</div> more text";
 				container.appendChild(parent);
-				const node = new DOMLayoutNode(parent);
+				const node = new ElementLayoutNode(parent);
 				const childrenLength = node.children.length;
-				const child0IsAnonymousBlockNode = node.children[0] instanceof AnonymousBlockNode;
-				const child1IsDOMLayoutNode = node.children[1] instanceof DOMLayoutNode;
-				const child2IsAnonymousBlockNode = node.children[2] instanceof AnonymousBlockNode;
+				const child0IsAnonymousBlockBox = node.children[0] instanceof AnonymousBlockBox;
+				const child1IsElementLayoutNode = node.children[1] instanceof ElementLayoutNode;
+				const child2IsAnonymousBlockBox = node.children[2] instanceof AnonymousBlockBox;
 				container.remove();
 				return {
 					childrenLength,
-					child0IsAnonymousBlockNode,
-					child1IsDOMLayoutNode,
-					child2IsAnonymousBlockNode,
+					child0IsAnonymousBlockBox,
+					child1IsElementLayoutNode,
+					child2IsAnonymousBlockBox,
 				};
 			});
 			expect(result.childrenLength).toBe(3);
-			expect(result.child0IsAnonymousBlockNode).toBe(true);
-			expect(result.child1IsDOMLayoutNode).toBe(true);
-			expect(result.child2IsAnonymousBlockNode).toBe(true);
+			expect(result.child0IsAnonymousBlockBox).toBe(true);
+			expect(result.child1IsElementLayoutNode).toBe(true);
+			expect(result.child2IsAnonymousBlockBox).toBe(true);
 		});
 
 		test("keeps a non-breaking space between blocks, drops collapsible white space", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
-				const { AnonymousBlockNode } = await import("/src/layout/anonymous-block-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
+				const { AnonymousBlockBox } = await import("/src/layout/anonymous-block-box.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const kinds = (html) => {
 					const parent = document.createElement("div");
 					parent.innerHTML = html;
 					container.appendChild(parent);
-					return new DOMLayoutNode(parent).children.map((child) =>
-						child instanceof AnonymousBlockNode ? "anon" : "block",
+					return new ElementLayoutNode(parent).children.map((child) =>
+						child instanceof AnonymousBlockBox ? "anon" : "block",
 					);
 				};
 				const out = {
@@ -478,22 +478,22 @@ test.describe("DOMLayoutNode", () => {
 		});
 
 		// LAY-6a: a flow-root child is block-level, so adjacent text must be
-		// wrapped in an AnonymousBlockNode instead of silently dropped.
+		// wrapped in an AnonymousBlockBox instead of silently dropped.
 		test("wraps inline text adjacent to a flow-root sibling (does not drop text)", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
-				const { AnonymousBlockNode } = await import("/src/layout/anonymous-block-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
+				const { AnonymousBlockBox } = await import("/src/layout/anonymous-block-box.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const parent = document.createElement("div");
 				parent.innerHTML = 'Some text <div style="display:flow-root">FR</div>';
 				container.appendChild(parent);
-				const node = new DOMLayoutNode(parent);
+				const node = new ElementLayoutNode(parent);
 				const children = node.children;
 				const out = {
 					count: children.length,
-					hasAnon: children.some((c) => c instanceof AnonymousBlockNode),
-					lastIsDom: children[children.length - 1] instanceof DOMLayoutNode,
+					hasAnon: children.some((c) => c instanceof AnonymousBlockBox),
+					lastIsDom: children[children.length - 1] instanceof ElementLayoutNode,
 				};
 				container.remove();
 				return out;
@@ -505,13 +505,13 @@ test.describe("DOMLayoutNode", () => {
 
 		test("classifies two flow-root siblings as pure block children", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const parent = document.createElement("div");
 				parent.innerHTML = '<div style="display:flow-root">A</div><div style="display:flow-root">B</div>';
 				container.appendChild(parent);
-				const node = new DOMLayoutNode(parent);
+				const node = new ElementLayoutNode(parent);
 				const count = node.children.length;
 				container.remove();
 				return { count };
@@ -522,13 +522,13 @@ test.describe("DOMLayoutNode", () => {
 		// LAY-6b: display:contents removes the box; its children join the parent.
 		test("unwraps display:contents and promotes its block children", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const parent = document.createElement("div");
 				parent.innerHTML = '<span style="display:contents"><div>A</div><div>B</div></span>';
 				container.appendChild(parent);
-				const node = new DOMLayoutNode(parent);
+				const node = new ElementLayoutNode(parent);
 				const out = { count: node.children.length, names: node.children.map((c) => c.debugName) };
 				container.remove();
 				return out;
@@ -542,13 +542,13 @@ test.describe("DOMLayoutNode", () => {
 		// still be enumerated, not dropped by the pure-block branch.
 		test("keeps a non-IFC inline-level child (display:ruby) in a pure-block parent", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const parent = document.createElement("div");
 				parent.innerHTML = '<span style="display:ruby">x</span>';
 				container.appendChild(parent);
-				const node = new DOMLayoutNode(parent);
+				const node = new ElementLayoutNode(parent);
 				const count = node.children.length;
 				container.remove();
 				return { count };
@@ -558,13 +558,13 @@ test.describe("DOMLayoutNode", () => {
 
 		test("does not drop inline text inside a display:contents box", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const parent = document.createElement("div");
 				parent.innerHTML = '<span style="display:contents">hi there</span>';
 				container.appendChild(parent);
-				const node = new DOMLayoutNode(parent);
+				const node = new ElementLayoutNode(parent);
 				const out = {
 					ifc: node.isInlineFormattingContext,
 					text: node.children[0]?.inlineItemsData?.textContent.trim() ?? null,
@@ -580,13 +580,13 @@ test.describe("DOMLayoutNode", () => {
 	test.describe("blockSize", () => {
 		test("returns the height of an element", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const div = document.createElement("div");
 				div.style.height = "200px";
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const blockSize = node.blockSize;
 				container.remove();
 				return { blockSize };
@@ -598,12 +598,12 @@ test.describe("DOMLayoutNode", () => {
 	test.describe("display", () => {
 		test("falls back to block for a disconnected element without throwing", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				// Never appended to the document — styles are unresolvable, so the
 				// snapshot is skipped and display reports its documented default.
 				const table = document.createElement("table");
 				table.style.display = "table";
-				const node = new DOMLayoutNode(table);
+				const node = new ElementLayoutNode(table);
 				return { connected: table.isConnected, display: node.display };
 			});
 			expect(result.connected).toBe(false);
@@ -614,13 +614,13 @@ test.describe("DOMLayoutNode", () => {
 	test.describe("isInlineFormattingContext", () => {
 		test("is true for a paragraph with text", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const p = document.createElement("p");
 				p.textContent = "Hello world";
 				container.appendChild(p);
-				const node = new DOMLayoutNode(p);
+				const node = new ElementLayoutNode(p);
 				const isInlineFormattingContext = node.isInlineFormattingContext;
 				container.remove();
 				return { isInlineFormattingContext };
@@ -630,13 +630,13 @@ test.describe("DOMLayoutNode", () => {
 
 		test("is false for a div with block children", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const div = document.createElement("div");
 				div.innerHTML = "<div>block</div>";
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const isInlineFormattingContext = node.isInlineFormattingContext;
 				container.remove();
 				return { isInlineFormattingContext };
@@ -646,12 +646,12 @@ test.describe("DOMLayoutNode", () => {
 
 		test("is false for a replaced element", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const img = document.createElement("img");
 				container.appendChild(img);
-				const node = new DOMLayoutNode(img);
+				const node = new ElementLayoutNode(img);
 				const isInlineFormattingContext = node.isInlineFormattingContext;
 				container.remove();
 				return { isInlineFormattingContext };
@@ -663,7 +663,7 @@ test.describe("DOMLayoutNode", () => {
 	test.describe("inlineItemsData", () => {
 		test("collects items with correct types for mixed inline content", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const { INLINE_TEXT, INLINE_OPEN_TAG, INLINE_CLOSE_TAG } =
 					await import("/src/measurement/collect-inlines.js");
 				const container = document.createElement("div");
@@ -671,7 +671,7 @@ test.describe("DOMLayoutNode", () => {
 				const p = document.createElement("p");
 				p.innerHTML = "Hello <em>world</em>";
 				container.appendChild(p);
-				const node = new DOMLayoutNode(p);
+				const node = new ElementLayoutNode(p);
 				const data = node.children[0].inlineItemsData;
 				const isNotNull = data !== null;
 				const textContent = data ? data.textContent : null;
@@ -691,13 +691,13 @@ test.describe("DOMLayoutNode", () => {
 
 		test("returns null for non-IFC elements", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const div = document.createElement("div");
 				div.innerHTML = "<div>block</div>";
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const isNull = node.children.every((c) => !c.isInlineNode);
 				container.remove();
 				return { isNull };
@@ -709,13 +709,13 @@ test.describe("DOMLayoutNode", () => {
 	test.describe("fragmentation properties", () => {
 		test("reads break-before", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const div = document.createElement("div");
 				div.style.breakBefore = "page";
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const breakBefore = node.breakBefore;
 				container.remove();
 				return { breakBefore };
@@ -725,13 +725,13 @@ test.describe("DOMLayoutNode", () => {
 
 		test("reads break-after", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const div = document.createElement("div");
 				div.style.breakAfter = "column";
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const breakAfter = node.breakAfter;
 				container.remove();
 				return { breakAfter };
@@ -741,13 +741,13 @@ test.describe("DOMLayoutNode", () => {
 
 		test("reads break-inside", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const div = document.createElement("div");
 				div.style.breakInside = "avoid";
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const breakInside = node.breakInside;
 				container.remove();
 				return { breakInside };
@@ -757,13 +757,13 @@ test.describe("DOMLayoutNode", () => {
 
 		test("reads orphans", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const div = document.createElement("div");
 				div.style.orphans = "3";
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const orphans = node.orphans;
 				container.remove();
 				return { orphans };
@@ -773,13 +773,13 @@ test.describe("DOMLayoutNode", () => {
 
 		test("reads widows", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const div = document.createElement("div");
 				div.style.widows = "4";
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const widows = node.widows;
 				container.remove();
 				return { widows };
@@ -789,12 +789,12 @@ test.describe("DOMLayoutNode", () => {
 
 		test("defaults orphans to 2", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const div = document.createElement("div");
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const orphans = node.orphans;
 				container.remove();
 				return { orphans };
@@ -804,12 +804,12 @@ test.describe("DOMLayoutNode", () => {
 
 		test("defaults breakBefore to auto", async ({ page }) => {
 			const result = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const container = document.createElement("div");
 				document.body.appendChild(container);
 				const div = document.createElement("div");
 				container.appendChild(div);
-				const node = new DOMLayoutNode(div);
+				const node = new ElementLayoutNode(div);
 				const breakBefore = node.breakBefore;
 				container.remove();
 				return { breakBefore };
@@ -819,17 +819,17 @@ test.describe("DOMLayoutNode", () => {
 	});
 });
 
-test.describe("AnonymousBlockNode", () => {
+test.describe("AnonymousBlockBox", () => {
 	test("has debugName [anon]", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { AnonymousBlockNode } = await import("/src/layout/anonymous-block-node.js");
+			const { AnonymousBlockBox } = await import("/src/layout/anonymous-block-box.js");
 			const container = document.createElement("div");
 			document.body.appendChild(container);
 			const parent = document.createElement("div");
 			const text = document.createTextNode("hello");
 			parent.appendChild(text);
 			container.appendChild(parent);
-			const anon = new AnonymousBlockNode(parent, [text]);
+			const anon = new AnonymousBlockBox(parent, [text]);
 			const debugName = anon.debugName;
 			container.remove();
 			return { debugName };
@@ -839,14 +839,14 @@ test.describe("AnonymousBlockNode", () => {
 
 	test("is an inline formatting context", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { AnonymousBlockNode } = await import("/src/layout/anonymous-block-node.js");
+			const { AnonymousBlockBox } = await import("/src/layout/anonymous-block-box.js");
 			const container = document.createElement("div");
 			document.body.appendChild(container);
 			const parent = document.createElement("div");
 			const text = document.createTextNode("hello");
 			parent.appendChild(text);
 			container.appendChild(parent);
-			const anon = new AnonymousBlockNode(parent, [text]);
+			const anon = new AnonymousBlockBox(parent, [text]);
 			const isInlineFormattingContext = anon.isInlineFormattingContext;
 			container.remove();
 			return { isInlineFormattingContext };
@@ -856,8 +856,8 @@ test.describe("AnonymousBlockNode", () => {
 
 	test("has neutral box model values", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { AnonymousBlockNode } = await import("/src/layout/anonymous-block-node.js");
-			const anon = new AnonymousBlockNode(document.createElement("div"), []);
+			const { AnonymousBlockBox } = await import("/src/layout/anonymous-block-box.js");
+			const anon = new AnonymousBlockBox(document.createElement("div"), []);
 			return {
 				marginBlockStart: anon.marginBlockStart,
 				marginBlockEnd: anon.marginBlockEnd,
@@ -877,8 +877,8 @@ test.describe("AnonymousBlockNode", () => {
 
 	test("has no element", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { AnonymousBlockNode } = await import("/src/layout/anonymous-block-node.js");
-			const anon = new AnonymousBlockNode(document.createElement("div"), []);
+			const { AnonymousBlockBox } = await import("/src/layout/anonymous-block-box.js");
+			const anon = new AnonymousBlockBox(document.createElement("div"), []);
 			return { elementIsNull: anon.element === null };
 		});
 		expect(result.elementIsNull).toBe(true);
@@ -886,14 +886,14 @@ test.describe("AnonymousBlockNode", () => {
 
 	test("collects inlineItemsData from child nodes", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { AnonymousBlockNode } = await import("/src/layout/anonymous-block-node.js");
+			const { AnonymousBlockBox } = await import("/src/layout/anonymous-block-box.js");
 			const container = document.createElement("div");
 			document.body.appendChild(container);
 			const parent = document.createElement("div");
 			const text = document.createTextNode("hello");
 			parent.appendChild(text);
 			container.appendChild(parent);
-			const anon = new AnonymousBlockNode(parent, [text]);
+			const anon = new AnonymousBlockBox(parent, [text]);
 			const data = anon.inlineItemsData;
 			const isNotNull = data !== null;
 			const textContent = data ? data.textContent : null;
@@ -908,7 +908,7 @@ test.describe("AnonymousBlockNode", () => {
 test.describe("box record", () => {
 	test("reads a box once per layout epoch", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 			const { FlowContext } = await import("/src/fragmentation/flow-context.js");
 			const verifyBoxes = FlowContext.verifyBoxes;
 			FlowContext.verifyBoxes = false;
@@ -928,7 +928,7 @@ test.describe("box record", () => {
 			container.innerHTML = "text that wraps over several lines<div style='height:20px'></div>";
 			document.body.appendChild(container);
 			try {
-				const node = new DOMLayoutNode(container);
+				const node = new ElementLayoutNode(container);
 				const context = new FlowContext();
 				node.context = context;
 				const anon = node.children[0];

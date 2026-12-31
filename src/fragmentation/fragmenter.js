@@ -441,7 +441,7 @@ async function loadObject(object, signal) {
 }
 
 /**
- * Walk the layout tree for the deepest DOMLayoutNode whose element
+ * Walk the layout tree for the deepest ElementLayoutNode whose element
  * contains `target`. Sets `breakBefore = "page"` on it so the next
  * main-flow iteration pushes that block to the next page. Returns
  * true when a push was actually applied.
@@ -1997,7 +1997,7 @@ export class Fragmenter extends Iterator {
 
 		if (this.#tree && !this.#measureElement) {
 			// Measurer was released — reattach it without rebuilding the tree.
-			// The tree's DOMLayoutNode wrappers still reference the same
+			// The tree's ElementLayoutNode wrappers still reference the same
 			// element objects; moving them back into the measurer restores
 			// live measurement capability.
 			this.#measurer.reattach(this.#seedConstraintSpace());

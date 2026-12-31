@@ -14,7 +14,7 @@ export {
 	INLINE_OPEN_TAG,
 	INLINE_TEXT,
 } from "./measurement/collect-inlines.js";
-export { DOMLayoutNode } from "./layout/layout-node.js";
+export { ElementLayoutNode } from "./layout/element-layout-node.js";
 export { Measurer } from "./measurement/measurer.js";
-export { AnonymousBlockNode } from "./layout/anonymous-block-node.js";
-export { FlowThreadNode } from "./layout/flow-thread-node.js";
+export { AnonymousBlockBox } from "./layout/anonymous-block-box.js";
+export { ColumnFlow } from "./layout/column-flow.js";

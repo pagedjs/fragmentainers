@@ -5,7 +5,7 @@ test.describe("Inline content layout (browser)", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position: absolute; left: -9999px; top: 0;";
@@ -14,7 +14,7 @@ test.describe("Inline content layout (browser)", () => {
 			container.innerHTML =
 				'<p style="width: 400px; font: 16px monospace; line-height: 20px; margin: 0; padding: 0;">Hello world</p>';
 			const p = container.querySelector("p");
-			const root = new DOMLayoutNode(p);
+			const root = new ElementLayoutNode(p);
 
 			const pages = createFragments(
 				root,
@@ -42,7 +42,7 @@ test.describe("Inline content layout (browser)", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position: absolute; left: -9999px; top: 0;";
@@ -51,7 +51,7 @@ test.describe("Inline content layout (browser)", () => {
 			const text = Array.from({ length: 20 }, () => "word").join(" ");
 			container.innerHTML = `<p style="width: 100px; font: 16px monospace; line-height: 20px; margin: 0; padding: 0;">${text}</p>`;
 			const p = container.querySelector("p");
-			const root = new DOMLayoutNode(p);
+			const root = new ElementLayoutNode(p);
 
 			const pages = createFragments(
 				root,
@@ -79,7 +79,7 @@ test.describe("Inline content layout (browser)", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position: absolute; left: -9999px; top: 0;";
@@ -88,7 +88,7 @@ test.describe("Inline content layout (browser)", () => {
 			const text = Array.from({ length: 80 }, () => "word").join(" ");
 			container.innerHTML = `<p style="width: 200px; font: 16px monospace; line-height: 20px; margin: 0; padding: 0;">${text}</p>`;
 			const p = container.querySelector("p");
-			const root = new DOMLayoutNode(p);
+			const root = new ElementLayoutNode(p);
 
 			const pages = createFragments(
 				root,
@@ -118,7 +118,7 @@ test.describe("Inline content layout (browser)", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 			const { BREAK_TOKEN_INLINE } = await import("/src/fragmentation/tokens.js");
 
 			const container = document.createElement("div");
@@ -128,7 +128,7 @@ test.describe("Inline content layout (browser)", () => {
 			const text = Array.from({ length: 80 }, () => "test").join(" ");
 			container.innerHTML = `<p style="width: 200px; font: 16px monospace; line-height: 20px; margin: 0; padding: 0;">${text}</p>`;
 			const p = container.querySelector("p");
-			const root = new DOMLayoutNode(p);
+			const root = new ElementLayoutNode(p);
 
 			const pages = createFragments(
 				root,
@@ -162,7 +162,7 @@ test.describe("Inline content layout (browser)", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position: absolute; left: -9999px; top: 0;";
@@ -171,7 +171,7 @@ test.describe("Inline content layout (browser)", () => {
 			container.innerHTML =
 				'<p style="width: 400px; font: 16px monospace; line-height: 20px; margin: 0; padding: 0;">Line one<br>Line two<br>Line three</p>';
 			const p = container.querySelector("p");
-			const root = new DOMLayoutNode(p);
+			const root = new ElementLayoutNode(p);
 
 			const pages = createFragments(
 				root,
@@ -199,7 +199,7 @@ test.describe("Inline content layout (browser)", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position: absolute; left: -9999px; top: 0;";
@@ -211,7 +211,7 @@ test.describe("Inline content layout (browser)", () => {
 
 			const describe = (element) => {
 				const fragments = createFragments(
-					new DOMLayoutNode(element),
+					new ElementLayoutNode(element),
 					new ConstraintSpace({
 						availableInlineSize: 400,
 						availableBlockSize: 400,
@@ -243,7 +243,7 @@ test.describe("Inline content layout (browser)", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position: absolute; left: -9999px; top: 0;";
@@ -252,7 +252,7 @@ test.describe("Inline content layout (browser)", () => {
 			const text = Array.from({ length: 40 }, () => "word").join(" ");
 			container.innerHTML = `<p style="width: 100px; font: 16px monospace; line-height: 20px; margin: 0; padding: 0;">${text}</p>`;
 			const p = container.querySelector("p");
-			const root = new DOMLayoutNode(p);
+			const root = new ElementLayoutNode(p);
 
 			const pages = createFragments(root, {
 				resolve: (index) => {
@@ -289,7 +289,7 @@ test.describe("Inline content layout (browser)", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:400px";
@@ -300,7 +300,7 @@ test.describe("Inline content layout (browser)", () => {
 			`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({
@@ -327,7 +327,7 @@ test.describe("Inline content layout (browser)", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:400px";
@@ -340,7 +340,7 @@ test.describe("Inline content layout (browser)", () => {
 			`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({
@@ -376,13 +376,13 @@ test.describe("Inline content layout (browser)", () => {
 				await import("/src/layout/layout-driver.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
 			const { BlockBreakToken } = await import("/src/fragmentation/tokens.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position: absolute; left: -9999px; top: 0;";
 			container.innerHTML = '<p style="margin: 0; padding: 10px;">Hi</p>';
 			document.body.appendChild(container);
-			const node = new DOMLayoutNode(container.firstElementChild);
+			const node = new ElementLayoutNode(container.firstElementChild);
 			const doneToken = new BlockBreakToken(node);
 			doneToken.isAtBlockEnd = true;
 			doneToken.hasSeenAllChildren = true;
@@ -409,7 +409,7 @@ test.describe("Inline content layout (browser)", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -423,7 +423,7 @@ test.describe("Inline content layout (browser)", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({
@@ -457,7 +457,7 @@ test.describe("Inline content layout (browser)", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:100px";
@@ -471,7 +471,7 @@ test.describe("Inline content layout (browser)", () => {
 				"</div>";
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			let out;
 			try {
 				// 85px fragmentainer after a 60px spacer: room for one of the two lines.
@@ -515,7 +515,7 @@ test.describe("Inline content layout (browser)", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:100px";
@@ -523,7 +523,7 @@ test.describe("Inline content layout (browser)", () => {
 			container.innerHTML = `<p style="font:16px/20px monospace;margin:0;padding:0">${box}${box}</p>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			let out;
 			try {
 				// 25px fragmentainer with nothing above: room for one 20px line, and no

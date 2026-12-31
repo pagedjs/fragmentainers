@@ -227,7 +227,7 @@ export class ContentMeasureElement extends HTMLElement {
 	 *
 	 * @param {DocumentFragment} fragment — content to inject
 	 * @param {CSSStyleSheet[]} [styles] — sheets to adopt for measurement
-	 * @returns {Element} the slot element (contentRoot) to wrap with a DOMLayoutNode
+	 * @returns {Element} the slot element (contentRoot) to wrap with an ElementLayoutNode
 	 */
 	injectFragment(fragment, styles = []) {
 		this.setupEmpty(styles);
@@ -252,7 +252,7 @@ export class ContentMeasureElement extends HTMLElement {
 
 	/**
 	 * The slot element inside the shadow root — content container.
-	 * Wrap with `new DOMLayoutNode()` to build a layout tree.
+	 * Wrap with `new ElementLayoutNode()` to build a layout tree.
 	 * @returns {HTMLSlotElement|null}
 	 */
 	get contentRoot() {

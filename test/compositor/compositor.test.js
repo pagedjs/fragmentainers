@@ -491,7 +491,7 @@ test.describe("Fragment.build", () => {
 	test("builds child fragments as cloned elements", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragment } = await import("/src/fragmentation/fragment.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px";
@@ -506,7 +506,7 @@ test.describe("Fragment.build", () => {
 			outer.appendChild(child2);
 			container.appendChild(outer);
 
-			const outerNode = new DOMLayoutNode(outer);
+			const outerNode = new ElementLayoutNode(outer);
 			const childNodes = outerNode.children;
 
 			const childFrag1 = new Fragment(childNodes[0], 20);
@@ -535,7 +535,7 @@ test.describe("Fragment.build", () => {
 	test("skips null-node children (line fragments)", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragment } = await import("/src/fragmentation/fragment.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px";
@@ -547,7 +547,7 @@ test.describe("Fragment.build", () => {
 			outer.appendChild(child);
 			container.appendChild(outer);
 
-			const outerNode = new DOMLayoutNode(outer);
+			const outerNode = new ElementLayoutNode(outer);
 			const childNodes = outerNode.children;
 
 			const lineFrag = new Fragment(null, 20);
@@ -573,7 +573,7 @@ test.describe("Fragment.build", () => {
 		const result = await page.evaluate(async () => {
 			const { Fragment } = await import("/src/fragmentation/fragment.js");
 			const { splitTextBlock } = await import("/test/fixtures/fragments.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px";
@@ -585,7 +585,7 @@ test.describe("Fragment.build", () => {
 			outer.appendChild(child);
 			container.appendChild(outer);
 
-			const outerNode = new DOMLayoutNode(outer);
+			const outerNode = new ElementLayoutNode(outer);
 			const childNodes = outerNode.children;
 
 			const childFrag = splitTextBlock(childNodes[0], 50);
@@ -610,7 +610,7 @@ test.describe("Fragment.build", () => {
 		const result = await page.evaluate(async () => {
 			const { Fragment } = await import("/src/fragmentation/fragment.js");
 			const { splitTextBlock } = await import("/test/fixtures/fragments.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px";
@@ -623,7 +623,7 @@ test.describe("Fragment.build", () => {
 			outer.appendChild(child);
 			container.appendChild(outer);
 
-			const outerNode = new DOMLayoutNode(outer);
+			const outerNode = new ElementLayoutNode(outer);
 			const childNodes = outerNode.children;
 
 			const childFrag = splitTextBlock(childNodes[0], 50);
@@ -649,7 +649,7 @@ test.describe("Fragment.build", () => {
 		const result = await page.evaluate(async () => {
 			const { Fragment } = await import("/src/fragmentation/fragment.js");
 			const { splitTextBlock } = await import("/test/fixtures/fragments.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px";
@@ -663,7 +663,7 @@ test.describe("Fragment.build", () => {
 			outer.appendChild(child);
 			container.appendChild(outer);
 
-			const outerNode = new DOMLayoutNode(outer);
+			const outerNode = new ElementLayoutNode(outer);
 			const childNodes = outerNode.children;
 
 			const childFrag = splitTextBlock(childNodes[0], 50);
@@ -693,7 +693,7 @@ test.describe("Fragment.build", () => {
 			const { Fragment } = await import("/src/fragmentation/fragment.js");
 			const { BlockBreakToken } = await import("/src/fragmentation/tokens.js");
 			const { splitTextBlock } = await import("/test/fixtures/fragments.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px";
@@ -710,7 +710,7 @@ test.describe("Fragment.build", () => {
 			root.appendChild(section);
 			container.appendChild(root);
 
-			const rootNode = new DOMLayoutNode(root);
+			const rootNode = new ElementLayoutNode(root);
 			const sectionNode = rootNode.children[0];
 			const wrapperNode = sectionNode.children[0];
 			const paragraphNode = wrapperNode.children[0];
@@ -759,7 +759,7 @@ test.describe("Fragment.build", () => {
 		const result = await page.evaluate(async () => {
 			const { Fragment } = await import("/src/fragmentation/fragment.js");
 			const { splitTextBlock } = await import("/test/fixtures/fragments.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px";
@@ -772,7 +772,7 @@ test.describe("Fragment.build", () => {
 			outer.appendChild(child);
 			container.appendChild(outer);
 
-			const outerNode = new DOMLayoutNode(outer);
+			const outerNode = new ElementLayoutNode(outer);
 			const childNodes = outerNode.children;
 
 			const childFrag = splitTextBlock(childNodes[0], 50);
@@ -800,7 +800,7 @@ test.describe("Fragment.build", () => {
 		const result = await page.evaluate(async () => {
 			const { Fragment } = await import("/src/fragmentation/fragment.js");
 			const { splitTextBlock } = await import("/test/fixtures/fragments.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px";
@@ -813,7 +813,7 @@ test.describe("Fragment.build", () => {
 			outer.appendChild(child);
 			container.appendChild(outer);
 
-			const outerNode = new DOMLayoutNode(outer);
+			const outerNode = new ElementLayoutNode(outer);
 			const childNodes = outerNode.children;
 			void childNodes[0].breakBefore;
 
@@ -843,7 +843,7 @@ test.describe("Fragment.build", () => {
 	}) => {
 		const result = await page.evaluate(async () => {
 			const { Fragment } = await import("/src/fragmentation/fragment.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px";
@@ -856,7 +856,7 @@ test.describe("Fragment.build", () => {
 			outer.appendChild(child);
 			container.appendChild(outer);
 
-			const outerNode = new DOMLayoutNode(outer);
+			const outerNode = new ElementLayoutNode(outer);
 			const childNodes = outerNode.children;
 
 			const childFrag = new Fragment(childNodes[0], 50);
@@ -880,7 +880,7 @@ test.describe("Fragment.build", () => {
 	}) => {
 		const result = await page.evaluate(async () => {
 			const { Fragment } = await import("/src/fragmentation/fragment.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px";
@@ -892,7 +892,7 @@ test.describe("Fragment.build", () => {
 			outer.appendChild(child);
 			container.appendChild(outer);
 
-			const outerNode = new DOMLayoutNode(outer);
+			const outerNode = new ElementLayoutNode(outer);
 			const childNodes = outerNode.children;
 
 			const childFrag = new Fragment(childNodes[0], 50);
@@ -915,7 +915,7 @@ test.describe("Fragment.build", () => {
 	}) => {
 		const result = await page.evaluate(async () => {
 			const { Fragment } = await import("/src/fragmentation/fragment.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px";
@@ -928,7 +928,7 @@ test.describe("Fragment.build", () => {
 			outer.appendChild(child);
 			container.appendChild(outer);
 
-			const outerNode = new DOMLayoutNode(outer);
+			const outerNode = new ElementLayoutNode(outer);
 			const childNodes = outerNode.children;
 
 			const childFrag = new Fragment(childNodes[0], 50);
@@ -1081,14 +1081,14 @@ test.describe("block-start decorations across fragmentainers", () => {
 		const result = await page.evaluate(async () => {
 			const { Fragment } = await import("/src/fragmentation/fragment.js");
 			const { BlockBreakToken } = await import("/src/fragmentation/tokens.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const host = document.createElement("div");
 			host.style.cssText = "position:absolute;left:-9999px";
 			host.innerHTML = "<section><p>Alpha</p><p>Beta</p></section>";
 			document.body.appendChild(host);
 
-			const rootNode = new DOMLayoutNode(host);
+			const rootNode = new ElementLayoutNode(host);
 			const sectionNode = rootNode.children[0];
 			const [alpha, beta] = sectionNode.children;
 

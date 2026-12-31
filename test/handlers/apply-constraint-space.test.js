@@ -1,20 +1,20 @@
 import { test, expect } from "../browser-fixture.js";
 
-// Records hook calls in order: the constraint space must reach FragmentFlow.prepareFragmentainer
+// Records hook calls in order: the constraint space must reach ParallelFlow.prepareFragmentainer
 // before the setup reflow and before each fragmentainer's layout.
-test.describe("FragmentFlow.prepareFragmentainer hook", () => {
+test.describe("ParallelFlow.prepareFragmentainer hook", () => {
 	test("fires with the seeded width before the setup reflow and again per fragmentainer", async ({
 		page,
 	}) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
-			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
+			const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
 
 			const calls = [];
 			class Probe extends LayoutHandler {
-				#flow = new FragmentFlow(this.context, {
+				#flow = new ParallelFlow(this.context, {
 					prepareFragmentainer({ constraintSpace: cs, constraints }) {
 						calls.push(["apply", cs.availableInlineSize, constraints !== null]);
 					},
@@ -69,13 +69,13 @@ test.describe("FragmentFlow.prepareFragmentainer hook", () => {
 	test("seeds setup with the flow's start index", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
-			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
+			const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
 
 			const calls = [];
 			class Probe extends LayoutHandler {
-				#flow = new FragmentFlow(this.context, {
+				#flow = new ParallelFlow(this.context, {
 					prepareFragmentainer({ constraintSpace: cs }) {
 						calls.push(cs.availableInlineSize);
 					},
@@ -113,13 +113,13 @@ test.describe("FragmentFlow.prepareFragmentainer hook", () => {
 	test("gives a region flow no seed and the region width per fragmentainer", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
-			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
+			const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
 			const { RegionResolver } = await import("/src/resolvers/region-resolver.js");
 
 			const calls = [];
 			class Probe extends LayoutHandler {
-				#flow = new FragmentFlow(this.context, {
+				#flow = new ParallelFlow(this.context, {
 					prepareFragmentainer({ constraintSpace: cs }) {
 						calls.push(["apply", cs.availableInlineSize]);
 					},
@@ -173,13 +173,13 @@ test.describe("FragmentFlow.prepareFragmentainer hook", () => {
 	test("seeds a reattached measurer", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
-			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
+			const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
 
 			const calls = [];
 			class Probe extends LayoutHandler {
-				#flow = new FragmentFlow(this.context, {
+				#flow = new ParallelFlow(this.context, {
 					prepareFragmentainer({ constraintSpace: cs }) {
 						calls.push(["apply", cs.availableInlineSize]);
 					},

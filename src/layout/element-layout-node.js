@@ -11,7 +11,7 @@ import {
 	isReplacedElement,
 	MIN_CHILDREN_FOR_ESTIMATE,
 } from "./layout-helpers.js";
-import { AnonymousBlockNode } from "./anonymous-block-node.js";
+import { AnonymousBlockBox } from "./anonymous-block-box.js";
 import { flowAxes, HORIZONTAL_AXES } from "./flow-axes.js";
 import { LayoutNode } from "./layout-node-base.js";
 import { boxValue } from "../measurement/box-tree.js";
@@ -108,9 +108,9 @@ function edgeRow(nodes, step) {
  * Read-only LayoutNode wrapper that resolves and caches a DOM element's
  * computed styles on demand.
  *
- * @returns {DOMLayoutNode} DOM-backed layout node
+ * @returns {ElementLayoutNode} DOM-backed layout node
  */
-export class DOMLayoutNode extends LayoutNode {
+export class ElementLayoutNode extends LayoutNode {
 	#element;
 	/** @type {LayoutNode|null} */
 	#parent;
@@ -1016,7 +1016,7 @@ export class DOMLayoutNode extends LayoutNode {
 		if (isInlineFormattingContext) {
 			// Inline-level content only: one anonymous block box holds it all
 			// (CSS 2.1 §9.2.1.1), and this element stays a block container.
-			this.#children = [this.#childNode(new AnonymousBlockNode(this.element, childNodes, this))];
+			this.#children = [this.#childNode(new AnonymousBlockBox(this.element, childNodes, this))];
 			return this.#children;
 		}
 
@@ -1034,18 +1034,18 @@ export class DOMLayoutNode extends LayoutNode {
 				if (kinds[i] === BLOCK_LEVEL) {
 					if (inlineGroup.length > 0) {
 						this.#children.push(
-							this.#childNode(new AnonymousBlockNode(this.element, inlineGroup, this)),
+							this.#childNode(new AnonymousBlockBox(this.element, inlineGroup, this)),
 						);
 						inlineGroup = [];
 					}
-					this.#children.push(this.#childNode(new DOMLayoutNode(child, this)));
+					this.#children.push(this.#childNode(new ElementLayoutNode(child, this)));
 				} else if (kinds[i] === INLINE_LEVEL) {
 					inlineGroup.push(child);
 				}
 			}
 			if (inlineGroup.length > 0) {
 				this.#children.push(
-					this.#childNode(new AnonymousBlockNode(this.element, inlineGroup, this)),
+					this.#childNode(new AnonymousBlockBox(this.element, inlineGroup, this)),
 				);
 			}
 		} else {
@@ -1057,7 +1057,7 @@ export class DOMLayoutNode extends LayoutNode {
 			for (let i = 0; i < childNodes.length; i++) {
 				const child = childNodes[i];
 				if (child.nodeType === Node.ELEMENT_NODE && kinds[i] !== SKIPPED) {
-					this.#children.push(this.#childNode(new DOMLayoutNode(child, this)));
+					this.#children.push(this.#childNode(new ElementLayoutNode(child, this)));
 				}
 			}
 		}
@@ -1079,7 +1079,7 @@ export class DOMLayoutNode extends LayoutNode {
 
 	/**
 	 * Discard structure-dependent snapshots after this element's children
-	 * change. The DOMLayoutNode itself stays stable so existing break tokens
+	 * change. The ElementLayoutNode itself stays stable so existing break tokens
 	 * can still identify it when layout resumes.
 	 */
 	invalidateStructure() {

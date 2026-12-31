@@ -148,17 +148,17 @@ test.describe("layoutNode()", () => {
 	test("does not see the content of a parallel flow", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter, LayoutHandler, REMOVED } = await import("/src/index.js");
-			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const note = document.createElement("div");
 			note.innerHTML = "<section><b style=\"display:block;height:20px\"></b></section>";
 			document.body.append(note);
 			const offered = [];
 			class Notes extends LayoutHandler {
-				#flow = new FragmentFlow(this.context, {
+				#flow = new ParallelFlow(this.context, {
 					extractChildren: () => {
-						const node = new DOMLayoutNode(note);
+						const node = new ElementLayoutNode(note);
 						node.context = this.context;
 						return { children: [node], pushForward: [] };
 					},
@@ -383,17 +383,17 @@ test.describe("Handler reservations and renderFragment", () => {
 		expect(pages).toEqual([[30, 70, 0], [30, 0]]);
 	});
 
-	test("runs renderFragment, FragmentFlow.compose, then afterRender and skips renderFragment on blank pages", async ({ page }) => {
+	test("runs renderFragment, ParallelFlow.compose, then afterRender and skips renderFragment on blank pages", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
-			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
+			const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
 			const { PageResolver } = await import("/src/resolvers/page-resolver.js");
 
 			const calls = [];
 			let attempt = 0;
 			class First extends LayoutHandler {
-				#flow = new FragmentFlow(this.context, {
+				#flow = new ParallelFlow(this.context, {
 					getMaxBlockSize: () => 10,
 					extractChildren: () => ({ children: [], pushForward: [] }),
 					compose: () => calls.push("flow-compose"),
@@ -576,18 +576,18 @@ test.describe("Pages after the end of the main flow", () => {
 	test("pass a complete break token and lay out the parallel flow when handlers reserve every page", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
-			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const note = document.createElement("div");
 			note.innerHTML = "<p style=\"height:60px;margin:0\"></p>".repeat(3);
 			document.body.append(note);
 			const tokens = [];
 			class Notes extends LayoutHandler {
-				#flow = new FragmentFlow(this.context, {
+				#flow = new ParallelFlow(this.context, {
 					getMaxBlockSize: ({ breakToken }) => (breakToken?.isComplete ? 120 : 60),
 					extractChildren: () => {
-						const node = new DOMLayoutNode(note);
+						const node = new ElementLayoutNode(note);
 						node.context = this.context;
 						return { children: [node], pushForward: [] };
 					},
@@ -949,15 +949,15 @@ test.describe("Source restoration and SourceStamps", () => {
 });
 
 test.describe("Measurement release", () => {
-	test("releases FragmentFlow once per attachment across completion, early exit, rebuild and destruction", async ({ page }) => {
+	test("releases ParallelFlow once per attachment across completion, early exit, rebuild and destruction", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
-			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
+			const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
 
 			let releases = 0;
 			class Probe extends LayoutHandler {
-				#flow = new FragmentFlow(this.context, {
+				#flow = new ParallelFlow(this.context, {
 					releaseMeasurement() {
 						releases++;
 					},

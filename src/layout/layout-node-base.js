@@ -7,16 +7,8 @@ import { collectThroughMarginEnd } from "./margin-collapsing.js";
 const EMPTY_STYLE_MAP = Object.freeze({ get: () => null });
 
 /**
- * Abstract base class for layout nodes. Implements the full LayoutNode
- * interface as getters with neutral defaults — the interface becomes real
- * code rather than a JSDoc typedef. Concrete node classes (`DOMLayoutNode`,
- * `AnonymousBlockNode`, `FlowThreadNode`) extend this and override only the
- * getters where the default is incorrect.
- *
- * Layout algorithms only read from LayoutNode — nodes are treated as
- * immutable style/structure snapshots. Subclasses are free to add setters
- * (e.g. `DOMLayoutNode.setChildren`) for flow-thread / anonymous-box
- * wrapping, but those are outside the base interface.
+ * Base class for the layout tree. Algorithms read each node as a snapshot
+ * of its style and children. Subclasses override the neutral defaults.
  *
  * @returns {LayoutNode} Layout node with neutral defaults
  */
@@ -322,7 +314,7 @@ export class LayoutNode {
 	get breakInside() {
 		return "auto";
 	}
-	// "slice" matches BOX_DECORATION_SLICE in layout-node.js — kept as a
+	// "slice" matches BOX_DECORATION_SLICE in element-layout-node.js — kept as a
 	// literal here so the base class has no dependency on that module.
 	get boxDecorationBreak() {
 		return "slice";
@@ -376,11 +368,11 @@ export class LayoutNode {
 		return "balance";
 	}
 	/**
-	 * Whether this is an anonymous flow thread standing in for a container's
+	 * Whether this is an anonymous column flow standing in for a container's
 	 * children, with no box of its own.
 	 * @returns {boolean}
 	 */
-	get isFlowThread() {
+	get isColumnFlow() {
 		return false;
 	}
 	/**

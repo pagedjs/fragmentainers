@@ -67,7 +67,7 @@ const DEFAULTS = {
 };
 
 /**
- * Create a block-level layout node.
+ * Create a block-level box.
  *
  * The box is auto-height unless `specifiedBlockSize` is given: `blockSize`
  * is the measured (content-derived) size, while `computedBlockSize()` and

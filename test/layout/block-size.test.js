@@ -339,14 +339,14 @@ test.describe("Specified block-size under fragmentation", () => {
 
 	test("block-size limits resolve to border-box px", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 			const container = document.createElement("div");
 			container.innerHTML = `
 				<div style="height: 100px; min-height: 20px; max-height: 150px; padding: 5px 0; border: 1px solid"></div>
 				<div style="height: 100px; min-height: 20px; padding: 5px 0; box-sizing: border-box"></div>
 				<div style="min-height: 50%; max-height: none"></div>`;
 			document.body.appendChild(container);
-			const limits = [...container.children].map((el) => new DOMLayoutNode(el).blockSizeLimits());
+			const limits = [...container.children].map((el) => new ElementLayoutNode(el).blockSizeLimits());
 			container.remove();
 			return limits;
 		});
@@ -695,12 +695,12 @@ test.describe("Specified block-size under fragmentation", () => {
 		page,
 	}) => {
 		const result = await page.evaluate(async () => {
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 			const { getLayoutAlgorithm } = await import("/src/layout/layout-driver.js");
 			const container = document.createElement("div");
 			container.innerHTML = "<p>Hello <em>world</em></p>";
 			document.body.appendChild(container);
-			const p = new DOMLayoutNode(container.firstElementChild);
+			const p = new ElementLayoutNode(container.firstElementChild);
 			const out = {
 				algorithm: getLayoutAlgorithm(p).name,
 				childCount: p.children.length,

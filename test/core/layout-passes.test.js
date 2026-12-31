@@ -1505,9 +1505,9 @@ test.describe("Fragmenter layout passes", () => {
 function layOutNotes(page, { grow, invalidate }) {
 	return page.evaluate(async ({ grow, invalidate }) => {
 		const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
-		const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
+		const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
 		const { LayoutHandler } = await import("/src/handlers/handler.js");
-		const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+		const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 		const ids = ["a", "b", "c", "d"];
 		const holds = (fragment, element) =>
@@ -1522,7 +1522,7 @@ function layOutNotes(page, { grow, invalidate }) {
 
 			init() {
 				const holdsRef = (fragment, call) => holds(fragment, call);
-				this.#flow = new FragmentFlow(this.context, {
+				this.#flow = new ParallelFlow(this.context, {
 					getMaxBlockSize: () => 50,
 					getReservation: ({ fragment }) => fragment.blockSize,
 					extractChildren: ({ fragment }) => {
@@ -1548,7 +1548,7 @@ function layOutNotes(page, { grow, invalidate }) {
 					body.style.cssText = "height:var(--note-height, 10px);margin:0";
 					body.textContent = id;
 					this.#host.appendChild(body);
-					const node = new DOMLayoutNode(body);
+					const node = new ElementLayoutNode(body);
 					node.context = this.context;
 					this.#notes.set(id, { body, node });
 				}

@@ -95,7 +95,7 @@ test.describe("Inline break offset normalization", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 			const { measureLines } = await import("/src/measurement/line-box.js");
 
 			const originalLang = document.documentElement.lang;
@@ -144,7 +144,7 @@ test.describe("Inline break offset normalization", () => {
 			container.appendChild(layoutP);
 			void layoutP.offsetHeight;
 
-			const root = new DOMLayoutNode(layoutP);
+			const root = new ElementLayoutNode(layoutP);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({

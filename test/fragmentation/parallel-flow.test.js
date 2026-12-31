@@ -2,14 +2,14 @@ import { test, expect } from "../browser-fixture.js";
 
 async function runBoundedFlow(page, { html, caps = [200], replayAt = null }) {
 	return page.evaluate(async ({ html, caps, replayAt }) => {
-		const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
-		const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+		const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
+		const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 		const container = document.createElement("div");
 		container.style.cssText = "position:absolute;left:-9999px;width:400px;font:16px/20px monospace";
 		container.innerHTML = html;
 		document.body.appendChild(container);
-		const flow = new FragmentFlow();
-		const nodes = Array.from(container.children, (element) => new DOMLayoutNode(element));
+		const flow = new ParallelFlow();
+		const nodes = Array.from(container.children, (element) => new ElementLayoutNode(element));
 		const source = container.textContent.replace(/\s+/g, "");
 		flow.enqueue(nodes);
 		const pages = [];
@@ -68,11 +68,11 @@ function expectConservedFlow(result) {
 	expect(result.replayChecks.every(Boolean)).toBe(true);
 }
 
-test.describe("FragmentFlow", () => {
+test.describe("ParallelFlow", () => {
 	test("empty queue produces an empty fragment and null break token", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
-			const flow = new FragmentFlow();
+			const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
+			const flow = new ParallelFlow();
 			const r = flow.layoutFragmentainer({ availableInlineSize: 400, availableBlockSize: 300 });
 			return { blockSize: r.fragment.blockSize, breakToken: r.breakToken, rejectedNode: r.rejectedNode };
 		});
@@ -83,16 +83,16 @@ test.describe("FragmentFlow", () => {
 
 	test("single queue item that fits lays out in one page", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:400px";
 			container.innerHTML = '<div style="height:80px;overflow:hidden;margin:0;padding:0">A</div>';
 			document.body.appendChild(container);
 
-			const flow = new FragmentFlow();
-			flow.enqueue([new DOMLayoutNode(container.firstElementChild)]);
+			const flow = new ParallelFlow();
+			flow.enqueue([new ElementLayoutNode(container.firstElementChild)]);
 			const r = flow.layoutFragmentainer({ availableInlineSize: 400, availableBlockSize: 300 });
 
 			container.remove();
@@ -109,8 +109,8 @@ test.describe("FragmentFlow", () => {
 
 	test("queue taller than cap splits across calls via break token carryover", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:400px";
@@ -119,10 +119,10 @@ test.describe("FragmentFlow", () => {
 				'<div style="height:200px;overflow:hidden;margin:0;padding:0">B</div>';
 			document.body.appendChild(container);
 
-			const flow = new FragmentFlow();
+			const flow = new ParallelFlow();
 			flow.enqueue([
-				new DOMLayoutNode(container.children[0]),
-				new DOMLayoutNode(container.children[1]),
+				new ElementLayoutNode(container.children[0]),
+				new ElementLayoutNode(container.children[1]),
 			]);
 
 			const r1 = flow.layoutFragmentainer({ availableInlineSize: 400, availableBlockSize: 250 });
@@ -162,8 +162,8 @@ test.describe("FragmentFlow", () => {
 
 	test("break-inside: avoid item that doesn't fit is signaled as rejectedNode", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:400px";
@@ -172,9 +172,9 @@ test.describe("FragmentFlow", () => {
 				'<div style="height:400px;break-inside:avoid;margin:0;padding:0">too tall</div>';
 			document.body.appendChild(container);
 
-			const flow = new FragmentFlow();
-			const fillerNode = new DOMLayoutNode(container.children[0]);
-			const tallNode = new DOMLayoutNode(container.children[1]);
+			const flow = new ParallelFlow();
+			const fillerNode = new ElementLayoutNode(container.children[0]);
+			const tallNode = new ElementLayoutNode(container.children[1]);
 			flow.enqueue([fillerNode, tallNode]);
 
 			const r = flow.layoutFragmentainer({ availableInlineSize: 400, availableBlockSize: 300 });
@@ -189,16 +189,16 @@ test.describe("FragmentFlow", () => {
 
 	test("destroy() clears queue and break token", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:400px";
 			container.innerHTML = '<div style="height:200px;overflow:hidden;margin:0;padding:0">A</div>';
 			document.body.appendChild(container);
 
-			const flow = new FragmentFlow();
-			flow.enqueue([new DOMLayoutNode(container.firstElementChild)]);
+			const flow = new ParallelFlow();
+			flow.enqueue([new ElementLayoutNode(container.firstElementChild)]);
 			flow.layoutFragmentainer({ availableInlineSize: 400, availableBlockSize: 100 });
 			const hadTokenBefore = flow.breakToken !== null;
 			flow.destroy();
@@ -218,8 +218,8 @@ test.describe("FragmentFlow", () => {
 
 	test("queue is append-only across calls", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:400px";
@@ -229,13 +229,13 @@ test.describe("FragmentFlow", () => {
 				'<div style="height:80px;margin:0;padding:0">C</div>';
 			document.body.appendChild(container);
 
-			const flow = new FragmentFlow();
-			flow.enqueue([new DOMLayoutNode(container.children[0])]);
+			const flow = new ParallelFlow();
+			flow.enqueue([new ElementLayoutNode(container.children[0])]);
 			const r1 = flow.layoutFragmentainer({ availableInlineSize: 400, availableBlockSize: 300 });
 
 			flow.enqueue([
-				new DOMLayoutNode(container.children[1]),
-				new DOMLayoutNode(container.children[2]),
+				new ElementLayoutNode(container.children[1]),
+				new ElementLayoutNode(container.children[2]),
 			]);
 			const r2 = flow.layoutFragmentainer({ availableInlineSize: 400, availableBlockSize: 300 });
 
@@ -297,16 +297,16 @@ test.describe("FragmentFlow", () => {
 	test("Fragmenter settles a handler flow's early break and drains it without losing content", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
-			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
+			const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 			class ScoredFlow extends LayoutHandler {
 				#flow;
 				#host;
 
 				init() {
 					const context = this.context;
-					this.#flow = new FragmentFlow(context, {
+					this.#flow = new ParallelFlow(context, {
 						getMaxBlockSize() {
 							return 200;
 						},
@@ -322,7 +322,7 @@ test.describe("FragmentFlow", () => {
 					this.#host.innerHTML = `<div><div style="height:100px">A</div>
 						<div style="height:100px">B</div><div style="height:100px;break-before:avoid">C</div></div>`;
 					document.body.appendChild(this.#host);
-					const node = new DOMLayoutNode(this.#host.firstElementChild);
+					const node = new ElementLayoutNode(this.#host.firstElementChild);
 					node.context = context;
 					this.#flow.enqueue([node]);
 				}
@@ -377,9 +377,9 @@ test.describe("FragmentFlow", () => {
 	test("a body taller than the page starts beside its anchor in a padded box", async ({ page }) => {
 		const pages = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
-			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
+			const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 			const host = document.createElement("div");
 			host.innerHTML = `<div>${"<div style='height:20px'>n</div>".repeat(12)}</div>`;
 			document.body.appendChild(host);
@@ -388,9 +388,9 @@ test.describe("FragmentFlow", () => {
 				#flow;
 
 				init() {
-					const node = new DOMLayoutNode(host.firstElementChild);
+					const node = new ElementLayoutNode(host.firstElementChild);
 					node.context = this.context;
-					this.#flow = new FragmentFlow(this.context, {
+					this.#flow = new ParallelFlow(this.context, {
 						getMaxBlockSize: ({ constraintSpace }) => constraintSpace.availableBlockSize,
 						extractChildren: ({ fragment, breakToken }) => ({
 							children: breakToken === null && fragment.blockSize > 0 ? [node] : [],

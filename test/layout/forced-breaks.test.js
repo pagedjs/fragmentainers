@@ -5,7 +5,7 @@ test.describe("Phase 8: Forced breaks", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -15,7 +15,7 @@ test.describe("Phase 8: Forced breaks", () => {
         <div style="height:50px;margin:0;padding:0"></div>
       </div>`;
 			document.body.appendChild(container);
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 
 			const pages = createFragments(
 				root,
@@ -54,7 +54,7 @@ test.describe("Phase 8: Forced breaks", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -63,7 +63,7 @@ test.describe("Phase 8: Forced breaks", () => {
         <div style="height:50px;break-before:column;margin:0;padding:0"></div>
       </div>`;
 			document.body.appendChild(container);
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 
 			const pages = createFragments(
 				root,
@@ -87,7 +87,7 @@ test.describe("Phase 8: Forced breaks", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -96,7 +96,7 @@ test.describe("Phase 8: Forced breaks", () => {
         <div style="height:50px;break-before:page;margin:0;padding:0"></div>
       </div>`;
 			document.body.appendChild(container);
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 
 			const pages = createFragments(
 				root,
@@ -120,7 +120,7 @@ test.describe("Phase 8: Forced breaks", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -130,7 +130,7 @@ test.describe("Phase 8: Forced breaks", () => {
         <div style="height:50px;margin:0;padding:0"></div>
       </div>`;
 			document.body.appendChild(container);
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 
 			const pages = createFragments(
 				root,
@@ -163,7 +163,7 @@ test.describe("Phase 8: Forced breaks", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -172,7 +172,7 @@ test.describe("Phase 8: Forced breaks", () => {
         <div style="height:50px;margin:0;padding:0"></div>
       </div>`;
 			document.body.appendChild(container);
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 
 			const pages = createFragments(
 				root,
@@ -201,7 +201,7 @@ test.describe("Phase 8: Forced breaks", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -210,7 +210,7 @@ test.describe("Phase 8: Forced breaks", () => {
         <div style="height:50px;break-after:page;margin:0;padding:0"></div>
       </div>`;
 			document.body.appendChild(container);
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 
 			const pages = createFragments(
 				root,
@@ -234,7 +234,7 @@ test.describe("Phase 8: Forced breaks", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -245,7 +245,7 @@ test.describe("Phase 8: Forced breaks", () => {
         <div style="height:50px;margin:0;padding:0"></div>
       </div>`;
 			document.body.appendChild(container);
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 
 			const pages = createFragments(
 				root,
@@ -278,7 +278,7 @@ test.describe("Phase 8: Forced breaks", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -287,7 +287,7 @@ test.describe("Phase 8: Forced breaks", () => {
         <div style="height:50px;break-before:avoid;margin:0;padding:0"></div>
       </div>`;
 			document.body.appendChild(container);
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 
 			const pages = createFragments(
 				root,

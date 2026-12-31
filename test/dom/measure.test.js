@@ -265,14 +265,14 @@ test.describe("measureItemLines", () => {
 	]) {
 		test(`counts ${label}`, async ({ page }) => {
 			const measured = await page.evaluate(async (html) => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const style = document.createElement("style");
 				style.textContent = 'q::before { content: none; } q::after { content: " fourteen-chars twelve-chars"; }';
 				const p = document.createElement("p");
 				p.style.cssText = "font: 16px/24px monospace; width: 180px; margin: 0;";
 				p.innerHTML = html;
 				document.body.append(style, p);
-				return new DOMLayoutNode(p).children[0].measureLines().count;
+				return new ElementLayoutNode(p).children[0].measureLines().count;
 			}, html);
 			expect(measured).toBe(count);
 		});
@@ -451,13 +451,13 @@ test.describe("createMeasurer", () => {
 					for (const width of [200, 230, 260, 290, 320]) {
 						const { createMeasurer, measureLines } = await import("/src/measurement/line-box.js");
 						const { INLINE_TEXT } = await import("/src/measurement/collect-inlines.js");
-						const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+						const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 						const p = document.createElement("p");
 						p.style.cssText = `font: 16px/24px serif; width: ${width}px; margin: 0; ${sourceStyle}`;
 						p.innerHTML = sourceHTML;
 						document.body.appendChild(p);
 
-						const { items, textContent } = new DOMLayoutNode(p).children[0].inlineItemsData;
+						const { items, textContent } = new ElementLayoutNode(p).children[0].inlineItemsData;
 						const { boundaries } = measureLines(p);
 						const measurer = createMeasurer();
 						// The space a line wraps at reports on the next line; layout
@@ -494,12 +494,12 @@ test.describe("createMeasurer", () => {
 		async function boxLineStarts(page, html) {
 			return page.evaluate(async (sourceHTML) => {
 				const { createMeasurer, measureLines } = await import("/src/measurement/line-box.js");
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const p = document.createElement("p");
 				p.style.cssText = "font: 20px/20px monospace; width: 110px; margin: 0;";
 				p.innerHTML = sourceHTML;
 				document.body.appendChild(p);
-				const { items, textContent } = new DOMLayoutNode(p).children[0].inlineItemsData;
+				const { items, textContent } = new ElementLayoutNode(p).children[0].inlineItemsData;
 				const { boundaries } = measureLines(p);
 				const measurer = createMeasurer();
 				const starts = [];
@@ -573,7 +573,7 @@ test.describe("createMeasurer", () => {
 
 		test("ends a line after its lowest text and before a large glyph on the next", async ({ page }) => {
 			const nextLine = await page.evaluate(async () => {
-				const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+				const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 				const p = document.createElement("p");
 				p.style.cssText = "font: 16px/20px monospace; width: 210px; margin: 0;";
 				p.innerHTML =
@@ -581,7 +581,7 @@ test.describe("createMeasurer", () => {
 					'<span style="vertical-align:bottom">bottom aligned text</span> ' +
 					'<span style="font-size:40px;line-height:0">next</span>';
 				document.body.append(p);
-				const node = new DOMLayoutNode(p).children[0];
+				const node = new ElementLayoutNode(p).children[0];
 				const offset = node.measurer.offsetAtLine(node.measuredItems, node.lineBoundaries(), 1);
 				return node.inlineItemsData.textContent.slice(offset).trim();
 			});

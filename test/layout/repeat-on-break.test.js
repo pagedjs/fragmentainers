@@ -62,13 +62,13 @@ test("repeats a header in page spaces from a custom resolver", async ({ page }) 
 
 test("groups made with display repeat only with break-inside: avoid", async ({ page }) => {
 	const roles = await page.evaluate(async () => {
-		const { DOMLayoutNode } = await import("/src/layout.js");
+		const { ElementLayoutNode } = await import("/src/layout.js");
 		const roles = (style) => {
 			const table = document.createElement("table");
 			table.innerHTML = `<tbody style="display: table-header-group; ${style}"></tbody>
 				<tbody style="display: table-footer-group; ${style}"></tbody>`;
 			document.body.append(table);
-			return new DOMLayoutNode(table).children.map((child) => child.repeatOnBreak);
+			return new ElementLayoutNode(table).children.map((child) => child.repeatOnBreak);
 		};
 		return [roles(""), roles("break-inside: avoid")];
 	});

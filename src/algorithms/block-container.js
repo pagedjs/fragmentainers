@@ -23,7 +23,7 @@ import {
 	isBetterBreak,
 	applyBreakInsideAvoid,
 } from "../fragmentation/break-scoring.js";
-import { BOX_DECORATION_CLONE } from "../layout/layout-node.js";
+import { BOX_DECORATION_CLONE } from "../layout/element-layout-node.js";
 import { MarginState, firstThroughCollapseChild, isSelfCollapsing } from "../layout/margin-collapsing.js";
 import { hasFloat } from "../measurement/used-content.js";
 

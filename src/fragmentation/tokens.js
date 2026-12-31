@@ -325,8 +325,8 @@ export class InlineBreakToken extends BreakToken {
  * node. `taken` records the tokens already matched in one pass so the second
  * sibling does not resume from the first one's token.
  *
- * Flow thread: the thread's fragment is folded into its container's, so the
- * container's fragments are looked up among the thread token's children.
+ * The column flow's fragment is folded into its container's fragment.
+ * Its children still resume from the column flow's break token.
  *
  * @param {BlockBreakToken|null} parentBreakToken - Parent continuation token
  * @param {LayoutNode} childNode - Child to resume
@@ -336,7 +336,7 @@ export class InlineBreakToken extends BreakToken {
 export function findChildBreakToken(parentBreakToken, childNode, taken = null) {
 	if (!parentBreakToken) return null;
 	for (const token of parentBreakToken.childBreakTokens) {
-		if (token.node?.isFlowThread && token.node !== childNode) {
+		if (token.node?.isColumnFlow && token.node !== childNode) {
 			const nested = findChildBreakToken(token, childNode, taken);
 			if (nested) return nested;
 			continue;
@@ -357,7 +357,7 @@ function takesRoom(token) {
  * The column spanner that a multicol container's content resumes at. It is
  * below everything before it, the rest of a float included (CSS Multicol §6).
  *
- * @param {BlockBreakToken} breakToken - Token of the multicol container's flow thread
+ * @param {BlockBreakToken} breakToken - Token of the multicol container's column flow
  * @returns {LayoutNode|null} The spanner, or null while other content goes on
  */
 export function resumedSpanner(breakToken) {
