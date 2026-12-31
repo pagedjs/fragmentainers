@@ -1,12 +1,13 @@
 import { LayoutHandler, REMOVED } from "./handler.js";
-import { LayoutRequest } from "../layout/layout-request.js";
+import { discardLayout, runNodeHandlers, toGenerator } from "./node-layout.js";
 import { walkSheets, insertWrappedRule } from "../styles/walk-rules.js";
 
+/** @import { LayoutRequest } from "../layout/layout-request.js" */
 /** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
-/** @import { FlowContext } from "../fragmentation/flow-context.js" */
-/** @import { ParallelFlow } from "../fragmentation/parallel-flow.js" */
 /** @import { Fragment } from "../fragmentation/fragment.js" */
 /** @import { BreakToken } from "../fragmentation/tokens.js" */
+/** @import { FlowContext } from "../fragmentation/flow-context.js" */
+/** @import { ParallelFlow } from "../fragmentation/parallel-flow.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 /** @import { PageConstraints } from "../resolvers/page-resolver.js" */
 /** @import { RegionConstraints } from "../resolvers/region-resolver.js" */
@@ -114,93 +115,6 @@ function addReserved(total, handler, hook, reserved) {
 	}
 	total.blockStart += reservation(handler, hook, "reserved.blockStart", reserved.blockStart);
 	total.blockEnd += reservation(handler, hook, "reserved.blockEnd", reserved.blockEnd);
-}
-
-/**
- * What `layoutNode()` receives. Most handlers only look at the node, so
- * `layout()` is made when one reads it.
- */
-class NodeInput {
-	#layout = null;
-	/** @type {LayoutRequest|null} */
-	#request = null;
-
-	/**
-	 * @param {OfferedBox} box
-	 * @param {ConstraintSpace} constraintSpace
-	 */
-	constructor({ node, breakToken, isRoot = false }, constraintSpace) {
-		this.node = node;
-		this.constraintSpace = constraintSpace;
-		// A break before the box that the engine made starts it here.
-		this.breakToken = breakToken?.isBreakBefore && !breakToken.isDeferred ? null : breakToken;
-		this.isRoot = isRoot;
-	}
-
-	/** @returns {import("./handler.js").LayoutFunction} */
-	get layout() {
-		return (this.#layout ??= ({ constraintSpace = this.constraintSpace } = {}) => {
-			if (this.#request) throw new Error("layoutNode() called layout() twice");
-			this.#request = new LayoutRequest(this.node, constraintSpace);
-			return this.#request;
-		});
-	}
-
-	/** What `layout()` returned, or null when the handler did not call it. */
-	static requestOf(input) {
-		return input.#request;
-	}
-}
-
-/**
- * @param {LayoutHandler} handler
- * @param {{ node: LayoutNode, isRoot?: boolean }} box
- * @param {unknown} result - What `layoutNode()` returned.
- * @returns {void}
- * @throws {TypeError} when it is not a layout of the box
- */
-function checkNodeResult(handler, { node, isRoot }, result) {
-	const hook = `${handler.constructor.name}.layoutNode()`;
-	if (typeof result !== "object" || !("fragment" in result)) {
-		throw new TypeError(`${hook} must return { fragment, breakToken }, or nothing to leave the box alone`);
-	}
-	for (const part of [result.fragment, result.breakToken]) {
-		if (part && part.node !== node) {
-			throw new TypeError(`${hook} must return a fragment and break token for its node`);
-		}
-	}
-	if (isRoot && !result.fragment) throw new TypeError(`${hook} must return a fragment for the root`);
-}
-
-/**
- * Record which sizes a handler gave a fragment, so that composition writes them
- * onto the clone.
- *
- * @param {Fragment} fragment
- * @param {{ fragment: Fragment, blockSize: number, inlineSize: number }|null} laidOut -
- *   What yielding `layout()` returned and its sizes at the time, or null when it was not called.
- * @returns {void}
- */
-function recordHandlerSize(fragment, laidOut) {
-	const { node, blockSize, inlineSize } = fragment;
-	const before = fragment === laidOut?.fragment ? laidOut : null;
-	if (blockSize !== before?.blockSize) fragment.isBlockSizeSet = true;
-	if (inlineSize !== (before?.inlineSize ?? 0)) {
-		const insets = node.boxSizing === "border-box" ? 0 : node.edges.inline;
-		fragment.cssInlineSize = Math.max(0, inlineSize - insets);
-	}
-}
-
-/**
- * A layout hook that yields nothing can be a plain method.
- *
- * @param {unknown} returned - What calling the hook gave: a generator, or its result
- * @returns {Generator<LayoutRequest|LayoutRequest[], any, any>}
- */
-function toGenerator(returned) {
-	if (typeof returned?.next === "function") return returned;
-	// eslint-disable-next-line require-yield
-	return (function* () { return returned; })();
 }
 
 /**
@@ -441,13 +355,7 @@ export class HandlerRegistry {
 	 * @returns {void}
 	 */
 	discardLayout(node) {
-		if (!this.#isSuspended && !this.#isMeasuring) this.#discardLayoutFrom(0, node);
-	}
-
-	#discardLayoutFrom(start, node) {
-		for (let i = start; i < this.#nodeHandlers.length; i++) {
-			this.#nodeHandlers[i].discardLayout({ node });
-		}
+		if (!this.#isSuspended && !this.#isMeasuring) discardLayout(this.#nodeHandlers, node);
 	}
 
 	/**
@@ -520,75 +428,7 @@ export class HandlerRegistry {
 		if (this.#isMeasuring) return null;
 		this.#ensureReady();
 		if (this.#nodeHandlers.length === 0) return null;
-		return this.#layoutNodeFrom(0, box, box.constraintSpace, run);
-	}
-
-	*#layoutNodeFrom(start, box, constraintSpace, run) {
-		for (let i = start; i < this.#nodeHandlers.length; i++) {
-			const handler = this.#nodeHandlers[i];
-			const input = new NodeInput(box, constraintSpace);
-			const hook = toGenerator(handler.layoutNode(input));
-			/** @type {NodeLayout|null} */
-			let inner = null;
-			let size = null;
-			let step = hook.next();
-			while (!step.done) {
-				const work = step.value;
-				const layoutRequest = NodeInput.requestOf(input);
-				const isLayout = layoutRequest !== null && work === layoutRequest;
-				let answer;
-				try {
-					if (isLayout && inner) throw new Error("layoutNode() yielded layout() twice");
-					if (layoutRequest !== null && Array.isArray(work) && work.includes(layoutRequest)) {
-						throw new TypeError("layoutNode() must yield layout() on its own");
-					}
-					answer = isLayout
-						? (yield* this.#layoutNodeFrom(i + 1, box, work.constraintSpace, run)) ?? run(box, work.constraintSpace)
-						: yield work;
-				} catch (error) {
-					step = hook.throw(error);
-					continue;
-				}
-				if (!isLayout) {
-					step = hook.next(answer);
-					continue;
-				}
-				inner = answer;
-				// The container breaks before the box, so the hook ends here.
-				if (inner.isPushed) {
-					hook.return();
-					return inner;
-				}
-				const { fragment, breakToken } = inner;
-				size = fragment && { fragment, blockSize: fragment.blockSize, inlineSize: fragment.inlineSize };
-				step = hook.next({ fragment, breakToken });
-			}
-			const result = step.value;
-			if (result == null) {
-				if (inner) {
-					throw new TypeError(`${handler.constructor.name}.layoutNode() yielded layout() but returned nothing`);
-				}
-				continue;
-			}
-			checkNodeResult(handler, box, result);
-
-			const { fragment, breakToken: outgoing = null } = result;
-			if (fragment) {
-				if (inner && !inner.fragment) this.#discardLayoutFrom(i + 1, box.node);
-				recordHandlerSize(fragment, size);
-				fragment.breakToken = outgoing;
-				return { ...inner, fragment, breakToken: outgoing };
-			}
-			if (outgoing && this.placedNodes.has(box.node)) {
-				if (inner) return inner;
-				continue;
-			}
-			// A later handler left the box out, and this one agrees.
-			if (inner && !inner.fragment && !inner.breakToken === !outgoing) return inner;
-			if (inner) this.#discardLayoutFrom(i + 1, box.node);
-			return { fragment: null, breakToken: outgoing };
-		}
-		return null;
+		return runNodeHandlers(this.#nodeHandlers, this.placedNodes, box, run);
 	}
 
 	/**
