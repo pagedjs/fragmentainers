@@ -64,6 +64,7 @@ const DEFAULTS = {
 	borderBlockStart: 0,
 	borderBlockEnd: 0,
 	borderSpacingBlock: 0,
+	edges: { inlineStart: 0, inlineEnd: 0, blockStart: 0, blockEnd: 0, inline: 0, block: 0 },
 };
 
 /**

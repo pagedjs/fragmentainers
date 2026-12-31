@@ -32,6 +32,8 @@ import { SourceStamps } from "../fragmentation/source-stamps.js";
  * @property {number} inlineEnd
  * @property {number} blockStart
  * @property {number} blockEnd
+ * @property {number} inline - Sum of inlineStart and inlineEnd.
+ * @property {number} block - Sum of blockStart and blockEnd.
  */
 
 /**

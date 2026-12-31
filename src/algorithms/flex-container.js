@@ -496,7 +496,7 @@ function groupFlexLines(node) {
 	const lines = [];
 	let currentLine = [];
 	let currentWidth = 0;
-	const available = node.inlineSize - node.edges.inlineStart - node.edges.inlineEnd;
+	const available = node.inlineSize - node.edges.inline;
 	const gap = node.columnGap ?? 0;
 
 	for (const child of children) {

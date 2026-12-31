@@ -1,6 +1,25 @@
 import { test, expect } from "../browser-fixture.js";
 
 test.describe("ElementLayoutNode", () => {
+	test("edges sum border and padding along each logical axis", async ({ page }) => {
+		const edges = await page.evaluate(async () => {
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
+			const { FlowContext } = await import("/src/fragmentation/flow-context.js");
+			const { flowAxes } = await import("/src/layout/flow-axes.js");
+			const element = document.createElement("div");
+			element.style.cssText = "writing-mode: vertical-rl; padding: 1px 2px 3px 4px; border: 2px solid";
+			document.body.appendChild(element);
+			const node = new ElementLayoutNode(element);
+			node.context = new FlowContext();
+			node.context.axes = flowAxes("vertical-rl");
+			return node.edges;
+		});
+		expect(edges).toEqual({
+			inlineStart: 3, inlineEnd: 5, inline: 8,
+			blockStart: 4, blockEnd: 6, block: 10,
+		});
+	});
+
 	test("snapshots all three counter directives", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");

@@ -115,7 +115,7 @@ export class LayoutNode {
 	 * @returns {LayoutEdges}
 	 */
 	get edges() {
-		return { inlineStart: 0, inlineEnd: 0, blockStart: 0, blockEnd: 0 };
+		return { inlineStart: 0, inlineEnd: 0, blockStart: 0, blockEnd: 0, inline: 0, block: 0 };
 	}
 
 	get isInlineFormattingContext() {

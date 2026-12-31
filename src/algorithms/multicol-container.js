@@ -107,8 +107,8 @@ export class MulticolAlgorithm {
 
 	#setup() {
 		this.#node.measureAsOneColumn();
-		const { inlineStart, inlineEnd, blockStart, blockEnd } = this.#node.edges;
-		const containerInlineSize = this.#node.inlineSize - inlineStart - inlineEnd;
+		const { inline, blockStart, blockEnd } = this.#node.edges;
+		const containerInlineSize = this.#node.inlineSize - inline;
 		this.#node.measureSpanners(containerInlineSize);
 		this.#contentInlineSize = containerInlineSize;
 		const { styleMap } = this.#node;

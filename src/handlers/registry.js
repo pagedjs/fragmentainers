@@ -204,8 +204,7 @@ function recordHandlerSize(fragment, laidOut) {
 	const before = fragment === laidOut?.fragment ? laidOut : null;
 	if (blockSize !== before?.blockSize) fragment.isBlockSizeSet = true;
 	if (inlineSize !== (before?.inlineSize ?? 0)) {
-		const { inlineStart, inlineEnd } = node.edges;
-		const insets = node.boxSizing === "border-box" ? 0 : inlineStart + inlineEnd;
+		const insets = node.boxSizing === "border-box" ? 0 : node.edges.inline;
 		fragment.cssInlineSize = Math.max(0, inlineSize - insets);
 	}
 }

@@ -161,8 +161,9 @@ The fragment layout hooks separate pure layout data from DOM composition.
 These hooks run again on each attempt, for example when a reservation changes.
 `beforeLayout()` runs again only when the fragmentainer starts over.
 
-`node.edges` is a node's border and padding,
-`{ inlineStart, inlineEnd, blockStart, blockEnd }` in CSS pixels.
+`node.edges` gives the border and padding on each side in CSS pixels.
+`inline` is `inlineStart + inlineEnd` and `block` is `blockStart + blockEnd`.
+
 `node.styleMap.get(name)` reads a computed value, or `null` when there is none.
 
 `constraints` is what the resolver returned for the fragmentainer. For a page it

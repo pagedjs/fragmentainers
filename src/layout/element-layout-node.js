@@ -612,8 +612,8 @@ export class ElementLayoutNode extends LayoutNode {
 		if (this.element.getClientRects().length > 1) return null;
 
 		const axes = this.#axes;
-		const { blockStart, blockEnd } = this.edges;
-		const contentSize = this.blockSize - blockStart - blockEnd;
+		const { blockStart, block } = this.edges;
+		const contentSize = this.blockSize - block;
 		const gap = parseFloat(style.rowGap) || 0;
 		let start = blockStart;
 		const rows = sizes.map((size) => {
@@ -743,11 +743,17 @@ export class ElementLayoutNode extends LayoutNode {
 	}
 
 	get edges() {
+		const inlineStart = this.#inlineEdge("inline-start", 2);
+		const inlineEnd = this.#inlineEdge("inline-end", 3);
+		const blockStart = this.paddingBlockStart + this.borderBlockStart;
+		const blockEnd = this.paddingBlockEnd + this.borderBlockEnd;
 		return {
-			inlineStart: this.#inlineEdge("inline-start", 2),
-			inlineEnd: this.#inlineEdge("inline-end", 3),
-			blockStart: this.paddingBlockStart + this.borderBlockStart,
-			blockEnd: this.paddingBlockEnd + this.borderBlockEnd,
+			inlineStart,
+			inlineEnd,
+			blockStart,
+			blockEnd,
+			inline: inlineStart + inlineEnd,
+			block: blockStart + blockEnd,
 		};
 	}
 
