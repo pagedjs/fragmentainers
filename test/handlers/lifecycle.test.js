@@ -452,19 +452,19 @@ test.describe("Handler reservations and renderFragment", () => {
 					const current = attempt++;
 					return { reserved: { blockEnd: 10 }, data: { seed: data.seed, attempt: current } };
 				}
-				renderFragment({ fragment, data }) {
-					calls.push(`first-compose:${fragment.isBlank}:${data?.attempt}`);
+				renderFragment({ fragmentainer, data }) {
+					calls.push(`first-compose:${fragmentainer.isBlank}:${data?.attempt}`);
 				}
-				afterRender({ fragment }) {
-					calls.push(`first-after:${fragment.isBlank}`);
+				afterRender({ fragmentainer }) {
+					calls.push(`first-after:${fragmentainer.isBlank}`);
 				}
 			}
 			class Second extends LayoutHandler {
-				renderFragment({ fragment }) {
-					calls.push(`second-compose:${fragment.isBlank}`);
+				renderFragment({ fragmentainer }) {
+					calls.push(`second-compose:${fragmentainer.isBlank}`);
 				}
-				afterRender({ fragment }) {
-					calls.push(`second-after:${fragment.isBlank}`);
+				afterRender({ fragmentainer }) {
+					calls.push(`second-after:${fragmentainer.isBlank}`);
 				}
 			}
 			const template = document.createElement("template");
@@ -570,6 +570,28 @@ test.describe("Stateless cross-page deferral (breakData + hasPending)", () => {
 			{ index: 0, data: undefined },
 			{ index: 2, data: "deferred" },
 		]);
+	});
+
+	test("drains pending notes placed without data", async ({ page }) => {
+		const notes = await page.evaluate(async () => {
+			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
+			class Notes extends LayoutHandler {
+				beforeLayout({ breakData: queue = fragmenter.contentRoot.querySelectorAll("aside") }) {
+					const [note, ...rest] = queue;
+					return { placed: [note], breakData: rest, hasPending: rest.length > 0 };
+				}
+				renderFragment({ element, placed }) {
+					element.append(placed[0].textContent);
+				}
+			}
+			const source = document.createElement("section");
+			source.innerHTML = "<p>Main</p>" + Array.from("123456789", (n) => `<aside hidden>${n}</aside>`).join("");
+			const fragmenter = new Fragmenter(source, { width: 200, height: 100, handlers: [Notes] });
+			const result = [...fragmenter].map((element) => element.textContent);
+			fragmenter.destroy();
+			return result;
+		});
+		expect(notes).toEqual(["Main1", "2", "3", "4", "5", "6", "7", "8", "9"]);
 	});
 
 	test("drains a long queue, then stops when what is left never fits", async ({ page }) => {

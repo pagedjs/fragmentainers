@@ -336,10 +336,10 @@ test.describe("ParallelFlow", () => {
 						getMaxBlockSize() {
 							return 200;
 						},
-						compose({ element: wrapper, fragment, breakToken: inputBreakToken }) {
+						compose({ element: wrapper, fragment, cloneMap }) {
 							const area = document.createElement("aside");
 							area.dataset.scoredFlow = "";
-							area.appendChild(fragment.build(inputBreakToken));
+							area.appendChild(fragment.build(cloneMap));
 							wrapper.appendChild(area);
 						},
 					});

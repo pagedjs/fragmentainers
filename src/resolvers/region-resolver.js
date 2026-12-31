@@ -42,13 +42,13 @@ export class RegionConstraints {
  *
  * ```js
  * const resolver = new RegionResolver(regions);
- * const flow = new Fragmenter(content, { resolver });
+ * const fragmenter = new Fragmenter(content, { resolver });
  * for (const region of regions) {
- *     const { value, done } = flow.next();
+ *     const { value, done } = fragmenter.next();
  *     if (done) break;
  *     region.appendChild(value);
  * }
- * flow.releaseMeasurer();
+ * fragmenter.releaseMeasurer();
  * ```
  *
  * @returns {RegionResolver} Region constraint resolver

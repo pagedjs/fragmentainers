@@ -11,6 +11,7 @@ of named values, so a handler destructures only what it reads.
 | Measurement | `beforeMeasure`, `afterMeasure` | Each time a segment is measured |
 | Fragment layout | `beforeLayout`, `layoutNode`, `discardLayout`, `afterLayout` | On each non-blank fragmentainer |
 | Layout passes | `afterLayoutPass`, `onPassLimit`, `afterFlow` | When layout reaches the end of the flow |
+| Resolution | `resolveFragmentainerData` | In fragmentainer order before composition, including skipped ones |
 | Rendering | `renderFragment`, `afterRender` | As each `<fragment-container>` is created |
 | Connection | `fragmentConnected` | When a `<fragment-container>` enters the document |
 | Cleanup | `restoreContent`, `destroy` | On rebuild and `destroy()` |
@@ -48,11 +49,11 @@ To customize handlers for a single flow without mutating global state, pass
 ```js
 class MyHeader extends Header {}
 
-const flow = new Fragmenter(content, {
+const fragmenter = new Fragmenter(content, {
 	handlers: [PageNumber],
 });
 
-const custom = new Fragmenter(content, {
+const customFragmenter = new Fragmenter(content, {
 	handlers: (list) => list.register(MyHeader, { replace: Header }),
 });
 ```
@@ -60,7 +61,7 @@ const custom = new Fragmenter(content, {
 Every registered class runs in registration order. `register()` keeps one entry
 per class. A flow whose list names a class twice, such as an `options.handlers`
 array that repeats a global handler, throws a `TypeError`.
-`flow.handlers.get(Cls)` returns the instance of exactly that class, or `null`
+`fragmenter.handlers.get(Cls)` returns the instance of exactly that class, or `null`
 when it is not registered or layout has not started.
 
 The engine's own passes run around these handlers and are not part of
@@ -324,11 +325,12 @@ fragmentainers to lay out or compose again, so return the same object when
 nothing changed.
 
 Layout stops with a console warning after five fragmentainers in a row that
-place nothing new. A pending handler places something when it returns `data` and
-a `breakData` whose contents changed.
+place nothing new. A pending handler makes progress when the contents of
+`breakData` change and it returns either `data` or a nonempty `placed` list.
 
 `placed` lists the source elements a handler renders on the fragmentainer, so that
-`locate()` finds them and everything inside them there.
+`locate()` finds them and everything inside them there. Either layout hook
+can return `{ placed: [note] }` without `data`.
 
 ### Example
 
@@ -414,20 +416,48 @@ budget is exhausted, invalidating handlers receive `onPassLimit(...)`; return
 `afterFlow({ fragments, indexOffset, locate })` fires once per settled completion cycle,
 before the last streamed page (or first `flow()`/`reflow()` page) is composed.
 
+By default, a handler that implements `resolveFragmentainerData()` or `renderFragment()`
+marks the fragmentainers it invalidates for recomposition. If it updates them
+in place in `afterFlow()`, return `{ invalidate, recompose: false }` from
+`afterLayoutPass()`. The engine still reports changes to layout or placement
+through `layoutChangedFrom`.
+
 ## Rendering
 
-On each non-blank fragmentainer, after main content is appended, the engine runs:
-1. `renderFragment({ element, fragment, data })` for each handler in
-   registration order.
-2. `flow.compose({ element, fragment, breakToken })` for each active parallel
-   flow fragment.
+`resolveFragmentainerData({ fragment, previous, fragmentainer, data, placed })` receives the
+layout fragment, the preceding layout fragment or `null`, and the
+`Fragmentainer` before its content is resolved. Its `content`, `fixedBoxes` and
+`flowFragments` are `null`; the content can be read from `fragment`.
+It can return `{ data, placed }` to update the render
+placement (omitted keys keep their layout values). Returning `null` keeps the
+layout placement. `breakData` and `hasPending` stay with layout.
 
-`afterRender({ element, fragment })` runs on every `<fragment-container>`,
+Resolution includes blank fragmentainers. When a range starts partway through the
+flow, earlier ones are resolved in order without building their containers.
+A new range or reflow can resolve a fragmentainer again. Use the absolute `fragmentainer.index` when
+carrying a value from one to the next.
+
+Stylesheets and live properties set during resolution apply to the container
+being composed. For a value specific to one page, return it in `data` and
+apply it to the element in `renderFragment()`.
+
+On each non-blank fragmentainer, after main content is appended, the engine runs:
+1. `renderFragment({ element, fragmentainer, data })` for each handler in
+   registration order.
+2. `flow.compose({ element, fragment, cloneMap })` for each active parallel
+   flow fragment. `fragment.build(cloneMap)` returns its content.
+
+`afterRender({ element, fragmentainer })` runs on every `<fragment-container>`,
 including blank pages. A page whose layout a pass leaves unchanged is not
 rendered again, so a handler that writes changing values here corrects earlier
 pages itself.
 
-`fragmentConnected({ element, fragment })` runs the first time a `<fragment-container>`
+`fragmentainer` is the resolved [Fragmentainer](../src/fragmentation/fragmentainer.js),
+which holds what it shows. Render hooks also receive `data`, `placed` and
+the flow's `cloneMap`. Parallel `compose()` receives its `CompositionNode`
+as `fragment`.
+
+`fragmentConnected({ element, fragmentainer })` runs the first time a `<fragment-container>`
 enters the document, including blank pages. The element has its rendered size here,
 so a handler can measure it or draw into it. Changes made here do not affect layout.
 

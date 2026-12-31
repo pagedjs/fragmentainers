@@ -14,11 +14,13 @@ npm install @pagedjs/fragmentainers
 
 ### `Fragmenter`
 
+`Fragmenter` manages the sequence of pages, columns or regions that form the fragmentation context. Iterate over `fragmenter` to render as layout proceeds. Call `fragmenter.flow()` to finish layout and get the content as a `FragmentedFlow`.
+
 ```javascript
 import { Fragmenter } from "@pagedjs/fragmentainers";
 
-const flow = new Fragmenter(content, options);
-for (const el of flow) {
+const fragmenter = new Fragmenter(content, options);
+for (const el of fragmenter) {
 	// Each element is a <fragment-container>
 	document.body.appendChild(el);
 }
@@ -46,7 +48,7 @@ Sizing options in order of precedence are `constraintSpace`, `resolver`, then `w
 
 ### Pagination with `@page` styles
 
-Each section starts on a new page. Iterating over the flow returns one `<fragment-container>` per page.
+Each section starts on a new page. Iterating over `fragmenter` returns one `<fragment-container>` per page.
 Each element exposes its zero-based `fragmentIndex`, the CSS page name (`namedPage`), and the available dimensions in `constraints.contentArea`.
 
 ```html
@@ -71,9 +73,9 @@ sheet.replaceSync(`
 	section + section { break-before: page; }
 `);
 
-const flow = new Fragmenter(content.cloneNode(true), { styles: [sheet] });
+const fragmenter = new Fragmenter(content.cloneNode(true), { styles: [sheet] });
 
-for (const page of flow) {
+for (const page of fragmenter) {
 	pages.appendChild(page);
 }
 ```
@@ -83,7 +85,7 @@ for (const page of flow) {
 Layout is synchronous. If fonts or images haven't loaded yet, measurements may be inaccurate. In the example above, call `preload()` after creating the `Fragmenter` and before the `for...of` loop. Handlers prepare the content as `preload()` starts, so make your own changes to it before then.
 
 ```javascript
-await flow.preload();
+await fragmenter.preload();
 ```
 
 - **Images** — set `width` and `height` attributes on `<img>` elements when possible. Images with explicit dimensions are automatically set to `loading="lazy"` and don't need preloading. For images missing `width` or `height`, `preloadImages()` loads the image to determine its dimensions and removes it from the flow on a load error.
@@ -91,44 +93,44 @@ await flow.preload();
 
 ### Page ranges, reflow and cleanup
 
-For a page range, use `flow.flow({ start, stop })` in place of the loop above. Indexes start at zero and `stop` is exclusive. The returned `FragmentationContext` counts all three pages and creates elements for pages 2 and 3 when iterated.
+For a page range, use `fragmenter.flow({ start, stop })` in place of the loop above. Indexes start at zero and `stop` is exclusive. The returned `FragmentedFlow` counts all three pages and creates elements for pages 2 and 3 when iterated.
 
 ```javascript
-const context = flow.flow({ start: 1, stop: 3 });
-const totalPages = context.fragmentainerCount;
-pages.replaceChildren(...context);
+const flow = fragmenter.flow({ start: 1, stop: 3 });
+const totalPages = flow.fragmentainerCount;
+pages.replaceChildren(...flow);
 
 const section = document.createElement("section");
 section.textContent = "Chapter 3";
-flow.contentRoot.querySelector("article").appendChild(section);
+fragmenter.contentRoot.querySelector("article").appendChild(section);
 
-const updated = flow.reflow(0, { rebuild: true });
+const updated = fragmenter.reflow(0, { rebuild: true });
 pages.replaceChildren(...updated);
 
 function cleanup() {
 	pages.replaceChildren();
-	flow.destroy();
+	fragmenter.destroy();
 }
 ```
 
 `reflow(fromIndex)` resumes layout at the given fragmentainer index. Use `rebuild: true` after adding or removing nodes in the source DOM.
 
-A handler can revise the layout once the last page is laid out. When the loop ends, `flow.layoutChangedFrom` is the index of the first page already yielded that no longer matches, or `null`. Compose their replacements with `flow.flow({ start, stop })`, whose range counts from the flow's first page.
+A handler can revise the layout once the last page is laid out. When the loop ends, `fragmenter.layoutChangedFrom` is the index of the first page already yielded that no longer matches, or `null`. Compose their replacements with `fragmenter.flow({ start, stop })`, whose range counts from the flow's first page.
 
-The measurement element is released automatically when iteration or `flow()` completes, and when a `for...of` loop exits early. Call `cleanup()` when the pages are no longer needed. `flow.destroy()` releases handlers, generated styles, preloaded fonts, and retained layout state.
+The measurement element is released automatically when iteration or `flow()` completes, and when a `for...of` loop exits early. Call `cleanup()` when the pages are no longer needed. `fragmenter.destroy()` releases handlers, generated styles, preloaded fonts, and retained layout state.
 
 ### Fixed dimensions
 
 To use fixed-size containers, pass `width` and `height` in CSS pixels when creating the flow.
 
 ```javascript
-const flow = new Fragmenter(content.cloneNode(true), { width: 600, height: 800 });
-pages.replaceChildren(...flow);
+const fragmenter = new Fragmenter(content.cloneNode(true), { width: 600, height: 800 });
+pages.replaceChildren(...fragmenter);
 ```
 
 ### Regions
 
-`RegionResolver` reads the dimensions of each region element. Iterate over the regions and call `flow.next()` once per region.
+`RegionResolver` reads the dimensions of each region element. Iterate over the regions and call `fragmenter.next()` once per region.
 
 ```html
 <div class="region" style="width: 300px; height: 200px"></div>
@@ -140,14 +142,14 @@ import { RegionResolver } from "@pagedjs/fragmentainers";
 
 const regions = [...document.querySelectorAll(".region")];
 const resolver = new RegionResolver(regions);
-const flow = new Fragmenter(content.cloneNode(true), { resolver });
+const fragmenter = new Fragmenter(content.cloneNode(true), { resolver });
 
 for (const region of regions) {
-	const { value, done } = flow.next();
+	const { value, done } = fragmenter.next();
 	if (done) break;
 	region.appendChild(value);
 }
-flow.releaseMeasurer();
+fragmenter.releaseMeasurer();
 ```
 
 ## Layout Handlers

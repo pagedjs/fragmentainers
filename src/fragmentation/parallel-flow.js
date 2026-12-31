@@ -6,6 +6,8 @@ import { Fragment } from "./fragment.js";
 import { BlockBreakToken, isAvoidBreakValue } from "./tokens.js";
 
 /** @import { FlowContext } from "./flow-context.js" */
+/** @import { CloneMap } from "./clone-map.js" */
+/** @import { CompositionNode } from "./composition-node.js" */
 /** @import { PageConstraints } from "../resolvers/page-resolver.js" */
 /** @import { RegionConstraints } from "../resolvers/region-resolver.js" */
 
@@ -60,7 +62,7 @@ export class ParallelFlow {
 	 * @param {(input: { child: LayoutNode }) => Element|null} [hooks.getAnchor]
 	 * @param {(input: { fragment: Fragment, anchor: Element, breakToken: BlockBreakToken|null }) => number|null} [hooks.getBreak]
 	 * @param {(input: { fragment: Fragment }) => number} [hooks.getReservation]
-	 * @param {(input: { element: Element, fragment: Fragment, breakToken: BlockBreakToken|null }) => void} [hooks.compose]
+	 * @param {(input: { element: Element, fragment: CompositionNode, cloneMap: CloneMap, data?: unknown, placed?: Element[] }) => void} [hooks.compose]
 	 */
 	constructor(context = null, hooks = {}) {
 		if (context) this.#root.context = context;
@@ -172,8 +174,10 @@ export class ParallelFlow {
 
 	/**
 	 * Compose the accepted parallel-flow fragment into its fragmentainer.
+	 * `fragment.build(cloneMap)` returns its content, and `fragment.blockSize`
+	 * is the size layout gave it.
 	 *
-	 * @param {{ element: Element, fragment: Fragment, breakToken: BlockBreakToken|null }} input
+	 * @param {{ element: Element, fragment: CompositionNode, cloneMap: CloneMap, data?: unknown, placed?: Element[] }} input
 	 * @returns {void}
 	 */
 	compose(input) {

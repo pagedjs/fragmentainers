@@ -4,7 +4,7 @@ export { ConstraintSpace } from "./fragmentation/constraint-space.js";
 export { EarlyBreak, BreakScore } from "./fragmentation/break-scoring.js";
 export { Fragmenter, LayoutPassLimitError } from "./fragmentation/fragmenter.js";
 export { createFragments } from "./fragmentation/create-fragments.js";
-export { FragmentationContext } from "./fragmentation/fragmentation-context.js";
+export { FragmentedFlow, FragmentedFlow as FragmentationContext } from "./fragmentation/fragmented-flow.js";
 export {
 	CounterSnapshot,
 	CounterState,
@@ -25,3 +25,5 @@ export {
 	FRAGMENTATION_COLUMN,
 	FRAGMENTATION_REGION,
 } from "./fragmentation/constraint-space.js";
+export { CompositionNode } from "./fragmentation/composition-node.js";
+export { Fragmentainer } from "./fragmentation/fragmentainer.js";

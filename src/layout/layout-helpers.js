@@ -23,6 +23,9 @@ import { collapseMargins } from "./margin-collapsing.js";
 
 export const MIN_CHILDREN_FOR_ESTIMATE = 20;
 
+// Default overflow threshold: browser default line height (16px * 1.2).
+export const DEFAULT_OVERFLOW_THRESHOLD = 16 * 1.2;
+
 const REPLACED_ELEMENTS = new Set(["img", "video", "canvas", "iframe", "embed", "object", "svg"]);
 
 /**

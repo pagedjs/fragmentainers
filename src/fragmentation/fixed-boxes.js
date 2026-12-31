@@ -18,6 +18,7 @@ import { collapseMargins } from "../layout/margin-collapsing.js";
  * @property {number} inlineEnd
  * @property {string} direction - Computed `direction` of the box's parent
  * @property {boolean} isMeasured - Whether layout came to the box, so that later pages keep its position
+ * @property {boolean} isNested - Whether the box is inside another box, whose clone can hold a copy of it
  */
 
 /** @typedef {{ container: LayoutNode, node: LayoutNode, constraintSpace: ConstraintSpace }} LeftOutBox */
@@ -143,11 +144,13 @@ export function placeFixedBoxes(fragment, { constraintSpace, measurer, previous 
 		// to it before its place in the source.
 		const isReached = position(source) === -1 || !boundary?.isAtOrAfter(source);
 		const reached = isReached ? leftOut.get(source) : null;
+		const { parentElement } = source;
+		const isNested = parentElement !== null && parentElement !== root.element;
 		// Offsets inside a column or an unfragmented box are not page offsets.
 		if (reached?.constraintSpace.blockFragmentationType !== FRAGMENTATION_PAGE) {
 			return {
 				source, blockStart: isReached ? 0 : Infinity,
-				inlineStart: 0, inlineEnd: 0, direction: axes.direction, isMeasured: Boolean(reached),
+				inlineStart: 0, inlineEnd: 0, direction: axes.direction, isMeasured: Boolean(reached), isNested,
 			};
 		}
 		const bodyMargin = reached.container === root ? constraintSpace.bodyMarginBlockStart || 0 : 0;
@@ -157,51 +160,7 @@ export function placeFixedBoxes(fragment, { constraintSpace, measurer, previous 
 			blockStart: blockStart >= reached.constraintSpace.fragmentainerBlockSize ? Infinity : blockStart,
 			...staticInlineEdges(reached, measurer.contentRoot),
 			isMeasured: true,
+			isNested,
 		};
 	});
-}
-
-/**
- * Add a copy of each fixed box to a composed page.
- *
- * @param {Element} page
- * @param {Fragment} fragment
- * @returns {void}
- */
-export function composeFixedBoxes(page, { fixedBoxes, node, isFirst, bodyMarginOffset }) {
-	const { cloneMap } = node.context;
-	page.style.setProperty("position", "relative");
-	// A fixed box inside inline or monolithic content was cloned with it.
-	const sources = new Set(fixedBoxes.map(({ source }) => source));
-	const isNested = ({ source: { parentElement } }) => parentElement && parentElement !== node.element;
-	for (const el of fixedBoxes.some(isNested) ? page.querySelectorAll("*") : []) {
-		if (sources.has(cloneMap.get(el))) el.remove();
-	}
-	// The body margin the page element carries is part of the layout offsets.
-	const bodyMargin = isFirst ? bodyMarginOffset ?? 0 : 0;
-	for (const { source, blockStart, inlineStart, inlineEnd, direction } of fixedBoxes) {
-		// Page-sized, so that the copy's insets resolve against the page.
-		const frame = document.createElement("div");
-		frame.dataset.fixedFrame = "";
-		frame.style.setProperty("position", "absolute");
-		frame.style.setProperty("inset", "0");
-		const container = document.createElement("div");
-		container.style.setProperty("block-size", "100%");
-		container.style.setProperty("margin-inline", `${inlineStart}px ${inlineEnd}px`);
-		container.style.setProperty("direction", direction);
-		// The page clips what lies past its end. The spacer is longer than the
-		// page so that a negative margin on the copy cannot pull it back in.
-		const spacer = document.createElement("div");
-		spacer.style.setProperty(
-			"block-size",
-			blockStart === Infinity ? "200%" : `${blockStart - bodyMargin}px`,
-		);
-		const clone = source.cloneNode(true);
-		cloneMap.trackDeep(clone, source);
-		clone.dataset.fixedCopy = "";
-		clone.style.setProperty("position", "absolute");
-		container.append(spacer, clone);
-		frame.append(container);
-		page.append(frame);
-	}
 }

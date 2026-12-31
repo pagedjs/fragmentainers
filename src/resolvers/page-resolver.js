@@ -153,6 +153,7 @@ export class PageConstraints {
 	 * @param {boolean} [opts.isRight] - Physical right page, which `:right` matches; defaults to `isRecto`.
 	 * @param {boolean} [opts.isBlank=false] - Blank page inserted for a side-specific break.
 	 * @param {PageRule[]} [opts.matchedRules] - The `@page` rules that matched this page
+	 * @param {number[]} [opts.matchedRuleIndices] - Positions of the matches in stylesheet order
 	 * @param {string|null} [opts.counterReset] - Resolved page-context counter reset
 	 * @param {string|null} [opts.counterIncrement] - Resolved page-context counter increment
 	 */
@@ -171,6 +172,7 @@ export class PageConstraints {
 		isRight = isRecto,
 		isBlank = false,
 		matchedRules = [],
+		matchedRuleIndices,
 		counterReset = null,
 		counterIncrement = null,
 	}) {
@@ -188,6 +190,7 @@ export class PageConstraints {
 		this.isRight = isRight;
 		this.isBlank = isBlank;
 		this.matchedRules = matchedRules;
+		this.matchedRuleIndices = matchedRuleIndices;
 		this.counterReset = counterReset;
 		this.counterIncrement = counterIncrement;
 	}
@@ -319,7 +322,8 @@ export class PageResolver {
 			this.#boxRootAxes = this.rootAxes;
 			this.#boxes.clear();
 		}
-		const key = [this.rootFontSize, ...matchingRules.map((rule) => this.pageRules.indexOf(rule))].join(",");
+		const matchedRuleIndices = matchingRules.map((rule) => this.pageRules.indexOf(rule));
+		const key = [this.rootFontSize, ...matchedRuleIndices].join(",");
 		let box = this.#boxes.get(key);
 		if (!box) {
 			box = this.#resolveBox(matchingRules);
@@ -342,6 +346,7 @@ export class PageResolver {
 			isRight: !left,
 			isBlank,
 			matchedRules: matchingRules,
+			matchedRuleIndices,
 			counterReset: box.counterReset,
 			counterIncrement: box.counterIncrement,
 		});

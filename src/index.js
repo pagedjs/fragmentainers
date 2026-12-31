@@ -1,5 +1,5 @@
 export { Fragmenter, LayoutPassLimitError } from "./fragmentation/fragmenter.js";
-export { FragmentationContext } from "./fragmentation/fragmentation-context.js";
+export { FragmentedFlow, FragmentedFlow as FragmentationContext } from "./fragmentation/fragmented-flow.js";
 export { ConstraintSpace } from "./fragmentation/constraint-space.js";
 export { BlockBreakToken } from "./fragmentation/tokens.js";
 export { PageResolver } from "./resolvers/page-resolver.js";
