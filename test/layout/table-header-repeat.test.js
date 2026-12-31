@@ -152,47 +152,24 @@ test.describe("Repeating table headers", () => {
 		expect(result.anyRepeated).toBe(false);
 	});
 
-	test("repeats thead even when it is tall", async ({ page }) => {
-		const result = await page.evaluate(async () => {
-			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
-			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { blockNode, tableNode, tableHeaderNode } = await import("/test/fixtures/nodes.js");
-
-			const thead = tableHeaderNode({
-				children: [blockNode({ debugName: "header-row", blockSize: 120 })],
-			});
-			const table = tableNode({
-				children: [
-					thead,
-					blockNode({ debugName: "row1", blockSize: 100 }),
-					blockNode({ debugName: "row2", blockSize: 100 }),
-					blockNode({ debugName: "row3", blockSize: 100 }),
-				],
-			});
-			const root = blockNode({ children: [table] });
-
-			const pages = createFragments(
-				root,
-				new ConstraintSpace({
-					availableInlineSize: 600,
-					availableBlockSize: 300,
-					fragmentainerBlockSize: 300,
-					fragmentationType: "page",
-				}),
-			);
-
-			const page2Table = pages[1].childFragments[0];
-			const repeatedHeader = page2Table.childFragments[0];
-			return {
-				length: pages.length,
-				isRepeated: repeatedHeader.isRepeated,
-				blockSize: repeatedHeader.blockSize,
-			};
+	for (const [height, expected] of [
+		[50, ["H1234567", "H8"]],
+		[51, ["H1234567", "8"]],
+	]) {
+		test(`a header of ${height}px on a page of 200px ${height > 50 ? "is not repeated" : "is repeated"}`, async ({ page }) => {
+			const pages = await page.evaluate(async (height) => {
+				const { Fragmenter } = await import("/src/index.js");
+				const sheet = new CSSStyleSheet();
+				sheet.replaceSync(`@page { size: 300px 200px; margin: 0; }
+					table { border-spacing: 0; } th, td { height: 20px; padding: 0; line-height: 20px; }`);
+				const template = document.createElement("template");
+				const rows = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<tr><td>${n}</td></tr>`).join("");
+				template.innerHTML = `<table><thead><tr><th style="height: ${height}px">H</th></tr></thead>${rows}</table>`;
+				return [...new Fragmenter(template.content, { styles: [sheet] })].map((el) => el.textContent);
+			}, height);
+			expect(pages).toEqual(expected);
 		});
-		expect(result.length).toBeGreaterThan(1);
-		expect(result.isRepeated).toBe(true);
-		expect(result.blockSize).toBe(120);
-	});
+	}
 
 	test("repeats thead on every continuation page across multiple pages", async ({ page }) => {
 		const result = await page.evaluate(async () => {

@@ -179,7 +179,7 @@ test.describe("Split elements in the accessibility tree", () => {
 			const template = document.createElement("template");
 			template.innerHTML =
 				'<table style="line-height:20px"><thead><tr><th id="h"><a href="#x">H</a>' +
-				'<svg height="1"><rect id="r"/></svg></th></tr></thead>' +
+				'<svg width="1" height="1"><rect id="r"/></svg></th></tr></thead>' +
 				`<tbody>${"<tr><td>x</td></tr>".repeat(8)}</tbody></table>`;
 			const pages = [...new Fragmenter(template.content, { constraintSpace })];
 			document.body.append(...pages);

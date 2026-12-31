@@ -959,15 +959,16 @@ export class BlockContainerAlgorithm {
 		const lastGroup = children.findLastIndex((child) => child.display !== "table-caption");
 		if (children.indexOf(resume) > lastGroup) return groups;
 
-		const header = children.find((child) => child.repeatOnBreak === "header");
-		const footer = children.find((child) => child.repeatOnBreak === "footer");
+		// CSS Tables 3 §6.2: a repeating header or footer can occupy up to a quarter of the page.
+		const limit = this.#constraintSpace.fragmentainerBlockSize / 4;
+		const [header, footer] = ["header", "footer"].map((role) =>
+			children.find((child) => child.repeatOnBreak === role && child.blockSize <= limit),
+		);
 		if (header) {
 			this.#hasRepeatingHeader = true;
 			if (token && !findChildBreakToken(token, header)) groups.push({ child: header, isRepeated: true });
 		}
-		// CSS Tables 3 §6.2: a repeating footer can occupy up to a quarter of the page.
-		if (!footer || footer.blockSize > this.#constraintSpace.fragmentainerBlockSize / 4) return groups;
-		if (children.every((child) => child === footer || child.blockSize === 0)) return groups;
+		if (!footer || children.every((child) => child === footer || child.blockSize === 0)) return groups;
 		groups.push({ child: footer, isRepeated: this.#hasConsumedExtent(), isAtEnd: true });
 		return groups;
 	}

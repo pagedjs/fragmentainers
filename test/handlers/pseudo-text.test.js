@@ -127,7 +127,7 @@ test.describe("Text of materialized pseudo elements", () => {
 		[
 			"a repeated table header",
 			`<div><table><thead><tr><th><b>H</b></th></tr></thead>${"<tr><td>c</td></tr>".repeat(4)}</table><h2>x</h2></div>`,
-			"@page { size: 300px 100px; margin: 0; } div { counter-reset: t; } th, td { font: 10px/30px monospace; padding: 0; } table { border-spacing: 0; } b { counter-increment: t; } b::before, h2::before { content: counter(t); }",
+			"@page { size: 300px 120px; margin: 0; } div { counter-reset: t; } th, td { font: 10px/30px monospace; padding: 0; } table { border-spacing: 0; } b { counter-increment: t; } b::before, h2::before { content: counter(t); }",
 			["1", "1", "1"],
 		],
 		[
