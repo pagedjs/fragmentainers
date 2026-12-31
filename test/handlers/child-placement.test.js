@@ -134,3 +134,86 @@ test.describe("fixedInlineSize", () => {
 		expect(second).toEqual([0, first[3], 300, 20, TEXT]);
 	});
 });
+
+test("a returned fragment keeps its break token until the handler clears it", async ({ page }) => {
+	const pages = await layOut(page, {
+		html: "<section><p>a</p><p>b</p><p>c</p></section><p>after</p>",
+		height: 20,
+		selector: "p",
+	}, function* ({ node, constraintSpace, breakToken }) {
+		if (node.element?.localName !== "section") return;
+		const fragment = yield node.layoutNextFragment(constraintSpace, breakToken);
+		return breakToken ? { fragment, breakToken: null } : { fragment };
+	});
+	expect(pages.map((boxes) => boxes.map((box) => box[4]))).toEqual([["a"], ["b"], ["after"]]);
+});
+
+test.describe("constraints for a child", () => {
+	const html = "<div id=\"box\"><p>aaaa bbbb cccc</p><p>dddd</p><p>eeee ffff</p></div>";
+	test("inlineSize alone gives the same size for a FragmentResult and its options", async ({ page }) => {
+		const [boxes] = await layOut(page, {
+			html: "<p></p><p></p>",
+			selector: "p",
+		}, function ({ node }, { FragmentResult }) {
+			if (node.element?.localName !== "p") return;
+			const options = { inlineSize: 100 };
+			return node.element.nextElementSibling ? options : new FragmentResult(node, options);
+		});
+		expect(boxes.map((box) => box.slice(2, 4))).toEqual([[100, 0], [100, 0]]);
+	});
+
+	test("the CSS block size applies to a FragmentResult and to its options", async ({ page }) => {
+		const css = "#box { height: 120px }";
+		const pages = await layOut(page, { html, css, height: 50, selector: "[id^=box]" }, function ({ node, breakToken }, { FragmentResult }) {
+			if (node.element?.id !== "box") return;
+			if (breakToken) return { autoBlockSize: 0 };
+			return new FragmentResult(node, { autoBlockSize: 50, breakToken: { data: "more" } });
+		});
+		expect(pages.map(([box]) => box[3])).toEqual([50, 70]);
+	});
+
+	test("percentage block sizes apply when the containing block has a definite height", async ({ page }) => {
+		const html = "<div class=\"outer\"><div class=\"size\"></div><div class=\"min\"></div><div class=\"max\"></div></div>";
+		const [boxes] = await layOut(page, {
+			html: `<div id="definite">${html}</div>${html}`,
+			css: `#definite { height: 200px } #definite .outer { height: 80%; padding: 10px; box-sizing: border-box }
+				.size { height: calc(50% - 5px); padding: 3px } .min { min-height: 25% } .max { max-height: 10% }`,
+			selector: ".size, .min, .max",
+		}, function ({ node, constraintSpace }) {
+			if (!node.element?.matches(".size, .min, .max")) return;
+			return { autoBlockSize: constraintSpace.fixedBlockSize === null ? 20 : 1 };
+		});
+		// The content box of .outer is 140px high.
+		expect(boxes.map((box) => box[3])).toEqual([71, 35, 14, 20, 20, 20]);
+	});
+
+	test("a handler receives data and passes some back", async ({ page }) => {
+		const [boxes] = await layOut(page, {
+			html: "<div id=\"box\"><div id=\"inner\"></div></div>",
+			css: "#box { width: 200px }",
+			selector: "#box, #inner",
+		}, function* ({ node, constraintSpace }) {
+			const { fixedInlineSize, data } = constraintSpace;
+			if (node.element?.id === "inner") {
+				return { autoBlockSize: data.blockSize, data: fixedInlineSize };
+			}
+			if (node.element?.id !== "box") return;
+			const child = yield node.children[0].layoutNextFragment({ fixedInlineSize: fixedInlineSize / 2, data: { blockSize: 30 } });
+			return { autoBlockSize: child.data, childFragments: [child] };
+		});
+		expect(boxes.map((box) => box.slice(2, 4))).toEqual([[200, 100], [100, 30]]);
+	});
+});
+
+test("data in a break token comes back in the next fragmentainer", async ({ page }) => {
+	const pages = await layOut(page, {
+		html: "<div id=\"box\"><p>a</p><p>b</p><p>c</p></div><p>after</p>",
+		selector: "p",
+	}, function* ({ node, breakToken }) {
+		if (node.element?.id !== "box") return;
+		const index = breakToken?.data ?? 0;
+		const child = yield node.children[index].layoutNextFragment({ fixedInlineSize: 50 });
+		return { autoBlockSize: child.blockSize, childFragments: [child], breakToken: index < 2 ? { data: index + 1 } : null };
+	});
+	expect(pages.map((boxes) => boxes.map((box) => box[4]))).toEqual([["a"], ["b"], ["c", "after"]]);
+});

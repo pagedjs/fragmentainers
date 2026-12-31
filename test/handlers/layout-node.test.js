@@ -184,13 +184,11 @@ function layOutWith(page, html, define) {
 
 test.describe("changing a box's layout", () => {
 	test("writes the size a handler sets and lays out what follows after it", async ({ page }) => {
-		const pages = await layOutWith(page, "<figure></figure><p>a</p>", ({ LayoutHandler, Fragment }) => [
+		const pages = await layOutWith(page, "<figure></figure><p>a</p>", ({ LayoutHandler }) => [
 			class Halve extends LayoutHandler {
 				layoutNode({ node }) {
 					if (node.element?.localName !== "figure") return;
-					const fragment = new Fragment(node, node.blockSize / 2);
-					fragment.inlineSize = 150;
-					return { fragment };
+					return { blockSize: node.blockSize / 2, inlineSize: 150 };
 				}
 			},
 		]);
@@ -202,7 +200,7 @@ test.describe("changing a box's layout", () => {
 		const pages = await layOutWith(
 			page,
 			"<p style=\"block-size: 320px\"></p><figure></figure><p>a</p>",
-			({ LayoutHandler, Fragment }) => [
+			({ LayoutHandler }) => [
 				class PassThrough extends LayoutHandler {
 					*layoutNode({ layout }) {
 						return yield layout();
@@ -211,7 +209,7 @@ test.describe("changing a box's layout", () => {
 				class Halve extends LayoutHandler {
 					layoutNode({ node }) {
 						if (node.element?.localName !== "figure") return;
-						return { fragment: new Fragment(node, node.blockSize / 2) };
+						return { blockSize: node.blockSize / 2 };
 					}
 				},
 			],
@@ -412,11 +410,10 @@ test.describe("changing a box's layout", () => {
 	test("reports the boxes whose layout is not used", async ({ page }) => {
 		const discarded = await page.evaluate(async () => {
 			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
-			const { Fragment } = await import("/src/fragmentation.js");
 			const ids = [];
 			class Grow extends LayoutHandler {
 				layoutNode({ node }) {
-					if (node.element?.id === "grown") return { fragment: new Fragment(node, 200) };
+					if (node.element?.id === "grown") return { blockSize: 200 };
 				}
 			}
 			class Record extends LayoutHandler {

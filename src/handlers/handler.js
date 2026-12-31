@@ -4,6 +4,7 @@ import { SourceStamps } from "../fragmentation/source-stamps.js";
 /** @import { FlowContext } from "../fragmentation/flow-context.js" */
 /** @import { ParallelFlow } from "../fragmentation/parallel-flow.js" */
 /** @import { Fragment } from "../fragmentation/fragment.js" */
+/** @import { FragmentResult, FragmentResultOptions } from "../fragmentation/fragment-result.js" */
 /** @import { Fragmentainer } from "../fragmentation/fragmentainer.js" */
 /** @import { BreakToken } from "../fragmentation/tokens.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
@@ -39,7 +40,8 @@ import { SourceStamps } from "../fragmentation/source-stamps.js";
  */
 
 /**
- * How a handler lays out a box.
+ * How a handler lays out a box: a `FragmentResult` or its options for a box it
+ * lays out itself, else what `layout()` or a measurement gave it.
  *
  * | `fragment` | `breakToken` | Meaning                                              |
  * | ---------- | ------------ | ---------------------------------------------------- |
@@ -48,9 +50,11 @@ import { SourceStamps } from "../fragmentation/source-stamps.js";
  * | null       | set          | Moved to the next fragmentainer. What follows carries on. |
  * | null       | null         | Removed from the flow: `REMOVED`.                    |
  *
- * @typedef {object} NodeLayoutResult
+ * @typedef {FragmentResult|FragmentResultOptions|NodeLayoutFragment} NodeLayoutResult
+ *
+ * @typedef {object} NodeLayoutFragment
  * @property {Fragment|null} fragment
- * @property {BreakToken|null} [breakToken]
+ * @property {BreakToken|null} [breakToken] - Defaults to the fragment's token. Pass null to end the box here.
  */
 
 /**
@@ -246,11 +250,16 @@ export class LayoutHandler {
 	 *
 	 * A size set on the fragment is written onto the box. Its content is not laid
 	 * out again for a new width, so the handler answers for the height matching it.
+	 * `fixedInlineSize` on a constraint space lays the content out at a width.
 	 *
 	 * @param {object} input
 	 * @param {LayoutNode} input.node
+	 * @param {LayoutNode[]} input.children - The children of the node, without
+	 *   absolutely positioned and fixed ones.
 	 * @param {ConstraintSpace} input.constraintSpace - The space the box is laid out
-	 *   in. `blockOffsetInFragmentainer` is its position, block-start margin
+	 *   in. `fixedInlineSize` and `fixedBlockSize` are the border-box size of the
+	 *   node, and `fixedBlockSize` is null when that depends on its content.
+	 *   `blockOffsetInFragmentainer` is its position, block-start margin
 	 *   included. `availableBlockSize` is 0 when that margin reaches the end of the
 	 *   fragmentainer.
 	 * @param {BreakToken|null} input.breakToken - Where the box resumes. For one a
@@ -266,7 +275,7 @@ export class LayoutHandler {
 	/**
 	 * A layout `layoutNode()` was called for is not used: the box moves to the next
 	 * fragmentainer after all, the box around it is laid out again to break
-	 * earlier, or another handler changed it. Forget what was recorded for the box
+	 * earlier, or another handler changed it or measured it without using the result. Forget what was recorded for the box
 	 * and everything inside it. When the whole fragmentainer is laid out again,
 	 * the root is passed to `layoutNode()` instead.
 	 *

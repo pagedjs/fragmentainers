@@ -114,6 +114,8 @@ export class Fragment {
 		this.flowFragments = null;
 		this.isFirst = false;
 		this.blockOffset = 0;
+		/** What the handler that laid the box out passes to the one around it. */
+		this.data = null;
 		/** Whether a handler asked for this fragment with `layoutNextFragment()`. */
 		this.isMeasured = false;
 		/**
