@@ -190,7 +190,7 @@ test.describe("layoutNode()", () => {
 			const { Fragmenter, LayoutHandler, ConstraintSpace } = await import("/src/index.js");
 			const parts = [];
 			class Measure extends LayoutHandler {
-				layoutNode({ node, isRoot }) {
+				*layoutNode({ node, isRoot }) {
 					if (!isRoot) return;
 					const child = node.children[0];
 					const space = new ConstraintSpace({
@@ -198,8 +198,8 @@ test.describe("layoutNode()", () => {
 						fragmentainerBlockSize: 50,
 						blockFragmentationType: "page",
 					});
-					const first = child.layoutNextFragment(space);
-					const second = child.layoutNextFragment(space, first.breakToken);
+					const first = yield child.layoutNextFragment(space);
+					const second = yield child.layoutNextFragment(space, first.breakToken);
 					for (const fragment of [first, second]) {
 						const sizes = fragment.childFragments.map((part) => part.blockSize);
 						parts.push({ sizes, continues: fragment.breakToken !== null });
@@ -234,9 +234,15 @@ test.describe("layoutNode()", () => {
 				}
 			}
 			class Measure extends LayoutHandler {
-				beforeLayout({ node }) {
+				*beforeLayout({ node }) {
 					const space = new ConstraintSpace({ availableInlineSize: 200, blockFragmentationType: "none" });
-					blockSize = node.children[0].layoutNextFragment(space).blockSize;
+					const [fragment] = yield [node.children[0].layoutNextFragment(space)];
+					blockSize = fragment.blockSize;
+				}
+				*afterLayout({ fragment }) {
+					const space = new ConstraintSpace({ availableInlineSize: 200, blockFragmentationType: "none" });
+					const measured = yield fragment.node.children[0].layoutNextFragment(space);
+					if (measured.blockSize !== blockSize) throw new Error("afterLayout measurement mismatch");
 				}
 			}
 			const template = document.createElement("template");
@@ -352,8 +358,8 @@ test.describe("Handler reservations and renderFragment", () => {
 				}
 			};
 			return [
-				errorOf(() => new HandlerRegistry([Negative]).beforeLayout({})),
-				errorOf(() => new HandlerRegistry([Infinite]).afterLayout({})),
+				errorOf(() => new HandlerRegistry([Negative]).beforeLayout({}).next()),
+				errorOf(() => new HandlerRegistry([Infinite]).afterLayout({}).next()),
 			];
 		});
 		expect(messages[0]).toBe("RangeError: Negative.beforeLayout() returned an invalid reserved.blockEnd: -1");

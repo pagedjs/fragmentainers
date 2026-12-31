@@ -1,4 +1,4 @@
-import { runLayoutGenerator, getLayoutAlgorithm, layoutNode } from "../layout/layout-driver.js";
+import { runLayoutGenerator, getLayoutAlgorithm, runHook, layoutWithHandlers } from "../layout/layout-driver.js";
 import { FragmentationContext } from "./fragmentation-context.js";
 import {
 	PageResolver,
@@ -633,7 +633,6 @@ export class Fragmenter extends Iterator {
 				this.#applyLiveProperty(name, value);
 			},
 		});
-		this.#flowContext.handlers.setLayoutDriver(layoutNode);
 
 		this.#startIndex = options.continuation?.fragmentainerIndex ?? 0;
 		this.#startOffset = options.continuation?.blockOffset ?? 0;
@@ -1382,10 +1381,10 @@ export class Fragmenter extends Iterator {
 		const mainDone = this.#mainDone;
 		const hookToken = mainDone ? BlockBreakToken.createComplete(rootNode) : breakToken;
 		const previousPlacements = this.#prevFragment?.handlerPlacements ?? null;
-		const beforeResult = handlers.beforeLayout(
+		const beforeResult = runHook(this.#flowContext, handlers.beforeLayout(
 			{ node: rootNode, constraintSpace, constraints, breakToken: hookToken },
 			previousPlacements,
-		);
+		));
 		const { blockStart: reservedBlockStart, blockEnd: reservedBlockEnd } = beforeResult.reserved;
 
 		let iterationLimit = 3;
@@ -1459,14 +1458,14 @@ export class Fragmenter extends Iterator {
 			const layoutRoot = () => {
 				const run = (box, space) => runLayoutGenerator(new RootAlgoClass(rootNode, space, breakToken));
 				const root = { node: rootNode, constraintSpace: adjustedSpace, breakToken, isRoot: true };
-				return handlers.layoutNode(root, run) ?? run(root, adjustedSpace);
+				return layoutWithHandlers(this.#flowContext, root, run);
 			};
 			if (mainDone) {
 				const emptyFragment = new Fragment(rootNode, 0);
 				emptyFragment.inlineSize = adjustedSpace.availableInlineSize;
 				const empty = { fragment: emptyFragment, breakToken: null };
 				const root = { node: rootNode, constraintSpace: adjustedSpace, breakToken: hookToken, isRoot: true };
-				result = handlers.layoutNode(root, () => empty) ?? empty;
+				result = layoutWithHandlers(this.#flowContext, root, () => empty);
 			} else {
 				const { pushedFloats, removedFloats } = this.#flowContext;
 				pushedFloats.clear();
@@ -1485,10 +1484,10 @@ export class Fragmenter extends Iterator {
 				}
 			}
 
-			afterResult = handlers.afterLayout(
+			afterResult = runHook(this.#flowContext, handlers.afterLayout(
 				{ fragment: result.fragment, constraintSpace, constraints, breakToken: hookToken },
 				beforeResult.results,
-			);
+			));
 			if (afterResult.relayout && canRelayout) {
 				this.#unwindPushedBreaks(pushedBreakMark);
 				return { relayout: true };

@@ -111,6 +111,10 @@ The [layout driver](../src/layout/layout-driver.js) selects and runs the
 child's algorithm, then resumes the parent with the resulting fragment
 and any break token. The parent collects the child fragments into a tree.
 
+Grid and table layout yield one batch of requests per row.
+Flex layout does the same per line for `row` and `row-reverse`.
+The driver finishes each child and its descendants before the next sibling.
+
 ## Fragmentation
 
 A [Fragment](../src/fragmentation/fragment.js) represents the portion of

@@ -135,20 +135,20 @@ test.describe("Table row break scores", () => {
 					availableInlineSize: 400, availableBlockSize: 100,
 					fragmentainerBlockSize: 100, blockFragmentationType: type,
 				}), null).layout();
-				let step = generator.next();
-				for (let index = 0; index < responses.length; index++) {
-					const response = responses[index];
+				generator.next();
+				const results = responses.map((response, index) => {
 					const token = response.continues === null ? null : new BlockBreakToken(cells[index]);
 					if (token) token.isAtBlockEnd = !response.continues;
 					if (token && response.forced) {
 						token.childBreakTokens = [BlockBreakToken.createBreakBefore(blockNode(), true, "page")];
 					}
-					step = generator.next({
+					return {
 						fragment: new Fragment(cells[index], 100, []),
 						breakToken: token,
 						breakScore: response.score,
-					});
-				}
+					};
+				});
+				const step = generator.next(results);
 				const parent = blockNode({ children: [row] });
 				ensureFlowContext(parent);
 				const parentGenerator = new BlockContainerAlgorithm(parent, new ConstraintSpace({

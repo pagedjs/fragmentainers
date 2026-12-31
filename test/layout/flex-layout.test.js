@@ -456,6 +456,18 @@ test.describe("layoutFlexContainer", () => {
 		expect(result.blockSizes).toEqual([215]);
 	});
 
+	test("parallel items reserve the line's end padding and resume with their own margins", async ({ page }) => {
+		const result = await layoutContainer(page, 100, `
+			<div style="display:flex;padding-bottom:10px">
+				<div style="width:200px;height:40px;margin-top:20px"></div>
+				<div style="width:400px;height:100px;margin:10px 0 5px"></div>
+			</div>
+		`);
+
+		expect(result.blockSizes).toEqual([90, 35]);
+		expect(result.done).toBe(true);
+	});
+
 	test("a broken item drops the margins adjoining the break", async ({ page }) => {
 		const result = await layoutContainer(page, 100, `
 			<div style="display:flex;flex-wrap:wrap">
