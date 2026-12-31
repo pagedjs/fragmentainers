@@ -5,6 +5,7 @@
  * page into a <page-container> element, and appends them to the body.
  */
 import { Fragmenter, PageResolver } from "../../src/index.js";
+import { transfer } from "./transfer.js";
 import { ContentParser } from "../../debug/content-parser.js";
 import "../../src/components/fragment-container.js";
 import "./page-container.js";
@@ -21,7 +22,7 @@ export async function paginate() {
 	const styles = ContentParser.collectDocumentStyles();
 	const layout = new Fragmenter(frag, { resolver, styles });
 	await layout.preload();
-	const flow = layout.flow();
+	const flow = document.documentElement.hasAttribute("data-spec-transfer") ? transfer(layout, styles) : layout.flow();
 
 	let pageNumber = 0;
 	for (const frag of flow) {

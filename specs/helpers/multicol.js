@@ -3,6 +3,7 @@
  * the library's fragmentation engine output.
  */
 import { Fragmenter } from "../../src/index.js";
+import { transfer } from "./transfer.js";
 import { ContentParser } from "../../debug/content-parser.js";
 import "../../src/components/fragment-container.js";
 import "./multicol-container.js";
@@ -57,16 +58,18 @@ export async function multicol(container) {
 	container.style.columnFill = "initial";
 	container.style.columnGap = "0";
 
+	const styles = ContentParser.collectDocumentStyles();
 	const flow = new Fragmenter(content, {
 		inlineSize: columnInlineSize,
 		blockSize: totalBlockSize,
-		styles: ContentParser.collectDocumentStyles(),
+		styles,
 	});
 	await flow.preload();
 
 	const mc = document.createElement("multicol-container");
 	mc.setColumns(columnInlineSize, totalBlockSize, columnGap);
-	for (const fragmentainer of flow) {
+	const columns = document.documentElement.hasAttribute("data-spec-transfer") ? transfer(flow, styles) : flow;
+	for (const fragmentainer of columns) {
 		const colEl = document.createElement("div");
 		colEl.appendChild(fragmentainer);
 		mc.appendChild(colEl);
