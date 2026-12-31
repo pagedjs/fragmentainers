@@ -1611,7 +1611,7 @@ export class BlockContainerAlgorithm {
 
 			// Breaking before a deferred child would drop the place of the
 			// siblings that carried on past it.
-			if (i >= resumedThrough && !continuesText) this.#updateBestEarlyBreak(prevInFlow, child);
+			if (i >= resumedThrough && !isWaiting && !continuesText) this.#updateBestEarlyBreak(prevInFlow, child);
 
 			// CSS Fragmentation §2.1/§4.3: forced breaks override avoidance only
 			// when no independent in-flow branch still has an unforced break.
