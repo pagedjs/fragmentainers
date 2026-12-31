@@ -222,7 +222,7 @@ export class ParallelFlow {
 			availableInlineSize,
 			availableBlockSize,
 			fragmentainerBlockSize: availableBlockSize,
-			fragmentationType: FRAGMENTATION_PAGE,
+			blockFragmentationType: FRAGMENTATION_PAGE,
 		});
 
 		const { handlers } = ensureFlowContext(this.#root);

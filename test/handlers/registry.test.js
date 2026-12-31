@@ -23,7 +23,7 @@ test.describe("createFragments", () => {
 				availableInlineSize: 600,
 				availableBlockSize: 800,
 				fragmentainerBlockSize: 800,
-				fragmentationType: FRAGMENTATION_PAGE,
+				blockFragmentationType: FRAGMENTATION_PAGE,
 			});
 			const fragments = createFragments(root, cs);
 

@@ -18,7 +18,7 @@ test.describe("Phase 2: Block layout (single fragmentainer)", () => {
 				availableInlineSize: 600,
 				availableBlockSize: 800,
 				fragmentainerBlockSize: 800,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 
 			const result = runLayoutGenerator(new BlockContainerAlgorithm(root, space, null));
@@ -59,7 +59,7 @@ test.describe("Phase 2: Block layout (single fragmentainer)", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 800,
 					fragmentainerBlockSize: 800,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -106,7 +106,7 @@ test.describe("Phase 2: Block layout (single fragmentainer)", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 800,
 					fragmentainerBlockSize: 800,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -151,7 +151,7 @@ test.describe("Phase 2: Block layout (single fragmentainer)", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 800,
 					fragmentainerBlockSize: 800,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -193,7 +193,7 @@ test.describe("Phase 2: Block layout (single fragmentainer)", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 800,
 					fragmentainerBlockSize: 800,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -235,7 +235,7 @@ test.describe("Phase 3: Block fragmentation across fragmentainers", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -284,7 +284,7 @@ test.describe("Phase 3: Block fragmentation across fragmentainers", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -329,7 +329,7 @@ test.describe("Phase 3: Block fragmentation across fragmentainers", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -373,7 +373,7 @@ test.describe("Phase 3: Block fragmentation across fragmentainers", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 120,
 					fragmentainerBlockSize: 120,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -417,7 +417,7 @@ test.describe("Phase 3: Block fragmentation across fragmentainers", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -476,7 +476,7 @@ test.describe("Phase 3: Block fragmentation across fragmentainers", () => {
 								availableInlineSize: size.inlineSize,
 								availableBlockSize: size.blockSize,
 								fragmentainerBlockSize: size.blockSize,
-								fragmentationType: "page",
+								blockFragmentationType: "page",
 							}),
 					};
 				},
@@ -519,7 +519,7 @@ test.describe("Phase 3: Block fragmentation across fragmentainers", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -556,7 +556,7 @@ test.describe("box-decoration-break: clone layout", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -595,7 +595,7 @@ test.describe("box-decoration-break: clone layout", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -634,7 +634,7 @@ test.describe("box-decoration-break: clone layout", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -676,7 +676,7 @@ test.describe("box-decoration-break: clone layout", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 800,
 					fragmentainerBlockSize: 800,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -716,7 +716,7 @@ test.describe("Done-token leaf resume", () => {
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const Algo = getLayoutAlgorithm(leaf);
 			const r = runLayoutGenerator(new Algo(leaf, cs, doneToken));

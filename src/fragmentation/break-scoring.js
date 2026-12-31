@@ -54,14 +54,14 @@ export function isBetterBreak(a, b) {
  *
  * @param {LayoutNode|null} prevChild - Child before the break
  * @param {LayoutNode} nextChild - Child after the break
- * @param {string} [fragmentationType] - Active fragmentation context
+ * @param {string} [blockFragmentationType] - Active fragmentation context
  * @returns {number} BreakScore value
  */
-export function scoreClassABreak(prevChild, nextChild, fragmentationType = "page") {
-	if (isAvoidBreakValue(nextChild.breakBefore, fragmentationType)) {
+export function scoreClassABreak(prevChild, nextChild, blockFragmentationType = "page") {
+	if (isAvoidBreakValue(nextChild.breakBefore, blockFragmentationType)) {
 		return BreakScore.VIOLATING_BREAK_AVOID;
 	}
-	if (prevChild && isAvoidBreakValue(prevChild.breakAfter, fragmentationType)) {
+	if (prevChild && isAvoidBreakValue(prevChild.breakAfter, blockFragmentationType)) {
 		return BreakScore.VIOLATING_BREAK_AVOID;
 	}
 	return BreakScore.PERFECT;
@@ -74,12 +74,12 @@ export function scoreClassABreak(prevChild, nextChild, fragmentationType = "page
  *
  * @param {LayoutNode} node - Parent containing the break
  * @param {number} score - Current BreakScore value
- * @param {string} [fragmentationType] - Active fragmentation context
+ * @param {string} [blockFragmentationType] - Active fragmentation context
  * @returns {number} Adjusted BreakScore value
  */
-export function applyBreakInsideAvoid(node, score, fragmentationType = "page") {
+export function applyBreakInsideAvoid(node, score, blockFragmentationType = "page") {
 	if (
-		isAvoidBreakValue(node.breakInside, fragmentationType) &&
+		isAvoidBreakValue(node.breakInside, blockFragmentationType) &&
 		score < BreakScore.VIOLATING_BREAK_AVOID
 	) {
 		return BreakScore.VIOLATING_BREAK_AVOID;

@@ -38,7 +38,7 @@ function unfragmentedSpace(availableInlineSize) {
 		availableInlineSize,
 		availableBlockSize: Infinity,
 		fragmentainerBlockSize: Infinity,
-		fragmentationType: FRAGMENTATION_NONE,
+		blockFragmentationType: FRAGMENTATION_NONE,
 	});
 }
 
@@ -233,7 +233,7 @@ export class BlockContainerAlgorithm {
 		const limits = node.blockSizeLimits();
 		// The columns of a flex container are stacked here, so its height does
 		// not cap them either.
-		const stacksColumns = node.hasFlexColumns && this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE;
+		const stacksColumns = node.hasFlexColumns && this.#constraintSpace.blockFragmentationType !== FRAGMENTATION_NONE;
 		if (node.isTable || node.isTableSection || stacksColumns) {
 			// CSS2 §17.5.3: the height of a table or a row group is a minimum,
 			// never a cap on its rows. min/max-height behavior on them is
@@ -380,7 +380,7 @@ export class BlockContainerAlgorithm {
 			...this.#layoutExtent(
 				intrinsic - consumed,
 				consumed,
-				this.#constraintSpace.fragmentationType === FRAGMENTATION_PAGE,
+				this.#constraintSpace.blockFragmentationType === FRAGMENTATION_PAGE,
 			),
 			breakScore: BreakScore.LAST_RESORT,
 		};
@@ -393,7 +393,7 @@ export class BlockContainerAlgorithm {
 		return this.#layoutExtent(
 			extent - consumed,
 			consumed,
-			this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE,
+			this.#constraintSpace.blockFragmentationType !== FRAGMENTATION_NONE,
 		);
 	}
 
@@ -408,7 +408,7 @@ export class BlockContainerAlgorithm {
 		return this.#layoutExtent(
 			remaining + this.#clonedStartInset(),
 			consumed,
-			this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE,
+			this.#constraintSpace.blockFragmentationType !== FRAGMENTATION_NONE,
 			this.#clonedInsets(),
 		);
 	}
@@ -654,7 +654,7 @@ export class BlockContainerAlgorithm {
 		}
 		const available = this.#constraintSpace.availableBlockSize;
 		const fits =
-			this.#constraintSpace.fragmentationType === FRAGMENTATION_NONE ||
+			this.#constraintSpace.blockFragmentationType === FRAGMENTATION_NONE ||
 			remaining <= available ||
 			available <= 0;
 
@@ -687,7 +687,7 @@ export class BlockContainerAlgorithm {
 			this.#breakScore = applyBreakInsideAvoid(
 				node,
 				BreakScore.PERFECT,
-				this.#constraintSpace.fragmentationType,
+				this.#constraintSpace.blockFragmentationType,
 			);
 			return this.#selfBreakToken(
 				consumed + this.#blockOffset - this.#clonedInsets(),
@@ -709,7 +709,7 @@ export class BlockContainerAlgorithm {
 		this.#breakScore = applyBreakInsideAvoid(
 			node,
 			BreakScore.PERFECT,
-			this.#constraintSpace.fragmentationType,
+			this.#constraintSpace.blockFragmentationType,
 		);
 		return this.#selfBreakToken(consumed + this.#blockOffset - this.#clonedInsets());
 	}
@@ -790,7 +790,7 @@ export class BlockContainerAlgorithm {
 		const pageSize = this.#constraintSpace.fragmentainerBlockSize;
 		const room = pageSize - start - marginStart;
 		const isWhole = isMonolithic(child) ||
-			isAvoidBreakValue(child.breakInside, this.#constraintSpace.fragmentationType);
+			isAvoidBreakValue(child.breakInside, this.#constraintSpace.blockFragmentationType);
 		const isFirst = start <= contentStart + FLOAT_FIT_TOLERANCE;
 		// CSS2 §9.5.1: a float is no higher than the ones before it.
 		const isBehind = context.pushedSides.size > 0;
@@ -802,7 +802,7 @@ export class BlockContainerAlgorithm {
 			fragmentainerBlockSize: pageSize,
 			blockOffsetInFragmentainer: start + marginStart,
 			containingBlockOffset: this.#containingBlockOffset(),
-			fragmentationType: this.#constraintSpace.fragmentationType,
+			blockFragmentationType: this.#constraintSpace.blockFragmentationType,
 			fragmentainerContentStart: isFirst ? start + marginStart : this.#constraintSpace.fragmentainerContentStart,
 			isAtFragmentainerStart: isFirst,
 		});
@@ -950,7 +950,7 @@ export class BlockContainerAlgorithm {
 
 	#repeatedGroups() {
 		const groups = [];
-		if (!this.#node.isTable || this.#constraintSpace.fragmentationType !== FRAGMENTATION_PAGE) return groups;
+		if (!this.#node.isTable || this.#constraintSpace.blockFragmentationType !== FRAGMENTATION_PAGE) return groups;
 		const { children } = this.#node;
 		const token = this.#breakToken;
 		// A bottom caption or overflow can continue after the last row.
@@ -1023,7 +1023,7 @@ export class BlockContainerAlgorithm {
 
 	#marginOverflowedFragmentainer() {
 		return (
-			this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE &&
+			this.#constraintSpace.blockFragmentationType !== FRAGMENTATION_NONE &&
 			this.#blockOffset >= this.#constraintSpace.availableBlockSize &&
 			this.#childFragments.some((child) => !child.isAbsolute && !child.isRepeated)
 		);
@@ -1090,7 +1090,7 @@ export class BlockContainerAlgorithm {
 
 	#namedPageChanged(child, prevInFlow) {
 		if (
-			this.#constraintSpace.fragmentationType !== FRAGMENTATION_PAGE ||
+			this.#constraintSpace.blockFragmentationType !== FRAGMENTATION_PAGE ||
 			!prevInFlow ||
 			!(this.#hasPlacedContent() || holdsAbsoluteBox(this.#childFragments))
 		) {
@@ -1101,7 +1101,7 @@ export class BlockContainerAlgorithm {
 	}
 
 	#buildChildConstraint(remainingSpace, collapseAdj) {
-		const { fragmentationType } = this.#constraintSpace;
+		const { blockFragmentationType } = this.#constraintSpace;
 		const childOffset = this.#containerOffsetInFragmentainer + this.#blockOffset - collapseAdj;
 		// Leading insets can move nested boxes down an otherwise empty fragmentainer.
 		const hasContentAbove = this.#hasContentAbove();
@@ -1115,9 +1115,9 @@ export class BlockContainerAlgorithm {
 			blockOffsetInFragmentainer: childOffset,
 			containingBlockOffset: this.#containingBlockOffset(),
 			collapsedMarginStart: collapseAdj,
-			fragmentationType,
+			blockFragmentationType,
 			fragmentainerContentStart: contentStart,
-			isAtFragmentainerStart: fragmentationType === FRAGMENTATION_NONE || !hasContentAbove,
+			isAtFragmentainerStart: blockFragmentationType === FRAGMENTATION_NONE || !hasContentAbove,
 			isLastResort: this.#constraintSpace.isLastResort && !hasContentAbove,
 			reservedBlockStart: this.#constraintSpace.reservedBlockStart,
 			reservedBlockEnd: this.#constraintSpace.reservedBlockEnd,
@@ -1159,7 +1159,7 @@ export class BlockContainerAlgorithm {
 
 	#fragmentainerExhausted() {
 		return (
-			this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE &&
+			this.#constraintSpace.blockFragmentationType !== FRAGMENTATION_NONE &&
 			this.#blockOffset >= this.#constraintSpace.availableBlockSize
 		);
 	}
@@ -1175,11 +1175,11 @@ export class BlockContainerAlgorithm {
 	 * which of them is best.
 	 */
 	#scoreForParent(score) {
-		return applyBreakInsideAvoid(this.#node, score, this.#constraintSpace.fragmentationType);
+		return applyBreakInsideAvoid(this.#node, score, this.#constraintSpace.blockFragmentationType);
 	}
 
 	#scoreBreakBetween(prevChild, nextChild) {
-		const score = scoreClassABreak(prevChild, nextChild, this.#constraintSpace.fragmentationType);
+		const score = scoreClassABreak(prevChild, nextChild, this.#constraintSpace.blockFragmentationType);
 		return this.#spanningCellScore(nextChild, score);
 	}
 
@@ -1191,7 +1191,7 @@ export class BlockContainerAlgorithm {
 	#spanningCellScore(row, score) {
 		const spanningCells = row.isTableRow ? this.#node.spanningCells?.(row) : null;
 		if (!spanningCells) return score;
-		const fragType = this.#constraintSpace.fragmentationType;
+		const fragType = this.#constraintSpace.blockFragmentationType;
 		return spanningCells.reduce(
 			(worst, cell) => applyBreakInsideAvoid(cell.row, applyBreakInsideAvoid(cell.node, worst, fragType), fragType),
 			score,
@@ -1241,7 +1241,7 @@ export class BlockContainerAlgorithm {
 		const hasPlacedInFlow = this.#childFragments.some(
 			({ blockSize, isFloat, isAbsolute }) => blockSize > 0 && !isFloat && !isAbsolute,
 		);
-		if (this.#constraintSpace.fragmentationType === FRAGMENTATION_NONE || !prevInFlow || !hasPlacedInFlow) {
+		if (this.#constraintSpace.blockFragmentationType === FRAGMENTATION_NONE || !prevInFlow || !hasPlacedInFlow) {
 			return;
 		}
 		// Repeated page headers: a prefix without placed body rows leaves the
@@ -1347,10 +1347,10 @@ export class BlockContainerAlgorithm {
 	 */
 	*#layoutAbsoluteChild(child, token) {
 		const { handlers } = this.#node.context;
-		const { fragmentationType, isFullyReserved } = this.#constraintSpace;
+		const { blockFragmentationType, isFullyReserved } = this.#constraintSpace;
 		const started = token?.isBreakBefore ? null : token;
 		const isWhole =
-			fragmentationType === FRAGMENTATION_NONE ||
+			blockFragmentationType === FRAGMENTATION_NONE ||
 			(!started && child.children.length === 0 && child.isSizedByContainingBlock);
 		const isStatic = !!started || child.hasStaticBlockPosition;
 		const canPush = !started && !isWhole && isStatic && this.#hasContentAbove();
@@ -1378,7 +1378,7 @@ export class BlockContainerAlgorithm {
 		const result = offered ?? (yield new LayoutRequest(child, constraintSpace, started));
 		const { fragment, breakToken } = result;
 		if (canPush && breakToken?.continuesOwnBox) {
-			const score = applyBreakInsideAvoid(child, result.breakScore ?? BreakScore.PERFECT, fragmentationType);
+			const score = applyBreakInsideAvoid(child, result.breakScore ?? BreakScore.PERFECT, blockFragmentationType);
 			if (fragment.blockSize === 0 || score > BreakScore.PERFECT) {
 				handlers.discardLayout(child);
 				this.#childBreakTokens.push(BlockBreakToken.createBreakBefore(child));
@@ -1394,7 +1394,7 @@ export class BlockContainerAlgorithm {
 	 * The space for an absolutely positioned child that can break.
 	 */
 	#absoluteConstraint(child, isStatic, hasContentAbove, isContinuation = false) {
-		const { availableInlineSize, availableBlockSize, fragmentainerBlockSize, fragmentationType } =
+		const { availableInlineSize, availableBlockSize, fragmentainerBlockSize, blockFragmentationType } =
 			this.#constraintSpace;
 		const marginStart = isContinuation ? 0 : child.marginBlockStart || 0;
 		// Bottom-anchored: stays unfragmented unless taller than the fragmentainer.
@@ -1414,7 +1414,7 @@ export class BlockContainerAlgorithm {
 			fragmentainerBlockSize,
 			blockOffsetInFragmentainer: start,
 			containingBlockOffset: start + (isContinuation ? 0 : child.borderBlockStart || 0),
-			fragmentationType,
+			blockFragmentationType,
 			fragmentainerContentStart: hasContentAbove ? 0 : start,
 			isAtFragmentainerStart: !hasContentAbove,
 		});
@@ -1464,7 +1464,7 @@ export class BlockContainerAlgorithm {
 				continue;
 			}
 
-			if (child.isFloating && this.#margins.collapses && this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE) {
+			if (child.isFloating && this.#margins.collapses && this.#constraintSpace.blockFragmentationType !== FRAGMENTATION_NONE) {
 				const forced = this.#forcedBreakBefore(child, {
 					token: childBreakToken,
 					isFirstInFlow: !placedInFlow && !this.#hasPlacedContent(),

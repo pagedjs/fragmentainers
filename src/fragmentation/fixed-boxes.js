@@ -144,7 +144,7 @@ export function placeFixedBoxes(fragment, { constraintSpace, measurer, previous 
 		const isReached = position(source) === -1 || !boundary?.isAtOrAfter(source);
 		const reached = isReached ? leftOut.get(source) : null;
 		// Offsets inside a column or an unfragmented box are not page offsets.
-		if (reached?.constraintSpace.fragmentationType !== FRAGMENTATION_PAGE) {
+		if (reached?.constraintSpace.blockFragmentationType !== FRAGMENTATION_PAGE) {
 			return {
 				source, blockStart: isReached ? 0 : Infinity,
 				inlineStart: 0, inlineEnd: 0, direction: axes.direction, isMeasured: Boolean(reached),

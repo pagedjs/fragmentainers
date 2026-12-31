@@ -24,7 +24,7 @@ export function layoutContainer(page, height, html) {
 				availableInlineSize: 600,
 				availableBlockSize: height,
 				fragmentainerBlockSize: height,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			return runLayoutGenerator(new Algorithm(root, space, token));
 		}

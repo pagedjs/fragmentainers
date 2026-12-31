@@ -64,7 +64,7 @@ test.describe("layoutMulticolContainer", () => {
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -105,7 +105,7 @@ test.describe("layoutMulticolContainer", () => {
 				availableBlockSize: 200,
 				fragmentainerBlockSize: 200,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -139,7 +139,7 @@ test.describe("layoutMulticolContainer", () => {
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -173,7 +173,7 @@ test.describe("layoutMulticolContainer", () => {
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -215,7 +215,7 @@ test.describe("layoutMulticolContainer", () => {
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -256,7 +256,7 @@ test.describe("layoutMulticolContainer", () => {
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
 					blockOffsetInFragmentainer: 0,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -296,7 +296,7 @@ test.describe("layoutMulticolContainer", () => {
 				availableBlockSize: 200,
 				fragmentainerBlockSize: 200,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -329,7 +329,7 @@ test.describe("layoutMulticolContainer", () => {
 				availableBlockSize: 200,
 				fragmentainerBlockSize: 200,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -367,7 +367,7 @@ test.describe("layoutMulticolContainer", () => {
 				availableBlockSize: 200,
 				fragmentainerBlockSize: 200,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -408,7 +408,7 @@ test.describe("layoutMulticolContainer", () => {
 				availableBlockSize: 200,
 				fragmentainerBlockSize: 200,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -442,7 +442,7 @@ test.describe("layoutMulticolContainer", () => {
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const result = runLayoutGenerator(new MulticolAlgorithm(root, cs, null));
 
@@ -483,7 +483,7 @@ test.describe("layoutMulticolContainer", () => {
 				availableBlockSize: 200,
 				fragmentainerBlockSize: 200,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -521,7 +521,7 @@ test.describe("layoutMulticolContainer", () => {
 				availableBlockSize: 200,
 				fragmentainerBlockSize: 200,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));

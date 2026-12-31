@@ -197,7 +197,7 @@ test.describe("layoutNode()", () => {
 			}
 			class Measure extends LayoutHandler {
 				beforeLayout({ node, layoutChild }) {
-					const space = new ConstraintSpace({ availableInlineSize: 200, fragmentationType: "none" });
+					const space = new ConstraintSpace({ availableInlineSize: 200, blockFragmentationType: "none" });
 					blockSize = layoutChild(node.children[0], space).fragment.blockSize;
 				}
 			}

@@ -91,7 +91,7 @@ export class GridAlgorithm {
 	*layoutRows(gridRows) {
 		if (this.#startRow >= gridRows.length) return;
 		const rowGap = this.#node.rowGap ?? 0;
-		const { fragmentationType, availableBlockSize } = this.#constraintSpace;
+		const { blockFragmentationType, availableBlockSize } = this.#constraintSpace;
 		// A continuation numbers its rows from the first one it holds: the rows
 		// left on earlier fragmentainers would otherwise stay as empty tracks,
 		// each still followed by a gutter.
@@ -131,9 +131,9 @@ export class GridAlgorithm {
 			}
 
 			const isCut =
-				fragmentationType !== FRAGMENTATION_NONE &&
+				blockFragmentationType !== FRAGMENTATION_NONE &&
 				this.#blockOffset + fragment.blockSize > availableBlockSize + EXTENT_TOLERANCE &&
-				rowItems.some((item) => isAvoidBreakValue(item.breakInside, fragmentationType));
+				rowItems.some((item) => isAvoidBreakValue(item.breakInside, blockFragmentationType));
 			if (
 				this.#rowFragments.length > 0 &&
 				(isCut || rowResult.breakScore > BreakScore.PERFECT)
@@ -165,7 +165,7 @@ export class GridAlgorithm {
 			// Class A break between grid rows: if next row doesn't fit, bail.
 			// The gutter is suppressed at the break (CSS Grid 2 §11.1).
 			if (
-				this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE &&
+				this.#constraintSpace.blockFragmentationType !== FRAGMENTATION_NONE &&
 				(forcedBreak || this.#blockOffset + rowGap >=
 					this.#constraintSpace.fragmentainerBlockSize -
 						this.#constraintSpace.blockOffsetInFragmentainer)
@@ -204,7 +204,7 @@ export class GridAlgorithm {
 				blockOffsetInFragmentainer:
 					this.#constraintSpace.blockOffsetInFragmentainer + blockOffset + marginStart,
 				containingBlockOffset: containingBlockOffset(this.#node, this.#constraintSpace, this.#breakToken),
-				fragmentationType: this.#constraintSpace.fragmentationType,
+				blockFragmentationType: this.#constraintSpace.blockFragmentationType,
 				isBreakBeforeTaken: !!rowBreakToken?.isBreakBefore,
 				isNewFormattingContext: true,
 			});
@@ -238,7 +238,7 @@ export class GridAlgorithm {
 				if (result.breakToken.continuesOwnBox) {
 					anyBrokeInFlow = true;
 					const itemScore = result.breakScore ??
-						applyBreakInsideAvoid(item, BreakScore.PERFECT, this.#constraintSpace.fragmentationType);
+						applyBreakInsideAvoid(item, BreakScore.PERFECT, this.#constraintSpace.blockFragmentationType);
 					breakScore = Math.max(breakScore, itemScore);
 				}
 			} else {
@@ -313,10 +313,10 @@ export class GridAlgorithm {
 	 * @returns {boolean} Whether the box ends in this fragmentainer
 	 */
 	#applyBlockSize(fragment, contentDone) {
-		const { availableBlockSize, fragmentationType } = this.#constraintSpace;
+		const { availableBlockSize, blockFragmentationType } = this.#constraintSpace;
 		// Content is placed even where the insets of the parent leave no room.
 		const room = availableBlockSize > 0 ? availableBlockSize : fragment.blockSize;
-		const available = fragmentationType === FRAGMENTATION_NONE ? Infinity : room;
+		const available = blockFragmentationType === FRAGMENTATION_NONE ? Infinity : room;
 		const { specified, min, max } = this.#node.blockSizeLimits();
 		const consumed = this.#breakToken?.consumedBlockSize ?? 0;
 		const largest = Math.max(min, Math.min(specified ?? max, max)) - consumed;
@@ -363,8 +363,8 @@ export class GridAlgorithm {
 			token.isAtBlockEnd = isAtBlockEnd;
 			if (!isClippedAway(token)) fragment.breakToken = token;
 		}
-		const { fragmentationType } = this.#constraintSpace;
-		const breakScore = applyBreakInsideAvoid(this.#node, this.#breakScore, fragmentationType);
+		const { blockFragmentationType } = this.#constraintSpace;
+		const breakScore = applyBreakInsideAvoid(this.#node, this.#breakScore, blockFragmentationType);
 		return { fragment, breakToken: fragment.breakToken || null, breakScore };
 	}
 }

@@ -23,7 +23,7 @@ test.describe("Phase 8: Forced breaks", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 1000,
 					fragmentainerBlockSize: 1000,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -71,7 +71,7 @@ test.describe("Phase 8: Forced breaks", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 1000,
 					fragmentainerBlockSize: 1000,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -104,7 +104,7 @@ test.describe("Phase 8: Forced breaks", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 1000,
 					fragmentainerBlockSize: 1000,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -138,7 +138,7 @@ test.describe("Phase 8: Forced breaks", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 1000,
 					fragmentainerBlockSize: 1000,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -180,7 +180,7 @@ test.describe("Phase 8: Forced breaks", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 1000,
 					fragmentainerBlockSize: 1000,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -218,7 +218,7 @@ test.describe("Phase 8: Forced breaks", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 1000,
 					fragmentainerBlockSize: 1000,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -253,7 +253,7 @@ test.describe("Phase 8: Forced breaks", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 1000,
 					fragmentainerBlockSize: 1000,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -295,7 +295,7 @@ test.describe("Phase 8: Forced breaks", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 1000,
 					fragmentainerBlockSize: 1000,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 

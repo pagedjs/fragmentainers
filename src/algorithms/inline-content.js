@@ -291,8 +291,8 @@ export class InlineContentAlgorithm {
 	 * out-of-flow box has its widows when it does not all fit here.
 	 */
 	#widowLines(spaceAfter) {
-		const { linesAfter, fragmentationType } = this.#constraintSpace;
-		if (linesAfter === 0 || spaceAfter < 0 || fragmentationType === FRAGMENTATION_NONE) return 0;
+		const { linesAfter, blockFragmentationType } = this.#constraintSpace;
+		if (linesAfter === 0 || spaceAfter < 0 || blockFragmentationType === FRAGMENTATION_NONE) return 0;
 		if (linesAfter * (this.#node.lineHeight || DEFAULT_OVERFLOW_THRESHOLD) <= spaceAfter) return 0;
 		const missing = (this.#node.widows || 2) - linesAfter;
 		return missing > 0 && this.#remainingLines - missing >= this.#orphans ? missing : 0;
@@ -390,7 +390,7 @@ export class InlineContentAlgorithm {
 		let linesToPlace = Math.max(minLines, Math.min(this.#remainingLines, fittingLines));
 
 		// Orphans/widows (CSS Fragmentation §4.4 Rule 3)
-		if (linesToPlace < this.#remainingLines && this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE) {
+		if (linesToPlace < this.#remainingLines && this.#constraintSpace.blockFragmentationType !== FRAGMENTATION_NONE) {
 			const orphans = this.#orphans;
 			const widows = Math.max(1, (this.#node.widows || 2) - this.#constraintSpace.linesAfter);
 			// The lines between two breaks come after one and before the other.

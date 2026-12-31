@@ -174,7 +174,7 @@ test.describe("Split elements in the accessibility tree", () => {
 				availableInlineSize: 200,
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const template = document.createElement("template");
 			template.innerHTML =
@@ -208,7 +208,7 @@ test.describe("Split elements in the accessibility tree", () => {
 					availableInlineSize: 200,
 					availableBlockSize: 100,
 					fragmentainerBlockSize: 100,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				});
 				const template = document.createElement("template");
 				template.innerHTML =
@@ -240,7 +240,7 @@ test.describe("Split elements in the accessibility tree", () => {
 				availableInlineSize: 200,
 				availableBlockSize: 200,
 				fragmentainerBlockSize: 200,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const template = document.createElement("template");
 			const group = (row) => `<tbody style="break-after:page"><tr><td>${row}</td></tr></tbody>`;
@@ -257,7 +257,7 @@ test.describe("Split elements in the accessibility tree", () => {
 				availableInlineSize: 200,
 				availableBlockSize: 200,
 				fragmentainerBlockSize: 200,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const template = document.createElement("template");
 			template.innerHTML =

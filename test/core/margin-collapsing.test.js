@@ -1001,7 +1001,7 @@ test.describe("MarginState — self-collapsing boxes (LAY-4)", () => {
 					availableInlineSize: 200,
 					availableBlockSize: 1000,
 					fragmentainerBlockSize: 1000,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 			const kids = pages[0].childFragments;

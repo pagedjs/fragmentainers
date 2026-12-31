@@ -19,7 +19,7 @@ test.describe("Page counters", () => {
 					availableInlineSize: 300,
 					availableBlockSize: 100,
 					fragmentainerBlockSize: 100,
-					fragmentationType: "column",
+					blockFragmentationType: "column",
 				}),
 			);
 			return {

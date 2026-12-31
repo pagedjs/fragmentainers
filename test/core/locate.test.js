@@ -138,7 +138,7 @@ test.describe("locate", () => {
 					availableInlineSize: 160,
 					availableBlockSize: 60,
 					fragmentainerBlockSize: 60,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 			const locations = locate(fragments, target).map(({ index, isContinuation }) => ({

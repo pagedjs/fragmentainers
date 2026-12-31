@@ -158,7 +158,7 @@ test.describe("position: fixed in paged media (browser)", () => {
 					availableInlineSize: 400,
 					availableBlockSize: 400,
 					fragmentainerBlockSize: 400,
-					fragmentationType: FRAGMENTATION_PAGE,
+					blockFragmentationType: FRAGMENTATION_PAGE,
 				}),
 			});
 			const flow = layout.flow();
@@ -206,7 +206,7 @@ test.describe("position: fixed in paged media (browser)", () => {
 					availableInlineSize: 400,
 					availableBlockSize: 400,
 					fragmentainerBlockSize: 400,
-					fragmentationType: FRAGMENTATION_PAGE,
+					blockFragmentationType: FRAGMENTATION_PAGE,
 				}),
 			});
 			const flow = layout.flow();
@@ -447,7 +447,7 @@ test.describe("position: fixed in paged media (browser)", () => {
 					availableInlineSize: 400,
 					availableBlockSize: 400,
 					fragmentainerBlockSize: 400,
-					fragmentationType: FRAGMENTATION_PAGE,
+					blockFragmentationType: FRAGMENTATION_PAGE,
 				}),
 			});
 			const [el] = [...layout.flow()];

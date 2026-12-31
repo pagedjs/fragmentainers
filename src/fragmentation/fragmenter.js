@@ -333,7 +333,7 @@ function fixedConstraintSpace({ width, height, inlineSize, blockSize, type }, ax
 		availableInlineSize: inline,
 		availableBlockSize: block,
 		fragmentainerBlockSize: block,
-		fragmentationType: type || FRAGMENTATION_COLUMN,
+		blockFragmentationType: type || FRAGMENTATION_COLUMN,
 	});
 }
 
@@ -1441,7 +1441,7 @@ export class Fragmenter extends Iterator {
 					fragmentainerBlockSize: constraintSpace.fragmentainerBlockSize - totalReservedEnd,
 					blockOffsetInFragmentainer:
 						constraintSpace.blockOffsetInFragmentainer + totalReservedStart,
-					fragmentationType: constraintSpace.fragmentationType,
+					blockFragmentationType: constraintSpace.blockFragmentationType,
 					reservedBlockStart: totalReservedStart,
 					reservedBlockEnd: totalReservedEnd,
 				});
@@ -1776,7 +1776,7 @@ export class Fragmenter extends Iterator {
 				availableBlockSize: constraintSpace.fragmentainerBlockSize - this.#startOffset,
 				fragmentainerBlockSize: constraintSpace.fragmentainerBlockSize,
 				blockOffsetInFragmentainer: this.#startOffset,
-				fragmentationType: constraintSpace.fragmentationType,
+				blockFragmentationType: constraintSpace.blockFragmentationType,
 				isNewFormattingContext: constraintSpace.isNewFormattingContext,
 			});
 		}
@@ -1830,7 +1830,7 @@ export class Fragmenter extends Iterator {
 				fixedBoxes: this.#prevFragment?.fixedBoxes ?? null,
 			});
 		}
-		if (constraintSpace.fragmentationType === FRAGMENTATION_PAGE) {
+		if (constraintSpace.blockFragmentationType === FRAGMENTATION_PAGE) {
 			result.fragment.fixedBoxes = placeFixedBoxes(result.fragment, {
 				constraintSpace,
 				measurer: this.#measurer,

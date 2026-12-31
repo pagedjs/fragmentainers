@@ -23,7 +23,7 @@ test.describe("Phase 4: Monolithic content", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -113,7 +113,7 @@ test.describe("Phase 4: Monolithic content", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -155,7 +155,7 @@ test.describe("Phase 4: Monolithic content", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -193,7 +193,7 @@ test.describe("Phase 4: Monolithic content", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 150,
 					fragmentainerBlockSize: 150,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -251,7 +251,7 @@ test.describe("Phase 4: Monolithic content", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -322,7 +322,7 @@ test.describe("Phase 4: Monolithic content", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 1000,
 					fragmentainerBlockSize: 1000,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 			const blockSizes = pages[0].childFragments.map((f) => f.blockSize);
@@ -358,7 +358,7 @@ test.describe("Phase 4: Monolithic content", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 

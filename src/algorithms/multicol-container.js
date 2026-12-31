@@ -133,12 +133,12 @@ export class MulticolAlgorithm {
 		const consumed = this.#breakToken?.consumedBlockSize ?? 0;
 		this.#boxStart = !this.#isOverflow && (this.#isClone || !consumed) ? blockStart : 0;
 		this.#boxEnd = this.#isOverflow ? 0 : blockEnd;
-		const { availableBlockSize, blockOffsetInFragmentainer, isAtFragmentainerStart, fragmentationType } =
+		const { availableBlockSize, blockOffsetInFragmentainer, isAtFragmentainerStart, blockFragmentationType } =
 			this.#constraintSpace;
 		const { specified, min, max } = this.#node.blockSizeLimits();
 		const limit = Math.max(min, Math.min(specified ?? Infinity, max)) - consumed;
 		this.#remainingExtent = specified === null ? min - consumed : limit;
-		this.#endsHere = !this.#isOverflow && fragmentationType !== FRAGMENTATION_NONE && limit <= availableBlockSize;
+		this.#endsHere = !this.#isOverflow && blockFragmentationType !== FRAGMENTATION_NONE && limit <= availableBlockSize;
 		this.#contentHeight = Math.max(0, (this.#endsHere ? limit : availableBlockSize) - this.#boxStart - this.#boxEnd);
 
 		// Build column constraint space
@@ -148,7 +148,7 @@ export class MulticolAlgorithm {
 			availableBlockSize: this.#contentHeight,
 			fragmentainerBlockSize: columnOffset + this.#contentHeight,
 			blockOffsetInFragmentainer: columnOffset,
-			fragmentationType: FRAGMENTATION_COLUMN,
+			blockFragmentationType: FRAGMENTATION_COLUMN,
 			// Where the box ends, the next page has more room, as it has below content.
 			fragmentainerContentStart: columnOffset === 0 && (this.#endsHere || !isAtFragmentainerStart) ? -0.01 : 0,
 			isNewFormattingContext: true,
@@ -174,7 +174,7 @@ export class MulticolAlgorithm {
 			const rowBreak = this.#rowsHeight > 0 ? this.#contentToken.childBreakTokens.at(-1) : null;
 			if (rowBreak) rowBreak.isForcedBreak = true;
 			const row = spanner ? yield* this.#layoutSpanner() : yield* this.#layoutColumns();
-			const isWhole = isAvoidBreakValue(spanner?.breakInside, this.#constraintSpace.fragmentationType);
+			const isWhole = isAvoidBreakValue(spanner?.breakInside, this.#constraintSpace.blockFragmentationType);
 			if (rowBreak && (row.tallest === 0 || isWhole) && !this.#isRowDone(row, spanner)) {
 				if (isWhole) this.#node.context.handlers.discardLayout(spanner);
 				rowBreak.isForcedBreak = false;
@@ -349,13 +349,13 @@ export class MulticolAlgorithm {
 		// Break token if content remains and we're in an outer fragmentation context
 		// (stub: emitted but nested column-in-page re-resolution not yet handled)
 		const isSplit = !isDone || this.#remainingExtent > availableBlockSize;
-		if (isSplit && this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE) {
+		if (isSplit && this.#constraintSpace.blockFragmentationType !== FRAGMENTATION_NONE) {
 			const token = this.#buildMulticolBreakToken(multicolBlockSize);
 			if (!isClippedAway(token)) fragment.breakToken = token;
 		}
 
 		const breakScore = fragment.breakToken
-			? applyBreakInsideAvoid(this.#node, BreakScore.PERFECT, this.#constraintSpace.fragmentationType)
+			? applyBreakInsideAvoid(this.#node, BreakScore.PERFECT, this.#constraintSpace.blockFragmentationType)
 			: BreakScore.PERFECT;
 		return { fragment, breakToken: fragment.breakToken || null, breakScore };
 	}

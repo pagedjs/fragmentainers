@@ -64,7 +64,7 @@ export function* layoutAbsoluteChildren(fragment, constraintSpace, breakToken, c
 			availableInlineSize: child.inlineSize ?? constraintSpace.availableInlineSize,
 			fragmentainerBlockSize: constraintSpace.fragmentainerBlockSize,
 			blockOffsetInFragmentainer: start,
-			fragmentationType: constraintSpace.fragmentationType,
+			blockFragmentationType: constraintSpace.blockFragmentationType,
 			fragmentainerContentStart: constraintSpace.isAtFragmentainerStart
 				? start
 				: constraintSpace.fragmentainerContentStart,

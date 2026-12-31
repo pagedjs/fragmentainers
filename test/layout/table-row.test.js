@@ -30,7 +30,7 @@ test.describe("Phase 6: Parallel flows (table row)", () => {
 				availableInlineSize: 600,
 				availableBlockSize: 800,
 				fragmentainerBlockSize: 800,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const result = runLayoutGenerator(new TableRowAlgorithm(rowNode, space, null));
 
@@ -77,7 +77,7 @@ test.describe("Phase 6: Parallel flows (table row)", () => {
 				availableInlineSize: 600,
 				availableBlockSize: 200,
 				fragmentainerBlockSize: 200,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const result = runLayoutGenerator(new TableRowAlgorithm(rowNode, space, null));
 
@@ -140,7 +140,7 @@ test.describe("Phase 6: Parallel flows (table row)", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -188,7 +188,7 @@ test.describe("Phase 6: Parallel flows (table row)", () => {
 				availableInlineSize: 600,
 				availableBlockSize: 800,
 				fragmentainerBlockSize: 800,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const result = runLayoutGenerator(new TableRowAlgorithm(rowNode, space, null));
 
@@ -224,7 +224,7 @@ test.describe("Completed cell rendering across pages", () => {
 					availableInlineSize: 400,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: FRAGMENTATION_PAGE,
+					blockFragmentationType: FRAGMENTATION_PAGE,
 				}),
 			});
 
@@ -267,7 +267,7 @@ function collapsedPages(page, content) {
 			availableInlineSize: 200,
 			availableBlockSize: pageSize,
 			fragmentainerBlockSize: pageSize,
-			fragmentationType: "page",
+			blockFragmentationType: "page",
 		});
 		const flow = new Fragmenter(template.content, { constraintSpace, styles: [sheet] });
 		const pages = [...flow].map((el) => {

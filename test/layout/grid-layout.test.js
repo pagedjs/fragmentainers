@@ -44,7 +44,7 @@ test.describe("layoutGridContainer", () => {
 				availableBlockSize: 400,
 				fragmentainerBlockSize: 400,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -85,7 +85,7 @@ test.describe("layoutGridContainer", () => {
 				availableBlockSize: 400,
 				fragmentainerBlockSize: 400,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -124,7 +124,7 @@ test.describe("layoutGridContainer", () => {
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -157,7 +157,7 @@ test.describe("layoutGridContainer", () => {
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -189,7 +189,7 @@ test.describe("layoutGridContainer", () => {
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -227,7 +227,7 @@ test.describe("layoutGridContainer", () => {
 				availableBlockSize: 400,
 				fragmentainerBlockSize: 400,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -318,7 +318,7 @@ test.describe("layoutGridContainer", () => {
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const r = runLayoutGenerator(new GridAlgorithm(root, cs, null));
 			const rowToken = r.breakToken?.childBreakTokens[0];
@@ -352,7 +352,7 @@ test.describe("layoutGridContainer", () => {
 					availableBlockSize: 100,
 					fragmentainerBlockSize: 100,
 					blockOffsetInFragmentainer: 0,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 			return {

@@ -44,7 +44,7 @@ test.describe("layoutFlexContainer", () => {
 				availableBlockSize: 400,
 				fragmentainerBlockSize: 400,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -87,7 +87,7 @@ test.describe("layoutFlexContainer", () => {
 				availableBlockSize: 400,
 				fragmentainerBlockSize: 400,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -129,7 +129,7 @@ test.describe("layoutFlexContainer", () => {
 				availableBlockSize: 400,
 				fragmentainerBlockSize: 400,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -163,7 +163,7 @@ test.describe("layoutFlexContainer", () => {
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -203,7 +203,7 @@ test.describe("layoutFlexContainer", () => {
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -246,7 +246,7 @@ test.describe("layoutFlexContainer", () => {
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -285,7 +285,7 @@ test.describe("layoutFlexContainer", () => {
 				availableBlockSize: 400,
 				fragmentainerBlockSize: 400,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -324,7 +324,7 @@ test.describe("layoutFlexContainer", () => {
 				availableBlockSize: 150,
 				fragmentainerBlockSize: 150,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -358,7 +358,7 @@ test.describe("layoutFlexContainer", () => {
 				availableBlockSize: 400,
 				fragmentainerBlockSize: 400,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -396,7 +396,7 @@ test.describe("layoutFlexContainer", () => {
 				availableBlockSize: 400,
 				fragmentainerBlockSize: 400,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -424,7 +424,7 @@ test.describe("layoutFlexContainer", () => {
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 
 			const page0 = runLayoutGenerator(new FlexAlgorithm(root, cs, null));

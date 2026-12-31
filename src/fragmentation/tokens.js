@@ -419,14 +419,14 @@ export function isForcedBreakValue(value) {
  * to their respective contexts.
  *
  * @param {string|null} value - CSS break value
- * @param {string} [fragmentationType] - Active fragmentation context
+ * @param {string} [blockFragmentationType] - Active fragmentation context
  * @returns {boolean} Whether the value avoids a break in this context
  */
-export function isAvoidBreakValue(value, fragmentationType = "page") {
+export function isAvoidBreakValue(value, blockFragmentationType = "page") {
 	if (value === "avoid") return true;
-	if (fragmentationType === "page" && value === "avoid-page") return true;
-	if (fragmentationType === "column" && value === "avoid-column") return true;
-	if (fragmentationType === "region" && value === "avoid-region") return true;
+	if (blockFragmentationType === "page" && value === "avoid-page") return true;
+	if (blockFragmentationType === "column" && value === "avoid-column") return true;
+	if (blockFragmentationType === "region" && value === "avoid-region") return true;
 	return false;
 }
 

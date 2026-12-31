@@ -101,7 +101,7 @@ export class FlexAlgorithm {
 			? Object.assign(new ConstraintSpace(), this.#constraintSpace, {
 				availableBlockSize: Infinity,
 				fragmentainerBlockSize: Infinity,
-				fragmentationType: FRAGMENTATION_NONE,
+				blockFragmentationType: FRAGMENTATION_NONE,
 			})
 			: this.#constraintSpace;
 		const result = yield* new BlockContainerAlgorithm(node, space, this.#breakToken).layout();
@@ -157,7 +157,7 @@ export class FlexAlgorithm {
 			// The gutter is suppressed at the break, as between grid tracks
 			// (CSS Grid 2 §11.1).
 			if (
-				this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE &&
+				this.#constraintSpace.blockFragmentationType !== FRAGMENTATION_NONE &&
 				(forcedBreak || this.#blockOffset + rowGap >=
 					this.#constraintSpace.availableBlockSize - this.#reservedBoxEnd())
 			) {
@@ -205,7 +205,7 @@ export class FlexAlgorithm {
 				fragmentainerBlockSize: this.#constraintSpace.fragmentainerBlockSize,
 				blockOffsetInFragmentainer: itemOffset,
 				containingBlockOffset: containingBlockOffset(this.#node, this.#constraintSpace, this.#breakToken),
-				fragmentationType: this.#constraintSpace.fragmentationType,
+				blockFragmentationType: this.#constraintSpace.blockFragmentationType,
 				isNewFormattingContext: true,
 				fragmentainerContentStart:
 					this.#constraintSpace.isAtFragmentainerStart && this.#lineFragments.length === 0
@@ -234,7 +234,7 @@ export class FlexAlgorithm {
 				if (result.breakToken.continuesOwnBox) {
 					anyBrokeInFlow = true;
 					const itemScore = result.breakScore ??
-						applyBreakInsideAvoid(item, BreakScore.PERFECT, this.#constraintSpace.fragmentationType);
+						applyBreakInsideAvoid(item, BreakScore.PERFECT, this.#constraintSpace.blockFragmentationType);
 					breakScore = Math.max(breakScore, itemScore);
 				}
 			} else {
@@ -350,7 +350,7 @@ export class FlexAlgorithm {
 			return false;
 		}
 
-		const { availableBlockSize, fragmentationType } = this.#constraintSpace;
+		const { availableBlockSize, blockFragmentationType } = this.#constraintSpace;
 		const consumed = this.#breakToken?.consumedBlockSize || 0;
 		const limits = this.#node.blockSizeLimits();
 		const explicitUsed = this.#usedBlockSize();
@@ -381,7 +381,7 @@ export class FlexAlgorithm {
 
 		const remaining = Math.max(0, ownExtent - consumed);
 		const fits =
-			fragmentationType === FRAGMENTATION_NONE ||
+			blockFragmentationType === FRAGMENTATION_NONE ||
 			remaining <= availableBlockSize ||
 			availableBlockSize <= 0;
 
@@ -424,7 +424,7 @@ export class FlexAlgorithm {
 	}
 
 	*#buildOutput(lineCount) {
-		const { fragmentationType } = this.#constraintSpace;
+		const { blockFragmentationType } = this.#constraintSpace;
 		const consumed = this.#breakToken?.consumedBlockSize || 0;
 		const contentDone = this.#inFlowContentDone();
 
@@ -472,7 +472,7 @@ export class FlexAlgorithm {
 			if (!isClippedAway(this.#containerBreakToken)) fragment.breakToken = this.#containerBreakToken;
 		}
 		const breakScore = fragment.breakToken
-			? applyBreakInsideAvoid(this.#node, this.#breakScore, fragmentationType)
+			? applyBreakInsideAvoid(this.#node, this.#breakScore, blockFragmentationType)
 			: BreakScore.PERFECT;
 		return { fragment, breakToken: fragment.breakToken || null, breakScore };
 	}

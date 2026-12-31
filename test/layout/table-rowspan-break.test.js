@@ -28,7 +28,7 @@ function paginate(page, rows, style = "") {
 				availableInlineSize: 300,
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			}),
 		});
 		const pages = [];

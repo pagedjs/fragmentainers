@@ -22,7 +22,7 @@ test.describe("Inline content layout (browser)", () => {
 					availableInlineSize: 400,
 					availableBlockSize: 800,
 					fragmentainerBlockSize: 800,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -59,7 +59,7 @@ test.describe("Inline content layout (browser)", () => {
 					availableInlineSize: 100,
 					availableBlockSize: 800,
 					fragmentainerBlockSize: 800,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -96,7 +96,7 @@ test.describe("Inline content layout (browser)", () => {
 					availableInlineSize: 200,
 					availableBlockSize: 60,
 					fragmentainerBlockSize: 60,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -136,7 +136,7 @@ test.describe("Inline content layout (browser)", () => {
 					availableInlineSize: 200,
 					availableBlockSize: 60,
 					fragmentainerBlockSize: 60,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -179,7 +179,7 @@ test.describe("Inline content layout (browser)", () => {
 					availableInlineSize: 400,
 					availableBlockSize: 800,
 					fragmentainerBlockSize: 800,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -216,7 +216,7 @@ test.describe("Inline content layout (browser)", () => {
 						availableInlineSize: 400,
 						availableBlockSize: 400,
 						fragmentainerBlockSize: 400,
-						fragmentationType: "page",
+						blockFragmentationType: "page",
 					}),
 				);
 				return {
@@ -267,7 +267,7 @@ test.describe("Inline content layout (browser)", () => {
 								availableInlineSize: size.inlineSize,
 								availableBlockSize: size.blockSize,
 								fragmentainerBlockSize: size.blockSize,
-								fragmentationType: "page",
+								blockFragmentationType: "page",
 							}),
 					};
 				},
@@ -307,7 +307,7 @@ test.describe("Inline content layout (browser)", () => {
 					availableInlineSize: 400,
 					availableBlockSize: 800,
 					fragmentainerBlockSize: 800,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -347,7 +347,7 @@ test.describe("Inline content layout (browser)", () => {
 					availableInlineSize: 400,
 					availableBlockSize: 300,
 					fragmentainerBlockSize: 300,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -392,7 +392,7 @@ test.describe("Inline content layout (browser)", () => {
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const AlgoClass = getLayoutAlgorithm(node);
 			const r = runLayoutGenerator(new AlgoClass(node, cs, doneToken));
@@ -430,7 +430,7 @@ test.describe("Inline content layout (browser)", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 100,
 					fragmentainerBlockSize: 100,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -481,7 +481,7 @@ test.describe("Inline content layout (browser)", () => {
 						availableInlineSize: 100,
 						availableBlockSize: 85,
 						fragmentainerBlockSize: 85,
-						fragmentationType: "page",
+						blockFragmentationType: "page",
 					}),
 				);
 				const paragraph = pages[1]?.childFragments[0] ?? null;
@@ -534,7 +534,7 @@ test.describe("Inline content layout (browser)", () => {
 						availableInlineSize: 100,
 						availableBlockSize: 25,
 						fragmentainerBlockSize: 25,
-						fragmentationType: "page",
+						blockFragmentationType: "page",
 					}),
 				);
 				out = {

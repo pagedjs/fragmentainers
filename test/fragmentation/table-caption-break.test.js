@@ -19,7 +19,7 @@ async function paginate(page, html, options = {}) {
 							availableInlineSize: 300,
 							availableBlockSize: 100,
 							fragmentainerBlockSize: 100,
-							fragmentationType: "page",
+							blockFragmentationType: "page",
 						}),
 					}
 				: { width: 300, height: 100 };

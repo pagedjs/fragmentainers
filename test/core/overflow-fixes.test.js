@@ -22,7 +22,7 @@ test.describe("Overflow fixes: margin truncation at breaks", () => {
 					availableInlineSize: 200,
 					availableBlockSize: 100,
 					fragmentainerBlockSize: 100,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -59,7 +59,7 @@ test.describe("Overflow fixes: margin truncation at breaks", () => {
 					availableInlineSize: 200,
 					availableBlockSize: 100,
 					fragmentainerBlockSize: 100,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -92,7 +92,7 @@ test.describe("Overflow fixes: margin truncation at breaks", () => {
 					availableInlineSize: 200,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -134,7 +134,7 @@ test.describe("Margin truncation at break boundaries (CSS Fragmentation L3 §5.2
 					availableInlineSize: 200,
 					availableBlockSize: 100,
 					fragmentainerBlockSize: 100,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -237,7 +237,7 @@ test.describe("Margin truncation at break boundaries (CSS Fragmentation L3 §5.2
 					availableInlineSize: 200,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -274,7 +274,7 @@ test.describe("Margin truncation at break boundaries (CSS Fragmentation L3 §5.2
 					availableInlineSize: 200,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -319,7 +319,7 @@ test.describe("Margin truncation at break boundaries (CSS Fragmentation L3 §5.2
 					availableInlineSize: 200,
 					availableBlockSize: 100,
 					fragmentainerBlockSize: 100,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -360,7 +360,7 @@ test.describe("Margin truncation at break boundaries (CSS Fragmentation L3 §5.2
 					availableInlineSize: 200,
 					availableBlockSize: 100,
 					fragmentainerBlockSize: 100,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -402,7 +402,7 @@ test.describe("Margin truncation at break boundaries (CSS Fragmentation L3 §5.2
 					availableInlineSize: 200,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -445,7 +445,7 @@ test.describe("Overflow fixes: availableBlockSize propagation", () => {
 					availableInlineSize: 200,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -479,7 +479,7 @@ test.describe("Overflow fixes: availableBlockSize propagation", () => {
 					availableInlineSize: 200,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -515,7 +515,7 @@ test.describe("Overflow fixes: insufficient space for inline content", () => {
 					availableInlineSize: 200,
 					availableBlockSize: 100,
 					fragmentainerBlockSize: 100,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -552,7 +552,7 @@ test.describe("Overflow fixes: insufficient space for inline content", () => {
 					availableInlineSize: 200,
 					availableBlockSize: 15,
 					fragmentainerBlockSize: 15,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -590,7 +590,7 @@ test.describe("Overflow fixes: insufficient space for inline content", () => {
 					availableInlineSize: 200,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -628,7 +628,7 @@ test.describe("Overflow fixes: insufficient space for inline content", () => {
 					availableInlineSize: 200,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 

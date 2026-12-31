@@ -654,7 +654,7 @@ test.describe("walkFragmentTree", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 500,
 					fragmentainerBlockSize: 500,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 

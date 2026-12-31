@@ -151,7 +151,7 @@ test.describe("Inline break offset normalization", () => {
 					availableInlineSize: 150,
 					availableBlockSize: 28,
 					fragmentainerBlockSize: 28,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 			const breakToken = pages[0].breakToken?.childBreakTokens[0];

@@ -23,7 +23,7 @@ test.describe("Phase 7: Break scoring & two-pass layout", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -65,7 +65,7 @@ test.describe("Phase 7: Break scoring & two-pass layout", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -109,7 +109,7 @@ test.describe("Phase 7: Break scoring & two-pass layout", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 120,
 					fragmentainerBlockSize: 120,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -145,7 +145,7 @@ test.describe("Phase 7: Break scoring & two-pass layout", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -189,7 +189,7 @@ test.describe("Phase 7: Break scoring & two-pass layout", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -227,7 +227,7 @@ test.describe("Phase 7: Break scoring & two-pass layout", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -270,7 +270,7 @@ test.describe("ALG-6: orphans/widows two-pass", () => {
 						availableInlineSize: 600,
 						availableBlockSize: 200,
 						fragmentainerBlockSize: 200,
-						fragmentationType: "page",
+						blockFragmentationType: "page",
 					}),
 				);
 
@@ -447,7 +447,7 @@ test.describe("Nested early breaks", () => {
 						availableInlineSize: 600,
 						availableBlockSize: 200,
 						fragmentainerBlockSize: 200,
-						fragmentationType: "page",
+						blockFragmentationType: "page",
 					}),
 				);
 				out.length = pages.length;
