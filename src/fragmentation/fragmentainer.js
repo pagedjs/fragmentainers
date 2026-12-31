@@ -1,6 +1,6 @@
 import { setTypedAttribute } from "../styles/typed-attr.js";
 import { LayoutHandler } from "../handlers/handler.js";
-/** @import { CompositionNode } from "./composition-node.js" */
+import { cloneSource, CompositionNode } from "./composition-node.js";
 
 /** @import { CloneMap } from "./clone-map.js" */
 /** @import { FixedBox } from "./fixed-boxes.js" */
@@ -13,6 +13,17 @@ import { LayoutHandler } from "../handlers/handler.js";
  * @typedef {object} FragmentainerPlacement
  * @property {unknown} data - Settled handler data for the fragmentainer
  * @property {Element[]} [placed] - Source elements the handler renders in the fragmentainer
+ */
+
+/**
+ * A fragmentainer in a fragment tree. It has the fields of a Fragmentainer, with every source
+ * node replaced by its index and every handler by its slot.
+ *
+ * @typedef {object} FragmentainerRecord
+ * @property {import("./composition-node.js").CompositionNodeRecord|null} content - Record of the fragmentainer's CompositionNode
+ * @property {object[]|null} fixedBoxes - Source indices and offsets. A null blockStart means layout has yet to reach the box.
+ * @property {[number, { data?: unknown, placed?: number[] }][]|null} handlerPlacements - Placements by handler slot
+ * @property {{ slot: number, fragment: import("./composition-node.js").CompositionNodeRecord }[]|null} flowFragments - Parallel flow content by handler slot
  */
 
 /**
@@ -92,6 +103,82 @@ export class Fragmentainer {
 	}
 
 	/**
+	 * Produce a serializable record of this fragmentainer with source nodes
+	 * replaced by document-order indices. Does not mutate this fragmentainer.
+	 *
+	 * @param {(node: Node) => number} id
+	 * @returns {FragmentainerRecord}
+	 */
+	toRecord(id) {
+		const constraints = this.constraints ? { ...this.constraints } : null;
+		if (constraints) {
+			// Region elements belong to the document displaying the fragmentainers; matchedRules
+			// hold PageRule instances whose positions are in matchedRuleIndices.
+			delete constraints.element;
+			delete constraints.matchedRules;
+		}
+		const record = { ...this, constraints: structuredClone(constraints), handlerPlacements: null };
+		if (this.content) record.content = this.content.toRecord(id);
+		if (this.fixedBoxes) {
+			record.fixedBoxes = this.fixedBoxes.map(({ source, blockStart, inlineStart, inlineEnd, direction, isNested }) => ({
+				source: id(source),
+				blockStart: blockStart === Infinity ? null : blockStart,
+				inlineStart,
+				inlineEnd,
+				direction,
+				isNested,
+			}));
+		}
+		if (this.#handlerPlacements) {
+			record.handlerPlacements = Array.from(this.#handlerPlacements, ([slot, { data, placed }]) => {
+				const placement = {};
+				if (data !== undefined) placement.data = copyHandlerData(data, slot);
+				if (placed) placement.placed = placed.map(id);
+				return [slot, placement];
+			});
+		}
+		if (this.flowFragments) {
+			record.flowFragments = this.flowFragments.map(({ slot, fragment }) => ({
+				slot,
+				fragment: fragment.toRecord(id),
+			}));
+		}
+		return record;
+	}
+
+	/**
+	 * @param {FragmentainerRecord} record - A fragmentainer from a fragment tree
+	 * @param {Node[]} sources - Source nodes by index
+	 * @returns {Fragmentainer} Fragmentainer bound to local source nodes
+	 */
+	static from(record, sources) {
+		const { handlerPlacements, ...fields } = record;
+		const fragmentainer = Object.assign(new Fragmentainer(), fields);
+		if (record.constraints) fragmentainer.constraints = structuredClone(record.constraints);
+		if (record.content) fragmentainer.content = CompositionNode.from(record.content, sources);
+		if (record.fixedBoxes) {
+			fragmentainer.fixedBoxes = record.fixedBoxes.map(({ source, blockStart, ...box }) => ({
+				...box, source: sources[source], blockStart: blockStart ?? Infinity,
+			}));
+		}
+		if (handlerPlacements) {
+			fragmentainer.#handlerPlacements = new Map();
+			for (const [slot, { data, placed }] of handlerPlacements) {
+				fragmentainer.#handlerPlacements.set(slot, {
+					data: structuredClone(data),
+					placed: placed?.map((id) => sources[id]),
+				});
+			}
+		}
+		if (record.flowFragments) {
+			fragmentainer.flowFragments = record.flowFragments.map(({ slot, fragment }) => ({
+				slot, fragment: CompositionNode.from(fragment, sources),
+			}));
+		}
+		return fragmentainer;
+	}
+
+	/**
 	 * Build the fragmentainer's container and run the render hooks on it.
 	 *
 	 * @param {CloneMap} cloneMap
@@ -160,6 +247,33 @@ export class Fragmentainer {
 }
 
 /**
+ * Copy render data before the next handler call can change it. JSON.stringify
+ * would silently drop values such as undefined or turn a Map into {}.
+ *
+ * @param {unknown} value
+ * @param {number} slot
+ * @param {Set<object>} [ancestors] - Shared values are valid unless they form a cycle.
+ * @returns {unknown}
+ */
+function copyHandlerData(value, slot, ancestors = new Set()) {
+	if (value === null || typeof value === "string" || typeof value === "boolean" || Number.isFinite(value)) {
+		return value;
+	}
+	// A plain object from another window has that window's Object.prototype.
+	const prototype = typeof value === "object" ? Object.getPrototypeOf(value) : null;
+	const plain = prototype === null || Object.getPrototypeOf(prototype) === null;
+	if (typeof value !== "object" || ancestors.has(value) || (!Array.isArray(value) && !plain)) {
+		throw new TypeError(`Handler data at slot ${slot} must be JSON-compatible`);
+	}
+	ancestors.add(value);
+	const copy = Array.isArray(value)
+		? Array.from(value, (item) => copyHandlerData(item, slot, ancestors))
+		: Object.fromEntries(Object.entries(value).map(([key, item]) => [key, copyHandlerData(item, slot, ancestors)]));
+	ancestors.delete(value);
+	return copy;
+}
+
+/**
  * Resolve the parallel-flow compositor for a handler or render delegate.
  * Accepts either a delegate with `compose()` or a handler whose `getFlow()`
  * exposes `compose()`.
@@ -218,7 +332,7 @@ function composeFixedBoxes(fragmentContainer, { fixedBoxes, isFirst, bodyMarginO
 			"block-size",
 			blockStart === Infinity ? "200%" : `${blockStart - bodyMargin}px`,
 		);
-		const clone = source.cloneNode(true);
+		const clone = cloneSource(source, true);
 		cloneMap.trackDeep(clone, source);
 		clone.dataset.fixedCopy = "";
 		clone.style.setProperty("position", "absolute");

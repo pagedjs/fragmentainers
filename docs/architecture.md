@@ -190,10 +190,73 @@ content stays on the element's own pseudo: images, quotation marks,
 among the common predefined ones. So does a counter in a parallel flow, which
 is laid out apart from the document's counters.
 
+### Independent composition
+
 During iteration, `fragmenter.next()` resolves one fragmentainer at a time
 and calls `Fragmentainer.compose()` to build its container. Iterating over the result of
 `fragmenter.flow()` uses the same composition step after layout has finished.
 Both paths keep references to the source nodes.
+
+Use `flow.toJSON()` to compose pages later, out of order or in another window.
+It returns a plain object. `JSON.stringify(flow)` calls it automatically.
+Both resolve the entire flow without creating containers or advancing the
+iterator. After `fragmenter.reflow(1)`, iteration starts at the second page,
+but the exported tree still includes the first page.
+
+The tree replaces source references with indices in document order.
+It includes the composite CSS, generated pseudos
+and sibling matches once for the flow. The last two come from the measurer's
+`getPreparedContent()`. An element that its layout tree made for a box without
+a source is included when `isGenerated()` returns true for it.
+
+```js
+const fragmenter = new Fragmenter(content, { styles });
+await fragmenter.preload();
+const flow = fragmenter.flow();
+const tree = flow.toJSON();
+const source = fragmenter.contentRoot;
+fragmenter.destroy();
+
+const compositor = new Compositor(source, tree, { styles });
+const last = compositor.compose(compositor.length - 1);
+document.body.append(last);
+```
+
+A `DocumentFragment` passed to the constructor gives up its children during
+measurement. Use `fragmenter.contentRoot` after `fragmenter.destroy()` or keep a separate
+copy with the same nodes and text. An element passed to the constructor stays
+in place and can be passed directly to the compositor.
+
+[Compositor](../src/fragmentation/compositor.js) owns the tree's
+records (`compositor.length`, `compositor.fragmentainers`), restores the fragment classes
+for any requested index or record from that tree, and maps its clones to the
+local source. Fragmentainers can be composed repeatedly and in any order, or iterated in
+order with `for...of`. Call `compositor.destroy()` when they are no longer
+displayed to release the sheets and source index.
+
+`Compositor` matches each `static transferId` in the tree to a class in
+[`Fragmenter.handlers`](handlers.md#registration). It creates fresh instances
+in layout order, without a flow context or a call to `init()`. Use
+`compositor.handlers.get(Header)` to access an instance. The compositor
+calls `destroy()` on the instances it creates.
+
+For export, handler `data` must be JSON-compatible. The compositor restores
+`placed` as local source elements and calls `renderFragment()`, `afterRender()`
+and `fragmentConnected()`. A parallel flow needs `compose()` on the handler
+or on the flow returned by `getFlow()`.
+
+To replace one handler for a preview, pass
+`handlers: { header: new PreviewHeader() }` for the transfer ID `"header"`.
+Other IDs still use the registered classes. A handler without a transfer ID
+can only be supplied in an array with one entry per handler in layout order.
+Use `null` to skip an entry. The caller owns any instances it passes in.
+
+For detached parallel content, pass the same ordered list of roots to
+`flow.toJSON({ additionalSources })` and the compositor.
+
+If a handler changes the source in `prepareContent()`, the compositor needs
+the same changes. Clone `fragmenter.contentRoot` before `fragmenter.destroy()`
+runs each handler's `restoreContent()`, or apply the changes to the target source.
 
 ### Accessibility
 

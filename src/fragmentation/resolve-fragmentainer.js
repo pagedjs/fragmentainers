@@ -3,8 +3,11 @@ import { DEFAULT_OVERFLOW_THRESHOLD } from "../layout/layout-helpers.js";
 import { isContinuation } from "./tokens.js";
 import { resolveComposedCounters } from "./counter-state.js";
 import { Fragmentainer } from "./fragmentainer.js";
+import { sourceNodes, sourceSignature } from "./compositor.js";
 
 /** @import { Fragment } from "./fragment.js" */
+/** @import { Measurer } from "../measurement/measurer.js" */
+/** @import { FragmentTree } from "./compositor.js" */
 
 /**
  * Resolve the fields and handler placements of one fragmentainer, without its
@@ -58,7 +61,7 @@ export function resolveFragmentainer(fragment, previous, index, handlers = []) {
 }
 
 /**
- * Resolve the content of a fragmentainer that is composed, while
+ * Resolve the content of a fragmentainer that is composed or serialized, while
  * its break tokens, counter state and measured layout nodes are available.
  *
  * @param {Fragmentainer} fragmentainer - Receives the content
@@ -112,4 +115,69 @@ function findLastIFCLineHeight(fragment) {
 		if (result) return result;
 	}
 	return null;
+}
+
+/**
+ * Serialize the resolved fragmentainers of a settled flow for a Compositor. The
+ * prepared source and a separate copy of the input get the same indices:
+ * materialized pseudos disappear on teardown, so their nodes follow all
+ * authored nodes, and the elements that layout made follow those.
+ *
+ * @param {(DocumentFragment|Element)[]} roots - Main source followed by any separate flows
+ * @param {Iterable<Fragmentainer>} fragmentainers - Resolved in order as they are read
+ * @param {object[]} handlers - Handlers in registration order
+ * @param {Measurer} measurer
+ * @param {{ liveProperties: ReadonlyMap<string, string>|null, getCssText: () => string }} shared
+ * @returns {FragmentTree}
+ */
+export function serializeFragmentTree(roots, fragmentainers, handlers, measurer, { liveProperties, getCssText }) {
+	const nodes = sourceNodes(roots.flatMap((root) => measurer.isGenerated(root) ? [...root.childNodes] : [root]));
+	const ids = new Map();
+	nodes.forEach((node, i) => ids.set(node, i));
+	if (ids.size !== nodes.length) throw new Error("Composition sources overlap");
+	const addElement = (element) => {
+		ids.set(element, ids.size);
+		if (element.textContent !== "" && element.firstChild?.nodeType === Node.TEXT_NODE) {
+			ids.set(element.firstChild, ids.size);
+		}
+	};
+	const generated = [];
+	const id = (node) => {
+		if (!ids.has(node)) {
+			if (!measurer.isGenerated(node)) throw new Error("Fragment source is outside the indexed content");
+			addElement(node);
+			generated.push({ tag: node.localName, attributes: attributesOf(node), text: node.textContent });
+		}
+		return ids.get(node);
+	};
+	const prepared = measurer.getPreparedContent(roots);
+	for (const { element } of prepared.pseudos) addElement(element);
+	const pseudos = prepared.pseudos.map(({ element, host, resolved }) => (
+		{ host: id(host), attributes: attributesOf(element), text: element.textContent, resolved }
+	));
+	const refs = Array.from(prepared.refs, ([element, ref]) => [id(element), ref]);
+	const slots = handlers.map((handler) => handler.constructor.transferId ?? null);
+	const idsInUse = new Set();
+	for (const key of slots) {
+		if (key === null) continue;
+		if (typeof key !== "string" || !key || idsInUse.has(key)) {
+			throw new Error("Handler transfer IDs must be unique non-empty strings");
+		}
+		idsInUse.add(key);
+	}
+	return {
+		sourceSignature: sourceSignature(nodes),
+		handlers: slots,
+		pseudos,
+		generated,
+		refs,
+		fragmentainers: Array.from(fragmentainers, (fragmentainer) => fragmentainer.toRecord(id)),
+		// Consuming the iterator runs the handlers that settle the shared styles.
+		liveProperties: Array.from(liveProperties ?? []),
+		cssText: getCssText(),
+	};
+}
+
+function attributesOf(element) {
+	return [...element.attributes].map(({ name, value }) => [name, value]);
 }

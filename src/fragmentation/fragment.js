@@ -386,7 +386,7 @@ export class Fragment {
 			if (spanning.before !== before) continue;
 			const { node, rowSpan } = spanning;
 			const box = new CompositionNode(node.element);
-			box.setAttribute("rowspan", rowSpan);
+			box.setAttribute("rowspan", String(rowSpan));
 			box.setAttribute("data-split-from", "");
 			box.setAttribute("data-past-block-end", "");
 			box.setAttribute("role", "generic");
@@ -657,7 +657,7 @@ export class Fragment {
 		const { element } = this.node;
 		if (element.tagName !== "OL" || (!inputBreakToken && !(element.reversed && this.breakToken))) return;
 		const items = [...shownListItems(this, inputBreakToken)];
-		if (items.length > 0) box.setAttribute("start", listStart(this.node, items));
+		if (items.length > 0) box.setAttribute("start", String(listStart(this.node, items)));
 	}
 
 	/**

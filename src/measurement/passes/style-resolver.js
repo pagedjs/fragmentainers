@@ -44,7 +44,7 @@ export class StyleResolver {
 	}
 
 	matchRule({ rule }) {
-		if (rule instanceof CSSPageRule) return;
+		if (rule.type === CSSRule.PAGE_RULE) return;
 		if (!rule.selectorText) return;
 		this.#rewrite(rule, rule.selectorText.replace(ROOT_RE, ROOT_OR_COPY));
 		const tokens = parseSiblingSelectors(rule.selectorText).filter((b) => b.token);
@@ -85,6 +85,10 @@ export class StyleResolver {
 			el.setAttribute("data-ref", written);
 		}
 
+		this.rewriteSelectors();
+	}
+
+	rewriteSelectors() {
 		for (const { rule } of this.#rules) {
 			this.#rewrite(rule, rewriteSiblingSelectors(rule.selectorText));
 		}

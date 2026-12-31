@@ -3,6 +3,30 @@ import { hideRepeated, joinSplits, numberIds } from "./split-elements.js";
 import { removeTypedAttribute, setTypedAttribute } from "../styles/typed-attr.js";
 
 /**
+ * Compact, serializable record of a `CompositionNode`, with source references
+ * replaced by document-order IDs and default fields omitted.
+ *
+ * @typedef {object} CompositionNodeRecord
+ * @property {number} [source]
+ * @property {string} [tag]
+ * @property {CompositionNodeRecord[]} [childFragments]
+ * @property {string} [text]
+ * @property {number} [start]
+ * @property {number} [end]
+ * @property {string} [hyphen]
+ * @property {boolean} [deep]
+ * @property {Record<string, string>} [attributes]
+ * @property {Record<string, string|number>} [typed]
+ * @property {string} [counterReset]
+ * @property {number} [idNumber]
+ * @property {number} [repeatNumber]
+ * @property {{ number: number, next: number|null }} [split]
+ * @property {number} [blockSize]
+ * @property {number} [inlineSize]
+ * @property {[number, string][]} [pseudoTexts]
+ */
+
+/**
  * A box, text range or generated wrapper with its split and sizing decisions
  * resolved. A root without a source or tag builds a DocumentFragment.
  *
@@ -110,6 +134,61 @@ export class CompositionNode {
 	}
 
 	/**
+	 * Produce a compact, serializable plain-object record with source nodes
+	 * replaced by document-order IDs. Does not mutate this tree.
+	 *
+	 * @param {(node: Node) => number} id
+	 * @returns {CompositionNodeRecord}
+	 */
+	toRecord(id) {
+		const record = {};
+		if (this.source !== null) record.source = id(this.source);
+		if (this.tag !== null) record.tag = this.tag;
+		if (this.childFragments.length > 0) {
+			record.childFragments = this.childFragments.map((child) => child.toRecord(id));
+		}
+		if (this.text !== null) record.text = this.text;
+		if (this.start !== null) record.start = this.start;
+		if (this.end !== null) record.end = this.end;
+		if (this.hyphen !== null) record.hyphen = this.hyphen;
+		if (this.deep) record.deep = true;
+		if (this.attributes !== null) record.attributes = { ...this.attributes };
+		if (this.typed !== null) record.typed = { ...this.typed };
+		if (this.counterReset !== null) record.counterReset = this.counterReset;
+		if (this.idNumber !== null) record.idNumber = this.idNumber;
+		if (this.repeatNumber !== null) record.repeatNumber = this.repeatNumber;
+		if (this.split !== null) record.split = { ...this.split };
+		if (this.blockSize !== 0) record.blockSize = this.blockSize;
+		if (this.inlineSize !== 0) record.inlineSize = this.inlineSize;
+		if (this.pseudoTexts?.size > 0) {
+			record.pseudoTexts = Array.from(this.pseudoTexts, ([source, text]) => [id(source), text]);
+		}
+		return record;
+	}
+
+	/**
+	 * Restore a CompositionNode tree bound to local source nodes.
+	 *
+	 * @param {CompositionNodeRecord} record - Serialized record with an index for every source
+	 * @param {Node[]} sources
+	 * @returns {CompositionNode}
+	 */
+	static from(record, sources) {
+		const node = Object.assign(new CompositionNode(), record);
+		if (record.source != null) node.source = sources[record.source];
+		if (record.attributes) node.attributes = { ...record.attributes };
+		if (record.typed) node.typed = { ...record.typed };
+		if (record.split) node.split = { ...record.split };
+		if (record.pseudoTexts) {
+			node.pseudoTexts = new Map(record.pseudoTexts.map(([id, text]) => [sources[id], text]));
+		}
+		node.childFragments = record.childFragments
+			? record.childFragments.map((child) => CompositionNode.from(child, sources))
+			: [];
+		return node;
+	}
+
+	/**
 	 * Build this fragment tree into a DocumentFragment.
 	 *
 	 * @param {CloneMap} [cloneMap] - Shared by the fragmentainers of one flow
@@ -188,17 +267,31 @@ export function cloneWithCanvases(element, isDeep) {
 	return clone;
 }
 
-/** Clone a source element without measurement attributes or counter markers. */
-function cloneSource(element, isDeep) {
+/**
+ * Clone a source element without measurement attributes or counter markers.
+ *
+ * @param {Element} element
+ * @param {boolean} isDeep
+ * @returns {Element}
+ */
+export function cloneSource(element, isDeep) {
 	const clone = cloneWithCanvases(element, isDeep);
-	removeTypedAttribute(clone, "data-measure-margin");
-	clone.removeAttribute("data-resumed");
+	stripMeasureAttributes(clone);
 	if (isDeep) {
-		for (const el of clone.querySelectorAll("[data-measure-margin], [data-resumed]")) {
-			removeTypedAttribute(el, "data-measure-margin");
-			el.removeAttribute("data-resumed");
+		for (const el of clone.querySelectorAll(
+			"[data-measure-margin], [data-resumed], [data-one-column], [data-column-spanner], [data-spanner-inline-size]",
+		)) {
+			stripMeasureAttributes(el);
 		}
 		for (const marker of clone.querySelectorAll("[data-counter-marker]")) marker.remove();
 	}
 	return clone;
+}
+
+function stripMeasureAttributes(el) {
+	removeTypedAttribute(el, "data-measure-margin");
+	removeTypedAttribute(el, "data-spanner-inline-size");
+	el.removeAttribute("data-resumed");
+	el.removeAttribute("data-one-column");
+	el.removeAttribute("data-column-spanner");
 }

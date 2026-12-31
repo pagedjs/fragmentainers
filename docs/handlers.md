@@ -28,6 +28,8 @@ import { Fragmenter, LayoutHandler } from "@pagedjs/fragmentainers";
 class Header extends LayoutHandler {}
 
 class PageNumber extends LayoutHandler {
+	static transferId = "page-number";
+
 	afterRender({ element }) {
 		element.dataset.pageNumber = element.fragmentIndex + 1;
 	}
@@ -66,6 +68,11 @@ when it is not registered or layout has not started.
 
 The engine's own passes run around these handlers and are not part of
 `Fragmenter.handlers`.
+
+For [independent composition](architecture.md#independent-composition),
+give each handler that renders output a unique `static transferId`, as in
+`PageNumber` above. The compositor uses the same registrations. If you
+compose in another window, load the registration module in that window too.
 
 ## Initialization and `FlowContext`
 
@@ -434,12 +441,21 @@ layout placement. `breakData` and `hasPending` stay with layout.
 
 Resolution includes blank fragmentainers. When a range starts partway through the
 flow, earlier ones are resolved in order without building their containers.
-A new range or reflow can resolve a fragmentainer again. Use the absolute `fragmentainer.index` when
+A new range or reflow can resolve a fragmentainer again. When iteration
+resumes after `flow.toJSON()`, the engine resolves the preceding fragmentainers
+again to restore running values. Use the absolute `fragmentainer.index` when
 carrying a value from one to the next.
 
 Stylesheets and live properties set during resolution apply to the container
-being composed. For a value specific to one page, return it in `data` and
+being composed. `flow.toJSON()` saves the shared styles after resolving all
+fragmentainers. For a value specific to one page, return it in `data` and
 apply it to the element in `renderFragment()`.
+
+For export, `data` can contain strings, finite numbers, booleans, `null`,
+arrays and plain objects. Use `resolveFragmentainerData()` to convert a
+`Map` to an array of entries or move source elements into `placed`.
+`flow.toJSON()` throws a `TypeError` for unsupported values. Live iteration
+can use the original values.
 
 On each non-blank fragmentainer, after main content is appended, the engine runs:
 1. `renderFragment({ element, fragmentainer, data })` for each handler in

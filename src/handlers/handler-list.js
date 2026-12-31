@@ -5,6 +5,9 @@
  * removal, and per-flow option resolution.
  */
 export class HandlerList extends Array {
+	/** Shared by Fragmenter and Compositor in this window. */
+	static global = new HandlerList();
+
 	/**
 	 * Register a handler class in this list. If `Cls` is already present it is
 	 * moved (or updated) according to the positioning option.

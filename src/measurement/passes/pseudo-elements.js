@@ -123,7 +123,7 @@ export class PseudoElements {
 			this.#addCopies(splitSelectorList(copyText), rule.style, wrappers);
 		}
 		// The rule walk stops at style rules, so nested rules are read here.
-		if (rule instanceof CSSStyleRule && rule.cssRules.length > 0) {
+		if (rule.cssRules?.length > 0) {
 			this.#addNestedRules(rule.cssRules, rule.selectorText, copyText, wrappers);
 		}
 	}
@@ -196,7 +196,7 @@ export class PseudoElements {
 
 	#addNestedRules(rules, hostParent, copyParent, wrappers) {
 		for (const rule of rules) {
-			if (!(rule instanceof CSSStyleRule)) {
+			if (rule.selectorText === undefined) {
 				if (rule.cssRules) {
 					const preamble = rule.cssText.slice(0, rule.cssText.indexOf("{")).trim();
 					this.#addNestedRules(rule.cssRules, hostParent, copyParent, [...wrappers, preamble]);

@@ -104,6 +104,9 @@ export const REMOVED = Object.freeze({ fragment: null, breakToken: null });
  * yielding an array of them. One that yields nothing can be a plain method.
  */
 export class LayoutHandler {
+	/** Unique key for matching this class to its data after transfer. */
+	static transferId = null;
+
 	/** @type {SourceStamps|null} */
 	#stamps = null;
 

@@ -1,10 +1,12 @@
 import { locate } from "./locate.js";
 import { CloneMap } from "./clone-map.js";
 import { ensureFlowContext } from "./flow-context.js";
-import { resolveContent, resolveFragmentainer } from "./resolve-fragmentainer.js";
+import { resolveContent, resolveFragmentainer, serializeFragmentTree } from "./resolve-fragmentainer.js";
 
 /** @import { HandlerRegistry } from "../handlers/registry.js" */
 /** @import { Fragment } from "./fragment.js" */
+/** @import { FragmentTree } from "./compositor.js" */
+/** @import { Measurer } from "../measurement/measurer.js" */
 
 /**
  * Find where the next flow starts. Fixed spaces report the remaining size
@@ -52,6 +54,9 @@ export class FragmentedFlow extends Iterator {
 	#signal;
 	#liveProperties;
 	#onContainerCreated;
+	#content;
+	#measurer;
+	#getCssText;
 
 	/**
 	 * @param {Fragment[]} fragments
@@ -69,13 +74,16 @@ export class FragmentedFlow extends Iterator {
 	 * @param {AbortSignal} [range.signal] - Invalidates unfinished iteration.
 	 * @param {ReadonlyMap<string, string>|null} [range.liveProperties] - Active live custom properties.
 	 * @param {((el: Element) => void)|null} [range.onContainerCreated] - Notified with each created `<fragment-container>`.
+	 * @param {DocumentFragment|Element|null} [range.content] - Source that `toJSON()` indexes.
+	 * @param {Measurer|null} [range.measurer] - Measurer of the content, for `toJSON()`.
+	 * @param {(() => string)|null} [range.getCssText] - Builds the UA layer and composite rules for `toJSON()`.
 	 */
 	constructor(
 		fragments,
 		contentStyles,
 		{ start = 0, stop, previous = null, allFragments = fragments, handlers = null, indexOffset = 0, signal,
 			startOffset = 0, fragmentainerBlockSize,
-			liveProperties = null, onContainerCreated = null } = {},
+			liveProperties = null, onContainerCreated = null, content = null, measurer = null, getCssText = null } = {},
 	) {
 		super();
 		this.#fragments = fragments;
@@ -93,6 +101,9 @@ export class FragmentedFlow extends Iterator {
 		this.#signal = signal;
 		this.#liveProperties = liveProperties;
 		this.#onContainerCreated = onContainerCreated;
+		this.#content = content;
+		this.#measurer = measurer;
+		this.#getCssText = getCssText;
 	}
 
 	/**
@@ -155,11 +166,36 @@ export class FragmentedFlow extends Iterator {
 	}
 
 	/**
-	 * Create a single <fragment-container> element for the given index.
+	 * Export the entire flow as a JSON-compatible tree for transfer to
+	 * a Compositor without creating any fragment containers. Keep the source DOM
+	 * and author sheets for composition. When a handler mutates content in
+	 * `prepareContent()` and reverts it in `restoreContent()`, clone the flow's
+	 * `contentRoot` before `destroy()` or apply the same mutations to the target
+	 * source.
 	 *
-	 * @param {number} index - Zero-based fragmentainer index
-	 * @returns {Element} A <fragment-container> element
+	 * @param {object} [options]
+	 * @param {Element[]} [options.additionalSources] - Roots outside the main content used by parallel flows
+	 * @throws {DOMException} `AbortError` if the owning Fragmenter has since
+	 *   replaced or destroyed the layout.
+	 * @throws {TypeError} If a handler supplies data that JSON cannot represent.
+	 * @returns {FragmentTree} Fragmentainers and shared composition data
 	 */
+	toJSON({ additionalSources = [] } = {}) {
+		this.#signal?.throwIfAborted();
+		if (!this.#contentStyles) throw new Error("Only a live flow with a DOM source can be serialized");
+		const fragmentainers = this.#allFragments.values().map((_, position) => this.#resolveFragmentainer(position));
+		try {
+			const content = typeof this.#content === "function" ? this.#content() : this.#content;
+			return serializeFragmentTree([content, ...additionalSources], fragmentainers, this.#handlers, this.#measurer, {
+				liveProperties: this.#liveProperties,
+				getCssText: this.#getCssText,
+			});
+		} finally {
+			// Export advances handler state past the iterator, even if a later record fails.
+			this.#resolvedThrough = -1;
+		}
+	}
+
 	#createFragmentainer(index) {
 		const fragment = this.#fragments[index];
 		const fragmentainer = this.#resolveFragmentainer(this.#rangeStart + index);

@@ -25,5 +25,6 @@ export {
 	FRAGMENTATION_COLUMN,
 	FRAGMENTATION_REGION,
 } from "./fragmentation/constraint-space.js";
+export { Compositor } from "./fragmentation/compositor.js";
 export { CompositionNode } from "./fragmentation/composition-node.js";
 export { Fragmentainer } from "./fragmentation/fragmentainer.js";

@@ -201,7 +201,7 @@ function spanningCellsEqual(left, right) {
 	);
 }
 
-// Equal on every field Fragment#build and FragmentedFlow read.
+// Equal on every field Fragment#forComposition and resolveFragmentainer read.
 // Constraints are left out: they are resolved from the fragmentainer index and
 // the incoming break token, which the callers have already matched.
 function fragmentTreesEqual(left, right) {
@@ -500,9 +500,6 @@ function findBlockAncestor(node, targetEl) {
  * @returns {Fragmenter} Fragmentation context
  */
 export class Fragmenter extends Iterator {
-	/** @type {HandlerList} */
-	static #handlers = new HandlerList();
-
 	/**
 	 * Global handler registry, in execution order. Assigning an array wraps it
 	 * in a `HandlerList` so `.register()` and `.unregister()` remain available.
@@ -510,12 +507,12 @@ export class Fragmenter extends Iterator {
 	 * @type {HandlerList}
 	 */
 	static get handlers() {
-		return Fragmenter.#handlers;
+		return HandlerList.global;
 	}
 
 	/** @param {Iterable<typeof LayoutHandler>} value */
 	static set handlers(value) {
-		Fragmenter.#handlers = value instanceof HandlerList ? value : new HandlerList(...value);
+		HandlerList.global = value instanceof HandlerList ? value : new HandlerList(...value);
 	}
 
 	#flowContext;
@@ -853,6 +850,9 @@ export class Fragmenter extends Iterator {
 			fragmentainerBlockSize: this.#resolver ? undefined : this.#constraintSpace?.fragmentainerBlockSize,
 			liveProperties: this.#flowContext.liveProperties,
 			onContainerCreated: (container) => this.#registerContainer(container),
+			content: () => this.contentRoot,
+			measurer: this.#measurer,
+			getCssText: () => this.#buildTransferText(),
 		});
 	}
 
@@ -1189,6 +1189,19 @@ export class Fragmenter extends Iterator {
 	get continuation() {
 		const size = this.#resolver ? undefined : this.#constraintSpace?.fragmentainerBlockSize;
 		return flowContinuation(this.#fragments, this.#startIndex, this.#startOffset, size);
+	}
+
+	/** @returns {string} UA layer and composite rules for a Compositor. */
+	#buildTransferText() {
+		return buildCompositeText(
+			[this.#measurer.getPseudoSheet(), ...this.#flowContext.styleSheets],
+			this.#flowContext.handlers.getInjectedSheet(),
+			{
+				isPageBased: this.#isPageBased,
+				withUaLayer: true,
+				withFirstLetter: this.#firstLetterStyled || stylesFirstLetter(this.#contentStyles.sheets),
+			},
+		);
 	}
 
 	/**
@@ -2272,7 +2285,7 @@ export class Fragmenter extends Iterator {
 	}
 
 	#registerContainer(el) {
-		// Resolution can add rules.
+		// Resolution can add rules. Serializing alone leaves the document's sheets untouched.
 		this.#ensureStyleSheet();
 		this.#composedContainers.push(new WeakRef(el));
 	}
@@ -2297,7 +2310,11 @@ export class Fragmenter extends Iterator {
 		const text = buildCompositeText(
 			[...this.#flowContext.styleSheets],
 			this.#flowContext.handlers.getInjectedSheet(),
-			{ isPageBased: this.#isPageBased, withUaLayer, withFirstLetter: this.#firstLetterStyled },
+			{
+				isPageBased: this.#isPageBased,
+				withUaLayer,
+				withFirstLetter: this.#firstLetterStyled || stylesFirstLetter(this.#contentStyles.sheets),
+			},
 		);
 		// A segment that added no normalization rules leaves the text as it
 		// was; reinstalling it would only cost the layout.

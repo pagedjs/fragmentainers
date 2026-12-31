@@ -45,6 +45,7 @@ export default [
         DOMException: "readonly",
         devicePixelRatio: "readonly",
         navigator: "readonly",
+        structuredClone: "readonly",
         // Node.js test globals
         console: "readonly",
         process: "readonly",
