@@ -135,7 +135,7 @@ The fragment layout hooks separate pure layout data from DOM composition.
 
 ### Hooks
 
-- **`beforeLayout({ node, constraintSpace, constraints, breakToken, breakData, layoutChild })`**
+- **`beforeLayout({ node, constraintSpace, constraints, breakToken, breakData })`**
   runs before the main flow on every non-blank fragmentainer. Return
   `{ reserved?, data?, breakData?, hasPending?, placed? }`, or `null`.
 - **`beforeChildren({ node, constraintSpace, breakToken })`**
@@ -143,13 +143,13 @@ The fragment layout hooks separate pure layout data from DOM composition.
   non-null descriptors are collected in registration order; omitting
   `constraintSpace` defaults to unfragmented at the container's inline size.
   `isAtEnd` places the child after the others and keeps room for it.
-- **`layoutNode({ node, constraintSpace, breakToken, isRoot, layout, layoutChild })`**
+- **`layoutNode({ node, constraintSpace, breakToken, isRoot, layout })`**
   runs for the root and every node laid out on its own. Return nothing to leave
   the node alone, or `{ fragment, breakToken }` to change its layout. See
   [Laying out a node](#laying-out-a-node).
 - **`discardLayout({ node })`** runs when a layout the handler was passed is not
   used. See [Tracking removed nodes](#tracking-removed-nodes).
-- **`afterLayout({ fragment, data, constraintSpace, constraints, breakToken, layoutChild })`**
+- **`afterLayout({ fragment, data, constraintSpace, constraints, breakToken })`**
   receives `beforeLayout`'s `data`. It returns the same shape as
   `beforeLayout()`. Its `reserved` is added to the one from
   `beforeLayout()`. Any other field it omits or
@@ -178,9 +178,13 @@ which has only a `contentArea` when there is no resolver.
 `isComplete` is `true` once the main content is finished and the page only holds
 a parallel flow or pending handler content.
 
-`layoutChild(child, constraintSpace, breakToken = null)` lays out a node without
-placing it and returns `{ fragment, breakToken }`. Pass the returned token back
-to lay out the next part. `layoutNode()` does not run for the nodes inside `child`.
+`node.layoutNextFragment(constraintSpace, breakToken = null)` returns a
+`Fragment` synchronously without placing it. The driver skips `layoutNode()`
+for this node and its descendants.
+
+To resume layout, call the method on the same node with the new constraint
+space and `fragment.breakToken`. A `null` token means the node is complete.
+See [`LayoutChild.layoutNextFragment()` in the CSS Layout API](https://drafts.css-houdini.org/css-layout-api-1/#dom-layoutchild-layoutnextfragment).
 
 ### Laying out a node
 
@@ -350,11 +354,11 @@ class BottomFloats extends LayoutHandler {
 		this.#removed = this.#removed.filter((removed) => !node.element?.contains(removed.node.element));
 	}
 
-	afterLayout({ data: queue, constraintSpace, layoutChild }) {
+	afterLayout({ data: queue, constraintSpace }) {
 		const pageSize = constraintSpace.fragmentainerBlockSize;
 		const added = this.#removed.map(({ node, constraintSpace: space }) => ({
 			child: node,
-			blockSize: layoutChild(node, constraintSpace).fragment.blockSize,
+			blockSize: node.layoutNextFragment(constraintSpace).blockSize,
 			room: pageSize - space.blockOffsetInFragmentainer,
 		}));
 

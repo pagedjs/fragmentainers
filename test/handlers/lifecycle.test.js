@@ -185,8 +185,46 @@ test.describe("layoutNode()", () => {
 		expect(result).toEqual({ offered: ["p"], noteBlockSize: 20 });
 	});
 
+	test("layoutNextFragment() resumes a child without advancing the main flow", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter, LayoutHandler, ConstraintSpace } = await import("/src/index.js");
+			const parts = [];
+			class Measure extends LayoutHandler {
+				layoutNode({ node, isRoot }) {
+					if (!isRoot) return;
+					const child = node.children[0];
+					const space = new ConstraintSpace({
+						availableInlineSize: 200,
+						fragmentainerBlockSize: 50,
+						blockFragmentationType: "page",
+					});
+					const first = child.layoutNextFragment(space);
+					const second = child.layoutNextFragment(space, first.breakToken);
+					for (const fragment of [first, second]) {
+						const sizes = fragment.childFragments.map((part) => part.blockSize);
+						parts.push({ sizes, continues: fragment.breakToken !== null });
+					}
+				}
+			}
+			const template = document.createElement("template");
+			template.innerHTML = `<section>
+				<div id="first" style="height:40px"></div>
+				<div id="second" style="height:40px"></div>
+			</section>`;
+			const flow = new Fragmenter(template.content, { width: 200, height: 200, handlers: [Measure] });
+			const pages = [...flow];
+			const ids = [...pages[0].querySelectorAll("[id]")].map((element) => element.id);
+			flow.destroy();
+			return { parts, ids, pages: pages.length };
+		});
+		expect(result).toEqual({
+			parts: [{ sizes: [40, 10], continues: true }, { sizes: [30], continues: false }],
+			ids: ["first", "second"],
+			pages: 1,
+		});
+	});
 
-	test("layoutChild() measures a box without its handlers or its fixed content", async ({ page }) => {
+	test("layoutNextFragment() measures a box without its handlers or its fixed content", async ({ page }) => {
 		const size = await page.evaluate(async () => {
 			const { Fragmenter, LayoutHandler, REMOVED, ConstraintSpace } = await import("/src/index.js");
 			let blockSize;
@@ -196,9 +234,9 @@ test.describe("layoutNode()", () => {
 				}
 			}
 			class Measure extends LayoutHandler {
-				beforeLayout({ node, layoutChild }) {
+				beforeLayout({ node }) {
 					const space = new ConstraintSpace({ availableInlineSize: 200, blockFragmentationType: "none" });
-					blockSize = layoutChild(node.children[0], space).fragment.blockSize;
+					blockSize = node.children[0].layoutNextFragment(space).blockSize;
 				}
 			}
 			const template = document.createElement("template");

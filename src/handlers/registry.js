@@ -9,7 +9,7 @@ import { walkSheets, insertWrappedRule } from "../styles/walk-rules.js";
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 /** @import { PageConstraints } from "../resolvers/page-resolver.js" */
 /** @import { RegionConstraints } from "../resolvers/region-resolver.js" */
-/** @import { LayoutChildFunction, LayoutPassInput, LocateFunction } from "./handler.js" */
+/** @import { LayoutPassInput, LocateFunction } from "./handler.js" */
 
 /**
  * @typedef {object} HandlerPlacement
@@ -132,15 +132,13 @@ class NodeInput {
 	/**
 	 * @param {OfferedBox} box
 	 * @param {ConstraintSpace} constraintSpace
-	 * @param {LayoutChildFunction} layoutChild
 	 * @param {(constraintSpace: ConstraintSpace) => NodeLayout} run - What `layout()` runs.
 	 */
-	constructor({ node, breakToken, isRoot = false }, constraintSpace, layoutChild, run) {
+	constructor({ node, breakToken, isRoot = false }, constraintSpace, run) {
 		this.node = node;
 		this.constraintSpace = constraintSpace;
 		this.breakToken = breakToken;
 		this.isRoot = isRoot;
-		this.layoutChild = layoutChild;
 		this.#run = run;
 	}
 
@@ -227,7 +225,7 @@ export class HandlerRegistry {
 	#isMeasuring = false;
 	/** @type {LayoutHandler[]} The handlers that override `layoutNode()`. */
 	#nodeHandlers = [];
-	/** @type {LayoutChildFunction|null} */
+	/** @type {typeof import("../layout/layout-driver.js").layoutNode|null} */
 	#runLayout = null;
 	/** @type {Set<LayoutNode>} Nodes to place in this fragmentainer when a handler moves them. */
 	placedNodes = new Set();
@@ -311,29 +309,35 @@ export class HandlerRegistry {
 	}
 
 	/**
-	 * Supply the layout driver behind the hooks' `layoutChild()`. The driver
+	 * Supply the layout driver behind `LayoutNode.layoutNextFragment()`. The driver
 	 * imports the flow context, which owns this registry, so importing it here
 	 * would close a module cycle.
 	 *
-	 * @param {LayoutChildFunction} runLayout
+	 * @param {typeof import("../layout/layout-driver.js").layoutNode} runLayout
 	 * @returns {void}
 	 */
 	setLayoutDriver(runLayout) {
 		this.#runLayout = runLayout;
 	}
 
-	/** @type {LayoutChildFunction} */
-	#layoutChild = (child, constraintSpace, breakToken = null) => {
-		if (!this.#runLayout) throw new Error("layoutChild() needs a Fragmenter to run layout");
+	/**
+	 * Measure a fragment without running node handlers or placing fixed content.
+	 *
+	 * @param {LayoutNode} node
+	 * @param {ConstraintSpace} constraintSpace
+	 * @param {BreakToken|null} breakToken
+	 * @returns {Fragment}
+	 */
+	measureNode(node, constraintSpace, breakToken) {
+		if (!this.#runLayout) throw new Error("layoutNextFragment() needs a Fragmenter to run layout");
 		const isMeasuring = this.#isMeasuring;
 		this.#isMeasuring = true;
 		try {
-			const result = this.#runLayout(child, constraintSpace, breakToken);
-			return { fragment: result.fragment, breakToken: result.breakToken };
+			return this.#runLayout(node, constraintSpace, breakToken).fragment;
 		} finally {
 			this.#isMeasuring = isMeasuring;
 		}
-	};
+	}
 
 	/**
 	 * Return this flow's instance of exactly `HandlerClass`. Instances of its
@@ -503,7 +507,6 @@ export class HandlerRegistry {
 				constraints,
 				breakToken,
 				breakData: previousPlacements?.get(handler)?.breakData,
-				layoutChild: this.#layoutChild,
 			};
 			const result = handler.beforeLayout(input);
 			if (result == null) continue;
@@ -538,7 +541,7 @@ export class HandlerRegistry {
 	#layoutNodeFrom(start, box, constraintSpace, run) {
 		for (let i = start; i < this.#nodeHandlers.length; i++) {
 			const handler = this.#nodeHandlers[i];
-			const input = new NodeInput(box, constraintSpace, this.#layoutChild, (space) =>
+			const input = new NodeInput(box, constraintSpace, (space) =>
 				this.#layoutNodeFrom(i + 1, box, space, run) ?? run(box, space),
 			);
 			let result = null;
@@ -616,7 +619,6 @@ export class HandlerRegistry {
 				constraintSpace,
 				constraints,
 				breakToken,
-				layoutChild: this.#layoutChild,
 			};
 			const result = handler.afterLayout(input);
 			addReserved(reserved, handler, "afterLayout", result?.reserved);

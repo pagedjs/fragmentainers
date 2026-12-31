@@ -1,6 +1,9 @@
 import { isAvoidBreakValue } from "../fragmentation/tokens.js";
 import { collectThroughMarginEnd } from "./margin-collapsing.js";
 
+/** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
+/** @import { Fragment } from "../fragmentation/fragment.js" */
+/** @import { BreakToken } from "../fragmentation/tokens.js" */
 /** @import { FlowContext } from "../fragmentation/flow-context.js" */
 /** @import { LayoutEdges } from "../handlers/handler.js" */
 
@@ -44,6 +47,18 @@ export class LayoutNode {
 	 */
 	adoptContextFrom(parent) {
 		this.#context = parent.#context;
+	}
+
+	/**
+	 * Lay out this node without placing it. The fragmenter's layoutNode()
+	 * handlers are skipped for this subtree.
+	 *
+	 * @param {ConstraintSpace} constraintSpace
+	 * @param {BreakToken|null} [breakToken] - Token from the previous fragment.
+	 * @returns {Fragment} Pass its breakToken to resume layout in the next fragmentainer.
+	 */
+	layoutNextFragment(constraintSpace, breakToken = null) {
+		return this.context.handlers.measureNode(this, constraintSpace, breakToken);
 	}
 
 	/** @returns {LayoutNode[]} */

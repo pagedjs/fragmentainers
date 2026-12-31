@@ -71,17 +71,6 @@ import { SourceStamps } from "../fragmentation/source-stamps.js";
 export const REMOVED = Object.freeze({ fragment: null, breakToken: null });
 
 /**
- * Lay out one box without placing it. No handler's `layoutNode()` runs for the
- * boxes inside it.
- *
- * @callback LayoutChildFunction
- * @param {LayoutNode} child
- * @param {ConstraintSpace} constraintSpace
- * @param {BreakToken|null} [breakToken] - Token to resume from. Defaults to null.
- * @returns {{ fragment: Fragment, breakToken: BreakToken|null }}
- */
-
-/**
  * @typedef {object} FragmentLayoutResult
  * @property {{ blockStart?: number|null, blockEnd?: number|null }|null} [reserved] - CSS pixels kept clear of main-flow content at each block edge.
  * @property {unknown} [data] - Handler data for this fragmentainer, passed to `afterLayout()` and `renderFragment()`.
@@ -227,7 +216,6 @@ export class LayoutHandler {
 	 * @param {unknown} input.breakData - The `breakData` this handler settled on
 	 *   for the previous fragmentainer. Undefined on the first one, and when the
 	 *   handler returned none there.
-	 * @param {LayoutChildFunction} input.layoutChild
 	 * @returns {FragmentLayoutResult|null}
 	 */
 	beforeLayout() {
@@ -279,7 +267,6 @@ export class LayoutHandler {
 	 *   attempt: reset what the handler tracks per fragmentainer here. It is passed
 	 *   with a complete `breakToken` once the main content is finished.
 	 * @param {LayoutFunction} input.layout
-	 * @param {LayoutChildFunction} input.layoutChild
 	 * @returns {NodeLayoutResult|null|void}
 	 */
 	layoutNode() {}
@@ -314,7 +301,6 @@ export class LayoutHandler {
 	 * @param {ConstraintSpace} input.constraintSpace
 	 * @param {PageConstraints|RegionConstraints|null} input.constraints - See `beforeLayout()`.
 	 * @param {BreakToken|null} input.breakToken - See `beforeLayout()`.
-	 * @param {LayoutChildFunction} input.layoutChild
 	 * @returns {FragmentLayoutResult|{ relayout: true }|null}
 	 */
 	afterLayout() {
