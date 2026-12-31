@@ -1,5 +1,5 @@
 import { getLineHeight, setTargetDevicePixelRatio } from "../line-box.js";
-import { parseNumeric } from "../../styles/css-values.js";
+import { resolveFontSize } from "../../styles/css-values.js";
 import { matchFragmentIds } from "../../styles/fragment-ids.js";
 import { splitSelectorList } from "../../styles/selector-utils.js";
 
@@ -12,35 +12,6 @@ function wrapInWhere(selectorText) {
 	return splitSelectorList(selectorText)
 		.map((s) => `:where(${s})`)
 		.join(", ");
-}
-
-/**
- * Resolve a CSS font-size value to pixels.
- */
-function resolveFontSize(value, defaultSize) {
-	if (!value) return null;
-	const named = {
-		"xx-small": 9,
-		"x-small": 10,
-		small: 13,
-		medium: 16,
-		large: 18,
-		"x-large": 24,
-		"xx-large": 32,
-		smaller: defaultSize * 0.83,
-		larger: defaultSize * 1.2,
-	};
-	if (named[value] !== undefined) return named[value];
-
-	const v = parseNumeric(value);
-	if (!v) return null;
-	if (v.unit === "em" || v.unit === "rem") return v.value * defaultSize;
-	if (v.unit === "percent") return (v.value / 100) * defaultSize;
-	try {
-		return v.to("px").value;
-	} catch {
-		return null;
-	}
 }
 
 /**
