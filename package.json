@@ -1,6 +1,6 @@
 {
 	"name": "@pagedjs/fragmentainers",
-	"version": "0.0.22",
+	"version": "0.1.0",
 	"description": "Javascript fragmentation engine",
 	"license": "MIT",
 	"contributors": [
