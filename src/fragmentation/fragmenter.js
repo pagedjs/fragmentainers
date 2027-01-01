@@ -564,6 +564,7 @@ export class Fragmenter extends Iterator {
 	#prepared = false;
 	// Whether afterFlow() has fired for the current layout.
 	#completed = false;
+	#documentFontFaces = [];
 	#fontDisplayEdits = [];
 
 	// Iterator state
@@ -674,7 +675,9 @@ export class Fragmenter extends Iterator {
 		} else if (document.adoptedStyleSheets.length > 0) {
 			this.#styles = [...document.adoptedStyleSheets];
 		} else {
-			this.#styles = copySheets(document.styleSheets);
+			const { styles, fontFaces } = copySheets(document.styleSheets);
+			this.#styles = styles;
+			this.#documentFontFaces = fontFaces;
 		}
 		this.#adoptedSheets.adopt(this.#styles);
 
@@ -2078,6 +2081,7 @@ export class Fragmenter extends Iterator {
 	 */
 	preloadFonts(options = {}) {
 		const styles = this.#prepared ? this.#measurer.styles : this.#styles;
+		const fontFaces = [...this.#documentFontFaces];
 		const families = new Set();
 		const addFamilies = (value) => {
 			if (!value) return;
@@ -2095,25 +2099,25 @@ export class Fragmenter extends Iterator {
 			}
 			for (const rule of rules) {
 				if (rule instanceof CSSFontFaceRule) {
-					// The content sheets apply to the document, so each rule already has a
-					// CSS-connected face in document.fonts, loaded below. That face resolves
-					// src against the sheet's URL; a FontFace built from the serialized src
-					// would resolve it against the document.
-					const family = rule.style.getPropertyValue("font-family");
-					if (!family) continue;
-					addFamilies(family);
-					const fontDisplay = rule.style.getPropertyValue("font-display");
-					try {
-						rule.style.setProperty("font-display", "block");
-					} catch {
-						// Firefox: the descriptors of an @font-face rule are read-only.
-						continue;
-					}
-					this.#fontDisplayEdits.push({ style: rule.style, fontDisplay });
+					fontFaces.push(rule);
 				} else if (rule.style) {
 					addFamilies(rule.style.getPropertyValue("font-family"));
 				}
 			}
+		}
+
+		for (const { style } of fontFaces) {
+			const family = style.getPropertyValue("font-family");
+			if (!family) continue;
+			addFamilies(family);
+			const fontDisplay = style.getPropertyValue("font-display");
+			try {
+				style.setProperty("font-display", "block");
+			} catch {
+				// Firefox: the descriptors of an @font-face rule are read-only.
+				continue;
+			}
+			this.#fontDisplayEdits.push({ style, fontDisplay });
 		}
 
 		const signal = preloadSignal(options);
@@ -2232,6 +2236,7 @@ export class Fragmenter extends Iterator {
 			}
 		}
 		this.#fontDisplayEdits.length = 0;
+		this.#documentFontFaces.length = 0;
 
 		this.#adoptedSheets.release();
 

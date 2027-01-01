@@ -6,10 +6,10 @@
  * rules cannot be read are skipped.
  *
  * @param {Iterable<CSSStyleSheet>} sheets
- * @returns {CSSStyleSheet[]}
+ * @returns {{ styles: CSSStyleSheet[], fontFaces: CSSFontFaceRule[] }}
  */
 export function copySheets(sheets) {
-	const copies = [];
+	const copies = { styles: [], fontFaces: [] };
 	for (const sheet of sheets) {
 		copyRules(sheet, [], { media: sheet.media, disabled: sheet.disabled }, copies);
 	}
@@ -28,10 +28,16 @@ function copyRules(source, wrappers, options, copies) {
 		if (!text) return;
 		const copy = new CSSStyleSheet({ ...options, baseURL: source.href ?? undefined });
 		copy.replaceSync(wrappers.reduceRight((css, wrapper) => `${wrapper} { ${css} }`, text));
-		copies.push(copy);
+		copies.styles.push(copy);
 		text = "";
 	};
 	for (const rule of rules) {
+		// Chromium resolves copied @font-face URLs against the document even
+		// with baseURL set. The original face is already in document.fonts.
+		if (rule instanceof CSSFontFaceRule) {
+			copies.fontFaces.push(rule);
+			continue;
+		}
 		if (!(rule instanceof CSSImportRule)) {
 			text += `${rule.cssText}\n`;
 			continue;
