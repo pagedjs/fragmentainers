@@ -1532,12 +1532,12 @@ function layOutNotes(page, { grow, invalidate }) {
 						}
 						return { children, pushForward: [] };
 					},
-					compose: ({ element, fragment, breakToken }) => {
+					compose: ({ element, fragment, cloneMap }) => {
 						if (fragment.blockSize === 0) return;
 						const area = document.createElement("aside");
 						area.style.setProperty("height", `${fragment.blockSize}px`);
 						area.style.setProperty("overflow", "hidden");
-						area.appendChild(fragment.build(breakToken));
+						area.appendChild(fragment.build(cloneMap));
 						element.appendChild(area);
 					},
 				});

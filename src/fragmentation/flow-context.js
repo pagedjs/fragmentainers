@@ -271,7 +271,7 @@ export class FlowContext {
 
 /**
  * Give a root node a flow context if its creator did not. Only the
- * flow-less entry points (runLayoutGenerator and Fragment.build called
+ * flow-less entry points (runLayoutGenerator and FragmentedFlow used
  * directly) hit this; a flow always sets its own.
  *
  * Duck-typed test nodes have no `hasContext`, so an assigned context

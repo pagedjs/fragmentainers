@@ -1,6 +1,5 @@
 import { findChildBreakToken } from "./tokens.js";
 import { rendersNothing } from "./fragment.js";
-import { ensureFlowContext } from "./flow-context.js";
 import { isMeasuredWhole } from "../layout/layout-helpers.js";
 import { isPseudoElement } from "../measurement/passes/pseudo-elements.js";
 import { generatedText } from "../styles/counter-style.js";
@@ -644,21 +643,23 @@ function readPseudoText({ counterState, pseudos, isRead }, element) {
 }
 
 /**
- * Restore counters inside the publication tree's continuation scopes.
+ * Resolve counter resets on the first visible copy of each continued scope.
  * Counter operations on a shadow host do not seed its slotted content.
- * @param {DocumentFragment} content Composed publication content.
- * @param {Fragment} fragment Current fragment.
- * @param {CounterSnapshot|null} snapshot Previous committed counter state.
+ *
+ * @param {import("./composition-node.js").CompositionNode} content
+ * @param {Fragment} fragment - Current layout fragment
+ * @param {CounterSnapshot|null} snapshot - Previous committed counter state
  * @returns {void}
  */
-export function restoreComposedCounters(content, fragment, snapshot) {
+export function resolveComposedCounters(content, fragment, snapshot) {
 	if (!snapshot || !fragment.node) return;
-	const cloneMap = ensureFlowContext(fragment.node).cloneMap;
 	const clones = new Map();
-	for (const clone of content.querySelectorAll("*")) {
-		const source = cloneMap.get(clone);
-		if (source && !clones.has(source)) clones.set(source, clone);
-	}
+	const index = (box) => {
+		if (box.source && !clones.has(box.source)) clones.set(box.source, box);
+		for (const child of box.childFragments) index(child);
+	};
+	index(content);
+	const first = content.childFragments.find((box) => box.tag || box.source?.nodeType === 1);
 	const nodes = new Map();
 	const visit = (current) => {
 		if (current.node?.element) nodes.set(current.node.element, current.node);
@@ -681,17 +682,17 @@ export function restoreComposedCounters(content, fragment, snapshot) {
 	// Seeding the clone of a counter's scope keeps the restored counter active
 	// across every continued child in that scope.
 	seed(snapshot.frames, ({ scope }) =>
-		scope === ROOT_SCOPE || scope === DOCUMENT_SCOPE ? content.firstElementChild : clones.get(scope));
+		scope === ROOT_SCOPE || scope === DOCUMENT_SCOPE ? first : clones.get(scope));
 	// Boxes side by side can each have made a counter in their parent's scope.
 	for (const [box, stacks] of snapshot.suspended) {
 		seed(stacks, ({ scope }) => clones.get(isInside(scope, box) ? scope : box));
 	}
 	for (const [target, entries] of seeds) {
-		const sourceNode = nodes.get(cloneMap.get(target));
-		const reset = target.hasAttribute("data-split-from") ? "none" : sourceNode?.counterReset ?? "none";
+		const sourceNode = nodes.get(target.source);
+		const reset = target.attributes?.["data-split-from"] !== undefined ? "none" : sourceNode?.counterReset ?? "none";
 		for (const { name } of parseCounterDirective(reset)) entries.delete(name);
 		const values = [...entries].map(([name, value]) => `${name} ${value}`);
 		if (reset !== "none") values.push(reset);
-		if (values.length) target.style.setProperty("counter-reset", values.join(" "), "important");
+		if (values.length) target.counterReset = values.join(" ");
 	}
 }

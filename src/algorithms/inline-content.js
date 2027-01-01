@@ -2,7 +2,7 @@ import { InlineBreakToken, DEFAULT_HYPHEN } from "../fragmentation/tokens.js";
 import { Fragment } from "../fragmentation/fragment.js";
 import { BreakScore } from "../fragmentation/break-scoring.js";
 import { INLINE_TEXT, INLINE_CONTROL, INLINE_ATOMIC } from "../measurement/collect-inlines.js";
-import { DEFAULT_OVERFLOW_THRESHOLD } from "../fragmentation/fragmentation-context.js";
+import { DEFAULT_OVERFLOW_THRESHOLD } from "../layout/layout-helpers.js";
 import { FRAGMENTATION_NONE } from "../fragmentation/constraint-space.js";
 import { computeLineExtents } from "../measurement/line-box.js";
 import { hasNonCollapsibleText } from "../styles/css-values.js";

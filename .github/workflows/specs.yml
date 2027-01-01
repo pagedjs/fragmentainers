@@ -25,6 +25,8 @@ jobs:
 
       - run: npm run specs
 
+      - run: FRAG_TRANSFER=1 npm run specs
+
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

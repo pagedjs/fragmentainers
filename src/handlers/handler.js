@@ -4,6 +4,7 @@ import { SourceStamps } from "../fragmentation/source-stamps.js";
 /** @import { FlowContext } from "../fragmentation/flow-context.js" */
 /** @import { ParallelFlow } from "../fragmentation/parallel-flow.js" */
 /** @import { Fragment } from "../fragmentation/fragment.js" */
+/** @import { Fragmentainer } from "../fragmentation/fragmentainer.js" */
 /** @import { BreakToken } from "../fragmentation/tokens.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 /** @import { LayoutRequest } from "../layout/layout-request.js" */
@@ -103,6 +104,9 @@ export const REMOVED = Object.freeze({ fragment: null, breakToken: null });
  * yielding an array of them. One that yields nothing can be a plain method.
  */
 export class LayoutHandler {
+	/** Unique key for matching this class to its data after transfer. */
+	static transferId = null;
+
 	/** @type {SourceStamps|null} */
 	#stamps = null;
 
@@ -307,9 +311,11 @@ export class LayoutHandler {
 	/**
 	 * Inspect a finished layout pass of a flow registered for layout passes.
 	 * Return source elements to revalidate, or request a structural rebuild.
+	 * Set `recompose` to false when the handler updates its rendered content
+	 * in place. Changes to layout still require new containers.
 	 *
 	 * @param {LayoutPassInput} input
-	 * @returns {{ invalidate?: Element[], rebuild?: boolean }|null}
+	 * @returns {{ invalidate?: Element[], recompose?: boolean, rebuild?: boolean }|null}
 	 */
 	afterLayoutPass() {
 		return null;
@@ -339,13 +345,30 @@ export class LayoutHandler {
 	afterFlow() {}
 
 	/**
+	 * Resolve a fragmentainer's render data in document order, including blank ones.
+	 * Resolution can repeat when a new range or a new layout is requested.
+	 * `fragmentainer` does not have its `content`, `fixedBoxes` or `flowFragments`
+	 * yet; the content can be read from `fragment`.
+	 * Return null to keep the placement from layout, or an object overriding
+	 * `data` and/or `placed` (omitted properties keep their layout values).
+	 *
+	 * @param {{ fragment: Fragment, previous: Fragment|null, fragmentainer: Fragmentainer, data: unknown, placed?: Element[] }} input
+	 * @returns {{ data?: unknown, placed?: Element[] }|null}
+	 */
+	resolveFragmentainerData() {
+		return null;
+	}
+
+	/**
 	 * Add handler-owned content to a non-blank `<fragment-container>`,
 	 * before `ParallelFlow.compose()` and `afterRender()`.
 	 *
 	 * @param {object} input
 	 * @param {Element} input.element - The `<fragment-container>` being built.
-	 * @param {Fragment} input.fragment - The fragment it renders.
-	 * @param {unknown} input.data - Settled `data` for this fragmentainer.
+	 * @param {Fragmentainer} input.fragmentainer - The fragmentainer it renders.
+	 * @param {unknown} input.data - Resolved handler data.
+	 * @param {Element[]} [input.placed] - Local sources for this placement.
+	 * @param {import("../fragmentation/clone-map.js").CloneMap} input.cloneMap
 	 * @returns {void}
 	 */
 	renderFragment() {}
@@ -358,7 +381,10 @@ export class LayoutHandler {
 	 *
 	 * @param {object} input
 	 * @param {Element} input.element
-	 * @param {Fragment} input.fragment
+	 * @param {Fragmentainer} input.fragmentainer
+	 * @param {unknown} input.data - Resolved handler data.
+	 * @param {Element[]} [input.placed] - Local sources for this placement.
+	 * @param {import("../fragmentation/clone-map.js").CloneMap} input.cloneMap
 	 * @returns {void}
 	 */
 	afterRender() {}
@@ -369,7 +395,10 @@ export class LayoutHandler {
 	 *
 	 * @param {object} input
 	 * @param {Element} input.element
-	 * @param {Fragment} input.fragment
+	 * @param {Fragmentainer} input.fragmentainer
+	 * @param {unknown} input.data - Resolved handler data.
+	 * @param {Element[]} [input.placed] - Local sources for this placement.
+	 * @param {import("../fragmentation/clone-map.js").CloneMap} input.cloneMap
 	 * @returns {void}
 	 */
 	fragmentConnected() {}

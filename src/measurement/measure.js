@@ -272,6 +272,7 @@ const EMBEDDED_SHEETS = "style, link";
  */
 export class DOMMeasurer extends Measurer {
 	#measureElement = null;
+	#slot = null;
 	#contentStyles = null;
 	#segments = null;
 	#currentSegment = 0;
@@ -757,7 +758,8 @@ export class DOMMeasurer extends Measurer {
 	}
 
 	createRoot() {
-		const root = this.#createNode(this.contentRoot);
+		this.#slot = this.contentRoot;
+		const root = this.#createNode(this.#slot);
 		const { initialChildren } = this;
 		if (initialChildren) root.setChildren(initialChildren);
 		return root;
@@ -1130,6 +1132,27 @@ export class DOMMeasurer extends Measurer {
 	/** Content styles for rendering. */
 	getContentStyles() {
 		return this.#contentStyles;
+	}
+
+	getPseudoSheet() {
+		return null;
+	}
+
+	getPreparedContent(roots) {
+		const pseudos = roots.flatMap((root) => [...root.querySelectorAll("frag-pseudo")]).map((element) => {
+			const host = element.parentElement;
+			return { element, host, resolved: host.getAttribute(`data-frag-resolved-${element.dataset.pseudo}`) };
+		});
+		const refs = new Map();
+		for (const element of roots.flatMap((root) => [root, ...root.querySelectorAll("[data-ref]:not(frag-pseudo)")])) {
+			if (element.hasAttribute?.("data-ref")) refs.set(element, element.getAttribute("data-ref"));
+		}
+		return { pseudos, refs };
+	}
+
+	// The slot is the box of a body that composes one, and is not in the content.
+	isGenerated(node) {
+		return node === this.#slot || node === this.contentRoot;
 	}
 
 	/** Whether segmented mode is active. */

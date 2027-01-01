@@ -7,12 +7,11 @@ test.describe("LayoutHandler.afterRender", () => {
 			const { HandlerRegistry, LayoutHandler } = await import("/src/handlers.js");
 
 			const calls = [];
-			let expectedFragment;
 			class FirstHandler extends LayoutHandler {
-				afterRender({ element, fragment }) {
+				afterRender({ element, fragmentainer }) {
 					calls.push({
 						name: "first",
-						fragmentMatches: fragment === expectedFragment,
+						pageIsFirst: fragmentainer.isFirst,
 						fragmentIndex: element.fragmentIndex,
 						namedPage: element.namedPage,
 						hasFirst: element.hasAttribute("data-first"),
@@ -27,10 +26,10 @@ test.describe("LayoutHandler.afterRender", () => {
 				}
 			}
 			class SecondHandler extends LayoutHandler {
-				afterRender({ element, fragment }) {
+				afterRender({ element, fragmentainer }) {
 					calls.push({
 						name: "second",
-						fragmentMatches: fragment === expectedFragment,
+						pageIsFirst: fragmentainer.isFirst,
 						firstHandlerVisible: element.hasAttribute("data-first-handler"),
 					});
 				}
@@ -48,7 +47,6 @@ test.describe("LayoutHandler.afterRender", () => {
 			const handlers = new HandlerRegistry([ComposeHandler, FirstHandler, SecondHandler]);
 			handlers.init();
 			const fragment = new Fragment(null, 0);
-			expectedFragment = fragment;
 			fragment.constraints = {
 				contentArea: { inlineSize: 320, blockSize: 480 },
 				namedPage: "chapter",
@@ -66,7 +64,7 @@ test.describe("LayoutHandler.afterRender", () => {
 		expect(result.calls).toEqual([
 			{
 				name: "first",
-				fragmentMatches: true,
+				pageIsFirst: true,
 				fragmentIndex: 0,
 				namedPage: "chapter",
 				hasFirst: true,
@@ -79,7 +77,7 @@ test.describe("LayoutHandler.afterRender", () => {
 			},
 			{
 				name: "second",
-				fragmentMatches: true,
+				pageIsFirst: true,
 				firstHandlerVisible: true,
 			},
 		]);
@@ -94,9 +92,9 @@ test.describe("LayoutHandler.afterRender", () => {
 
 			const calls = [];
 			class BlankHandler extends LayoutHandler {
-				afterRender({ element, fragment }) {
+				afterRender({ element, fragmentainer }) {
 					calls.push({
-							isBlankFragment: fragment.isBlank,
+							isBlankFragment: fragmentainer.isBlank,
 							hasBlankAttribute: element.hasAttribute("data-blank-page"),
 							inlineSize: element.style.inlineSize,
 							blockSize: element.style.blockSize,
@@ -142,9 +140,9 @@ test.describe("LayoutHandler.afterRender", () => {
 
 			const calls = [];
 			class ComposeProbe extends LayoutHandler {
-				afterRender({ element, fragment }) {
+				afterRender({ element, fragmentainer }) {
 					calls.push({
-						blank: fragment.isBlank,
+						blank: fragmentainer.isBlank,
 						blankAttribute: element.hasAttribute("data-blank-page"),
 						fragmentIndex: element.fragmentIndex,
 					});
@@ -184,8 +182,8 @@ test("fragmentConnected() runs once, when the element enters the document", asyn
 		const { Fragmenter, LayoutHandler } = await import("/src/index.js");
 		const calls = [];
 		class Mounted extends LayoutHandler {
-			fragmentConnected({ element, fragment }) {
-				calls.push([fragment.blockSize, element.getBoundingClientRect().height]);
+			fragmentConnected({ element, fragmentainer }) {
+				calls.push([fragmentainer.blockSize, element.getBoundingClientRect().height]);
 			}
 		}
 		const template = document.createElement("template");

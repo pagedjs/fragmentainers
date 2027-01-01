@@ -284,10 +284,10 @@ test.describe("Fragmenter.reflow()", () => {
 						getMaxBlockSize() {
 							return 50;
 						},
-						compose({ element: wrapper, fragment, breakToken: inputBreakToken }) {
+						compose({ element: wrapper, fragment, cloneMap }) {
 							const area = document.createElement("div");
 							area.setAttribute("data-seeded-flow", "");
-							area.appendChild(fragment.build(inputBreakToken));
+							area.appendChild(fragment.build(cloneMap));
 							wrapper.appendChild(area);
 						},
 					});

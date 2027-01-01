@@ -24,9 +24,9 @@ async function layOut(page, options) {
 			init() {
 				this.#flow = new ParallelFlow(this.context, {
 					getMaxBlockSize: () => 100,
-					compose({ element, fragment, breakToken }) {
+					compose({ element, fragment, cloneMap }) {
 						const area = document.createElement("aside");
-						area.appendChild(fragment.build(breakToken));
+						area.appendChild(fragment.build(cloneMap));
 						element.appendChild(area);
 					},
 				});

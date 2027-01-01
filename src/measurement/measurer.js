@@ -1,3 +1,6 @@
+import { insertWrappedRule, walkSheets } from "../styles/walk-rules.js";
+import { PseudoElements } from "./passes/pseudo-elements.js";
+
 /** @import { FlowContext } from "../fragmentation/flow-context.js" */
 /** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
 /** @import { CounterSnapshot } from "../fragmentation/counter-state.js" */
@@ -5,6 +8,17 @@
 /** @import { Fragment } from "../fragmentation/fragment.js" */
 /** @import { BlockBreakToken } from "../fragmentation/tokens.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
+
+/**
+ * What composed fragmentainers need besides a copy of the source.
+ *
+ * @typedef {object} PreparedContent
+ * @property {{ element: Element, host: Element, resolved: string|null }[]} pseudos - Each `<frag-pseudo>` with the
+ *   element whose pseudo it stands for. Clones of that host get `resolved` as their `data-frag-resolved-before` or
+ *   `-after` attribute: `quote` for content with quotation marks, else an empty string, or null for no attribute.
+ *   Rules from `getPseudoSheet()` hide the native pseudo of a host with the attribute.
+ * @property {Map<Element, string>} refs - `data-ref` values that rewritten sibling selectors match
+ */
 
 /**
  * Gives `Fragmenter` its layout tree and measures it for each fragmentainer.
@@ -146,6 +160,49 @@ export class Measurer {
 	 */
 	getContentStyles() {
 		return null;
+	}
+
+	/**
+	 * What a fragment tree adds to the source it is composed against.
+	 *
+	 * @param {(DocumentFragment|Element)[]} _roots - The content and any separate sources
+	 * @returns {PreparedContent}
+	 */
+	getPreparedContent(_roots) {
+		return { pseudos: [], refs: new Map() };
+	}
+
+	/**
+	 * Rules that style each `<frag-pseudo>` as the pseudo it stands for, and
+	 * hide the native one. They come from the sheets of `getContentStyles()`.
+	 *
+	 * @returns {CSSStyleSheet|null} Null when `prepare()` has injected them
+	 */
+	getPseudoSheet() {
+		const contentStyles = this.getContentStyles();
+		if (!contentStyles) return null;
+		const pseudoElements = new PseudoElements();
+		walkSheets(contentStyles.sheets, (rule, wrappers) => {
+			if (rule.selectorText !== undefined) pseudoElements.matchRule({ rule, wrappers });
+		});
+		const rules = [];
+		pseudoElements.appendRules({ rules });
+		if (rules.length === 0) return null;
+		const sheet = new CSSStyleSheet();
+		for (const rule of rules) insertWrappedRule(sheet, rule, []);
+		return sheet;
+	}
+
+	/**
+	 * Whether the layout tree made this element for a box without a source. A
+	 * fragment tree carries its attributes and text, and serializing throws for
+	 * any other element outside the source.
+	 *
+	 * @param {Node} _node
+	 * @returns {boolean}
+	 */
+	isGenerated(_node) {
+		return false;
 	}
 
 	/** Index the source in document order as `context.sourceOrder`. */

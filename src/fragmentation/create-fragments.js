@@ -25,8 +25,9 @@ export function createFragments(rootNode, constraintSpaceOrResolver, continuatio
 			: { constraintSpace: constraintSpaceOrResolver };
 	if (continuation) options.continuation = continuation;
 
-	const flow = new Fragmenter(rootNode, options);
-	const { fragments } = flow.flow();
+	const fragmenter = new Fragmenter(rootNode, options);
+	const flow = fragmenter.flow();
+	const { fragments } = flow;
 
 	if (continuation !== null) {
 		return { fragments, continuation: flow.continuation };

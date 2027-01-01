@@ -494,8 +494,9 @@ export class HandlerRegistry {
 			addReserved(reserved, handler, "beforeLayout", result.reserved);
 			const pending = Boolean(result.hasPending);
 			if (pending) hasPending = true;
-			if (result.data !== undefined || result.breakData !== undefined || pending) {
-				results.set(handler, { data: result.data, breakData: result.breakData, hasPending: pending, placed: result.placed });
+			const { data, breakData, placed } = result;
+			if (data !== undefined || breakData !== undefined || placed !== undefined || pending) {
+				results.set(handler, { data, breakData, hasPending: pending, placed });
 			}
 		}
 		return { reserved, hasPending, results };
@@ -623,8 +624,9 @@ export class HandlerRegistry {
 				? result.hasPending
 				: Boolean(before?.hasPending);
 			if (pending) hasPending = true;
-			if (data !== undefined || breakData !== undefined || pending) {
-				placements.set(handler, { data, breakData, hasPending: pending, placed: result?.placed ?? before?.placed });
+			const placed = result?.placed ?? before?.placed;
+			if (data !== undefined || breakData !== undefined || placed !== undefined || pending) {
+				placements.set(handler, { data, breakData, hasPending: pending, placed });
 			}
 		}
 		return { reserved, hasPending, placements, relayout };
@@ -632,7 +634,7 @@ export class HandlerRegistry {
 
 	/**
 	 * @param {LayoutPassInput} input
-	 * @returns {Array<{ handler: LayoutHandler, result: { invalidate?: Element[], rebuild?: boolean } }>}
+	 * @returns {Array<{ handler: LayoutHandler, result: { invalidate?: Element[], recompose?: boolean, rebuild?: boolean } }>}
 	 */
 	afterLayoutPass(input) {
 		this.#ensureReady();
@@ -663,44 +665,9 @@ export class HandlerRegistry {
 		for (const handler of this.#handlers) handler.afterFlow(input);
 	}
 
-	/**
-	 * Compose handler-owned content into a non-blank `<fragment-container>`.
-	 *
-	 * @param {{ element: Element, fragment: Fragment, placements: Map<LayoutHandler, HandlerPlacement>|null }} input
-	 * @returns {void}
-	 */
-	renderFragment({ element, fragment, placements }) {
-		this.#ensureReady();
-		for (const handler of this.#handlers) {
-			const entry = placements?.get(handler);
-			handler.renderFragment({
-				element,
-				fragment,
-				data: entry?.data,
-			});
-		}
-	}
-
-	/** @returns {boolean} Whether any handler overrides `fragmentConnected()`. */
-	get hasFragmentConnected() {
-		return this.#handlers.some((handler) => handler.fragmentConnected !== LayoutHandler.prototype.fragmentConnected);
-	}
-
-	/**
-	 * @param {{ element: Element, fragment: Fragment }} input
-	 * @returns {void}
-	 */
-	fragmentConnected(input) {
-		for (const handler of this.#handlers) handler.fragmentConnected(input);
-	}
-
-	/**
-	 * @param {{ element: Element, fragment: Fragment }} input
-	 * @returns {void}
-	 */
-	afterRender(input) {
-		this.#ensureReady();
-		for (const handler of this.#handlers) handler.afterRender(input);
+	/** @returns {boolean} Whether skipped fragmentainers can carry state into a selected range. */
+	get resolvesFragmentainerData() {
+		return this.#handlers.some((handler) => handler.resolveFragmentainerData !== LayoutHandler.prototype.resolveFragmentainerData);
 	}
 
 	/**

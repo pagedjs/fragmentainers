@@ -1,6 +1,58 @@
 import { test, expect } from "../browser-fixture.js";
 
-test("contexts compose on demand and become invalid after reflow or destruction", async ({ page }) => {
+test("flow and reflow return fragmented content in the same fragmentation context", async ({ page }) => {
+	const result = await page.evaluate(async () => {
+		const { Fragmenter, FragmentedFlow, FragmentationContext } = await import("/src/index.js");
+		const api = await import("/src/fragmentation.js");
+		const source = document.createElement("article");
+		source.innerHTML = "<p style='margin:0;height:80px'>A</p><p style='margin:0;height:80px'>B</p>";
+		const fragmenter = new Fragmenter(source, { width: 200, height: 80 });
+		const flow = fragmenter.flow({ start: 1 });
+		const first = flow.fragmentAt(0);
+		const located = flow.locate(fragmenter.contentRoot.querySelector("p")).map(({ index }) => index);
+		const pages = [...flow].map((page) => page.textContent);
+		const updated = fragmenter.reflow(1);
+		const result = {
+			exports: api.FragmentedFlow === FragmentedFlow && FragmentationContext === FragmentedFlow,
+			flows: flow instanceof FragmentedFlow && updated instanceof FragmentedFlow,
+			retained: fragmenter.fragmentAt(0) === first,
+			located,
+			pages,
+			updated: [...updated].map((page) => page.textContent),
+			continuation: updated.continuation,
+		};
+		fragmenter.destroy();
+		return result;
+	});
+	expect(result).toEqual({
+		exports: true, flows: true, retained: true, located: [0],
+		pages: ["B"], updated: ["B"], continuation: { fragmentainerIndex: 2, blockOffset: 0 },
+	});
+});
+
+test("a flow retains its continuation when the fragmenter lays out more content", async ({ page }) => {
+	const result = await page.evaluate(async () => {
+		const { Fragmenter } = await import("/src/index.js");
+		const source = document.createElement("article");
+		source.innerHTML = '<div style="height: 30px"></div>';
+		const fragmenter = new Fragmenter(source, {
+			width: 200, height: 100, continuation: { fragmentainerIndex: 5, blockOffset: 40 },
+		});
+		const first = fragmenter.flow();
+		const initial = fragmenter.continuation;
+		fragmenter.contentRoot.querySelector("article").append(source.firstChild.cloneNode());
+		const second = fragmenter.reflow(5, { rebuild: true });
+		const updated = fragmenter.continuation;
+		fragmenter.destroy();
+		return { initial, first: first.continuation, updated, second: second.continuation };
+	});
+	expect(result.initial).toEqual({ fragmentainerIndex: 5, blockOffset: 70 });
+	expect(result.first).toEqual(result.initial);
+	expect(result.updated).toEqual({ fragmentainerIndex: 6, blockOffset: 0 });
+	expect(result.second).toEqual(result.updated);
+});
+
+test("flows compose on demand and become invalid after reflow or destruction", async ({ page }) => {
 	const result = await page.evaluate(async () => {
 		const { Fragmenter } = await import("/src/index.js");
 		const { LayoutHandler } = await import("/src/handlers.js");

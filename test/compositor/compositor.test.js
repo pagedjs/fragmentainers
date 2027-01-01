@@ -532,6 +532,26 @@ test.describe("Fragment.build", () => {
 		expect(result.text1).toBe("Second");
 	});
 
+	test("a box that continues after its content is finished is composed empty", async ({ page }) => {
+		const text = await page.evaluate(async () => {
+			const { Fragment } = await import("/src/fragmentation/fragment.js");
+			const { BlockBreakToken } = await import("/src/fragmentation/tokens.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
+			const outer = document.createElement("div");
+			outer.innerHTML = "<p>text</p>";
+			document.body.append(outer);
+			const node = new ElementLayoutNode(outer);
+			const [child] = node.children;
+			const token = new BlockBreakToken(node);
+			const childToken = new BlockBreakToken(child);
+			childToken.consumedBlockSize = 100;
+			childToken.hasSeenAllChildren = true;
+			token.childBreakTokens = [childToken];
+			return new Fragment(node, 0, [new Fragment(child, 0)]).build(token).querySelector("p").textContent;
+		});
+		expect(text).toBe("");
+	});
+
 	test("skips null-node children (line fragments)", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragment } = await import("/src/fragmentation/fragment.js");

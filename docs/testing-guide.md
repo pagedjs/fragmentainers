@@ -22,6 +22,10 @@ measurement or [mock nodes](../test/fixtures/nodes.js) for predefined box sizes.
 npm run specs -- --project fragmentation -g border-padding-overflow
 ```
 
+Run `FRAG_TRANSFER=1 npm run specs` to test independent composition. The
+processor round-trips the fragment tree through JSON, destroys the flow,
+composes the fragmentainers in reverse order and displays them in reading order.
+
 The runner checks page counts and compares corresponding screenshots.
 A page fails when more than 10 pixels differ. When a difference is known,
 raise the limit with `maxDiffPixels` on the entry in `specs/tests.yml` and

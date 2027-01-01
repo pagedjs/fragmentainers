@@ -1,5 +1,5 @@
 import { runLayoutGenerator, getLayoutAlgorithm, runHook, layoutWithHandlers } from "../layout/layout-driver.js";
-import { FragmentationContext } from "./fragmentation-context.js";
+import { FragmentedFlow, flowContinuation } from "./fragmented-flow.js";
 import {
 	PageResolver,
 	findForcedBreakToken,
@@ -18,7 +18,8 @@ import {
 	walkFragmentTree,
 } from "./counter-state.js";
 import { ConstraintSpace, FRAGMENTATION_COLUMN, FRAGMENTATION_PAGE } from "./constraint-space.js";
-import { Fragment, cloneWithCanvases, writePseudoTexts } from "./fragment.js";
+import { Fragment } from "./fragment.js";
+import { cloneWithCanvases, writePseudoTexts } from "./composition-node.js";
 import { fillSplitBoxes } from "./fill-split-boxes.js";
 import { fixedBoxesEqual, placeFixedBoxes } from "./fixed-boxes.js";
 import "../components/content-measure.js";
@@ -33,6 +34,7 @@ import { BlockBreakToken, isAvoidBreakValue } from "./tokens.js";
 import { HandlerList } from "../handlers/handler-list.js";
 import { LayoutHandler } from "../handlers/handler.js";
 import { TABLE_DEFAULTS, UA_DEFAULTS } from "../styles/ua-defaults.js";
+import { AdoptedStyleSheets } from "../styles/adopted-style-sheets.js";
 import { buildCompositeText, buildUaLayerText, stylesFirstLetter } from "../styles/composite-sheet.js";
 
 // Content that can declare counters without a processed rule.
@@ -104,14 +106,13 @@ function breakDataEqual(left, right, seen = new Map()) {
 	);
 }
 
-// Whether a handler with pending content on the previous fragmentainer took
-// some of it up: it returned `data` for this one, and its `breakData` holds
-// something else.
+// Repeating the same placement with an unchanged queue makes no progress.
 function placedPendingContent(previous, placements) {
 	if (!previous || !placements) return false;
 	for (const [handler, before] of previous) {
 		const after = placements.get(handler);
-		if (!before.hasPending || !after || after.data === undefined) continue;
+		if (!before.hasPending || !after) continue;
+		if (after.data === undefined && !after.placed?.length) continue;
 		if (!breakDataEqual(before.breakData, after.breakData)) return true;
 	}
 	return false;
@@ -200,7 +201,7 @@ function spanningCellsEqual(left, right) {
 	);
 }
 
-// Equal on every field Fragment#build and FragmentationContext read.
+// Equal on every field Fragment#forComposition and resolveFragmentainer read.
 // Constraints are left out: they are resolved from the fragmentainer index and
 // the incoming break token, which the callers have already matched.
 function fragmentTreesEqual(left, right) {
@@ -257,6 +258,8 @@ function handlerPlacementsEqual(left, right) {
 		const r = right.get(handler);
 		if (!r) return false;
 		if (!Object.is(l.data, r.data)) return false;
+		if (l.placed?.length !== r.placed?.length) return false;
+		if (l.placed?.some((element, i) => element !== r.placed[i])) return false;
 	}
 	return true;
 }
@@ -278,10 +281,11 @@ function fragmentsComposeEqual(left, right) {
 	return fragmentTreesEqual(left, right);
 }
 
-// Whether the handler renders content of its own, which can come from state
-// that no layout records.
+// Whether the handler renders or resolves content of its own, which can come
+// from state that no layout records.
 function rendersContent(handler) {
-	return handler.renderFragment !== LayoutHandler.prototype.renderFragment;
+	return handler.renderFragment !== LayoutHandler.prototype.renderFragment ||
+		handler.resolveFragmentainerData !== LayoutHandler.prototype.resolveFragmentainerData;
 }
 
 function elementLabel(element) {
@@ -473,12 +477,13 @@ function findBlockAncestor(node, targetEl) {
 }
 
 /**
- * Fragments content across bounded containers — iterates over content,
- * producing one `<fragment-container>` element per fragmentainer.
+ * Manages a fragmentation context for the supplied content. Iterate to
+ * compose each fragmentainer as it is laid out, or call `flow()` to get
+ * the settled fragmented flow.
  *
  * ```js
- * const flow = new Fragmenter(content, { width: 400, height: 600 });
- * for (const el of flow) {
+ * const fragmenter = new Fragmenter(content, { width: 400, height: 600 });
+ * for (const el of fragmenter) {
  *     document.body.appendChild(el);
  * }
  * ```
@@ -492,12 +497,9 @@ function findBlockAncestor(node, targetEl) {
  * - Otherwise, resolves `@page` rules from the content stylesheets,
  *   defaulting to US Letter.
  *
- * @returns {Fragmenter} Fragmented-flow iterator
+ * @returns {Fragmenter} Fragmentation context
  */
 export class Fragmenter extends Iterator {
-	/** @type {HandlerList} */
-	static #handlers = new HandlerList();
-
 	/**
 	 * Global handler registry, in execution order. Assigning an array wraps it
 	 * in a `HandlerList` so `.register()` and `.unregister()` remain available.
@@ -505,12 +507,12 @@ export class Fragmenter extends Iterator {
 	 * @type {HandlerList}
 	 */
 	static get handlers() {
-		return Fragmenter.#handlers;
+		return HandlerList.global;
 	}
 
 	/** @param {Iterable<typeof LayoutHandler>} value */
 	static set handlers(value) {
-		Fragmenter.#handlers = value instanceof HandlerList ? value : new HandlerList(...value);
+		HandlerList.global = value instanceof HandlerList ? value : new HandlerList(...value);
 	}
 
 	#flowContext;
@@ -526,7 +528,6 @@ export class Fragmenter extends Iterator {
 	#measureElement = null;
 	#breakToken = null;
 	#mainDone = false;
-	#fragmentainerIndex = 0;
 	#counterState = null;
 	// The processed sheets `#countersDeclared` was computed for.
 	#counterStyles = null;
@@ -540,7 +541,6 @@ export class Fragmenter extends Iterator {
 	#isPageBased = false;
 	#startIndex = 0;
 	#startOffset = 0;
-	#prevFragment = null;
 	#fragments = [];
 	#styleSheet = null;
 	#ownsStyleSheet = false;
@@ -548,7 +548,7 @@ export class Fragmenter extends Iterator {
 	#compositeRuleIndex = null;
 	#compositeDirty = false;
 	#compositeText = null;
-	#adoptedSheets = [];
+	#adoptedSheets = new AdoptedStyleSheets();
 	/** @type {WeakRef<Element>[]} */
 	#composedContainers = [];
 	// Whether handlers have prepared the source and owe it a restoreContent().
@@ -558,7 +558,7 @@ export class Fragmenter extends Iterator {
 	#fontDisplayEdits = [];
 
 	// Iterator state
-	#context = null;
+	#stream = null;
 	#done = false;
 	#destroyed = false;
 	#zeroProgressCount = 0;
@@ -636,7 +636,6 @@ export class Fragmenter extends Iterator {
 
 		this.#startIndex = options.continuation?.fragmentainerIndex ?? 0;
 		this.#startOffset = options.continuation?.blockOffset ?? 0;
-		this.#fragmentainerIndex = this.#startIndex;
 		this.#pageCounter = this.#startIndex;
 
 		if (options.styleSheet) {
@@ -662,12 +661,13 @@ export class Fragmenter extends Iterator {
 		}
 
 		if (options.styles) {
-			this.#styles = this.#adoptStyles(options.styles);
+			this.#styles = Array.isArray(options.styles) ? options.styles : [options.styles];
 		} else if (document.adoptedStyleSheets.length > 0) {
 			this.#styles = [...document.adoptedStyleSheets];
 		} else {
 			this.#styles = [...document.styleSheets];
 		}
+		this.#adoptedSheets.adopt(this.#styles);
 
 		if (options.constraintSpace) {
 			this.#constraintSpace = options.constraintSpace;
@@ -685,7 +685,7 @@ export class Fragmenter extends Iterator {
 	}
 
 	/**
-	 * This flow's handler instances. `flow.handlers.get(Cls)` returns the
+	 * This flow's handler instances. `fragmenter.handlers.get(Cls)` returns the
 	 * instance of exactly that class.
 	 *
 	 * @returns {HandlerRegistry}
@@ -736,7 +736,7 @@ export class Fragmenter extends Iterator {
 	 *
 	 * A flow over a pre-built layout tree has no measured content styles
 	 * to compose against, so it produces no elements; read its Fragments
-	 * off the FragmentationContext that `flow()` returns instead.
+	 * off the FragmentedFlow that `flow()` returns instead.
 	 *
 	 * @throws {LayoutPassLimitError} When the deferred passes do not settle
 	 *   within the registered budget. The measurer is released and iteration
@@ -769,18 +769,9 @@ export class Fragmenter extends Iterator {
 		// Composition
 		let el;
 		if (this.#contentStyles) {
-			this.#ensureStyleSheet();
-			// Settling restarts layout, which drops the context and swaps the
-			// fragment array it read from.
-			this.#context ??= new FragmentationContext(this.#fragments, this.#contentStyles, {
-				start: this.#issued,
-				signal: this.#composition.signal,
-				handlers: this.#flowContext.handlers,
-				indexOffset: this.#startIndex,
-				liveProperties: this.#flowContext.liveProperties,
-				onContainerCreated: (container) => this.#registerContainer(container),
-			});
-			el = this.#context.next().value;
+			// A settlement pass can replace the fragments the iterator reads.
+			this.#stream ??= this.#createFlow(this.#fragments, { start: this.#issued });
+			el = this.#stream.next().value;
 			// A compose hook can destroy the flow, which empties the array.
 			const fragment = this.#fragments[this.#issued];
 			if (!this.#completed && fragment?.pseudoTexts?.size) {
@@ -800,8 +791,10 @@ export class Fragmenter extends Iterator {
 	 * `flow({ start, stop })`, whose range counts from this flow's first
 	 * fragmentainer. A layout replaced with every break left in place counts
 	 * when its fragments or parallel-flow fragments differ in what composition
-	 * reads, or when a handler returned another `data` value. It also counts when the handler that invalidated it
-	 * overrides `renderFragment()`. Null while iteration is still laying out,
+	 * reads, or when a handler changes its `data`, the elements in `placed` or
+	 * their order. An invalidating handler that overrides `renderFragment()`
+	 * or `resolveFragmentainerData()` also counts unless it returns
+	 * `recompose: false`. Null while iteration is still laying out,
 	 * when settling changed no layout, and when only fragmentainers composed
 	 * after settling were affected.
 	 *
@@ -827,45 +820,55 @@ export class Fragmenter extends Iterator {
 	}
 
 	/**
-	 * Settle fragmentation and return a lazy iterator over composed elements.
-	 *
-	 * Use flow() when you need a specific range of elements, or when
-	 * you want the full FragmentationContext result. For simple iteration,
-	 * use `for (const el of flow)` instead.
+	 * Finish layout and return the fragmented flow. Iteration creates
+	 * containers only for the selected range.
 	 *
 	 * @param {{ start?: number, stop?: number }} [range] - Controls which
 	 *   `<fragment-container>` elements are created. Layout always runs to
 	 *   completion; start/stop only limits element creation.
-	 * @returns {FragmentationContext}
+	 * @returns {FragmentedFlow}
 	 */
 	flow({ start, stop } = {}) {
 		this.#invalidateComposition();
-		if (this.#destroyed) return new FragmentationContext([], null);
-		if (!this.#completed) {
-			this.#layout();
-			this.#runToEnd();
-			this.#provisional = 0;
-			this.#settle(this.#startIndex);
-			this.releaseMeasurer();
-			this.#announceCompletion();
-		}
+		if (this.#destroyed) return new FragmentedFlow([], null);
+		this.#settleFlow();
 		this.#issued = this.#fragments.length;
-		this.#ensureStyleSheet();
 
-		return new FragmentationContext([...this.#fragments], this.#contentStyles, {
+		return this.#createFlow([...this.#fragments], { start, stop });
+	}
+
+	#createFlow(fragments, { start, stop, previous = null, allFragments = fragments } = {}) {
+		return new FragmentedFlow(fragments, this.#contentStyles, {
 			start,
 			stop,
+			previous,
+			allFragments,
 			signal: this.#composition.signal,
 			handlers: this.#flowContext.handlers,
-			indexOffset: this.#startIndex,
+			indexOffset: this.#startIndex + allFragments.length - fragments.length,
+			startOffset: this.#startOffset,
+			fragmentainerBlockSize: this.#resolver ? undefined : this.#constraintSpace?.fragmentainerBlockSize,
 			liveProperties: this.#flowContext.liveProperties,
 			onContainerCreated: (container) => this.#registerContainer(container),
+			content: () => this.contentRoot,
+			measurer: this.#measurer,
+			getCssText: () => this.#buildTransferText(),
 		});
+	}
+
+	#settleFlow() {
+		if (this.#completed) return;
+		this.#layout();
+		this.#runToEnd();
+		this.#provisional = 0;
+		this.#settle(this.#startIndex);
+		this.releaseMeasurer();
+		this.#announceCompletion();
 	}
 
 	/**
 	 * Resume layout at the break token preceding `fromIndex` and return a
-	 * new `FragmentationContext`.
+	 * new `FragmentedFlow`.
 	 *
 	 * @param {number} [fromIndex=0] - Fragmentainer index to restart from. Absolute,
 	 *   so on a flow started from a continuation it is offset by the start index.
@@ -873,12 +876,12 @@ export class Fragmenter extends Iterator {
 	 *   produced: the flow then restarts from the beginning.
 	 * @param {Object} [options]
 	 * @param {boolean} [options.rebuild=false] - Rebuild the layout tree from source DOM
-	 * @returns {FragmentationContext}
+	 * @returns {FragmentedFlow}
 	 */
 	reflow(fromIndex = 0, { rebuild = false } = {}) {
 		if (this.#destroyed) {
 			this.#invalidateComposition();
-			return new FragmentationContext([], null);
+			return new FragmentedFlow([], null);
 		}
 		this.#flowContext.layoutPass = 0;
 		// Author edits since the last index land in source order.
@@ -892,16 +895,8 @@ export class Fragmenter extends Iterator {
 		const prev = position > 0 ? this.#fragments[position - 1] : previous;
 		this.releaseMeasurer();
 		this.#announceCompletion();
-		this.#ensureStyleSheet();
 
-		return new FragmentationContext(fragments, this.#contentStyles, {
-			signal: this.#composition.signal,
-			previous: prev,
-			handlers: this.#flowContext.handlers,
-			indexOffset: this.#startIndex + position,
-			liveProperties: this.#flowContext.liveProperties,
-			onContainerCreated: (container) => this.#registerContainer(container),
-		});
+		return this.#createFlow(fragments, { previous: prev, allFragments: [...this.#fragments] });
 	}
 
 	#runToEnd() {
@@ -981,7 +976,7 @@ export class Fragmenter extends Iterator {
 				if (result.rebuild === true) rebuilders.push(handler);
 				if (Array.isArray(result.invalidate) && result.invalidate.length > 0) {
 					invalidations.push(...result.invalidate);
-					invalidatedBy.set(handler, result.invalidate);
+					invalidatedBy.set(handler, result);
 				}
 			}
 			// The fresh handlers of a rebuild may only invalidate, so every
@@ -998,7 +993,7 @@ export class Fragmenter extends Iterator {
 				throw new LayoutPassLimitError(
 					budget,
 					unresolved,
-					unresolved.flatMap((handler) => invalidatedBy.get(handler)),
+					unresolved.flatMap((handler) => invalidatedBy.get(handler).invalidate),
 				);
 			}
 
@@ -1014,9 +1009,9 @@ export class Fragmenter extends Iterator {
 			}
 
 			const indices = new Set();
-			for (const [handler, elements] of invalidatedBy) {
-				const composes = rendersContent(handler);
-				for (const element of elements) {
+			for (const [handler, { invalidate, recompose }] of invalidatedBy) {
+				const composes = recompose ?? rendersContent(handler);
+				for (const element of invalidate) {
 					for (const { index } of context.locate(element)) {
 						indices.add(index);
 						if (composes) this.#markChanged(index);
@@ -1069,8 +1064,8 @@ export class Fragmenter extends Iterator {
 
 	/**
 	 * Point the stepper at the fragment after `prev`. `#fragments` must
-	 * already hold exactly the retained fragments: the resume index and the
-	 * main-flow completion flag are read off it, while the break token,
+	 * already hold exactly the retained fragments. They determine the
+	 * next index and whether the main flow finished. The break token,
 	 * counters and parallel-flow snapshots come from `prev`.
 	 *
 	 * `#done` is left at the shared term — main flow finished with nothing
@@ -1081,8 +1076,6 @@ export class Fragmenter extends Iterator {
 	 */
 	#resumeFrom(prev) {
 		this.#breakToken = prev?.breakToken ?? null;
-		this.#prevFragment = prev;
-		this.#fragmentainerIndex = this.#startIndex + this.#fragments.length;
 		this.#counterState = new CounterState();
 		if (prev?.counterState) this.#counterState.restore(prev.counterState);
 		this.#pageCounter = prev?.page ?? this.#startIndex;
@@ -1170,7 +1163,7 @@ export class Fragmenter extends Iterator {
 		this.#resumeFrom(prev);
 		if (this.#measurer.arrange(this.#breakToken, this.#tree)) this.#compositeDirty = true;
 		this.#measurer.rewind(resumePoint);
-		this.#context = null;
+		this.#stream = null;
 		return { position, previous: prev };
 	}
 
@@ -1194,28 +1187,21 @@ export class Fragmenter extends Iterator {
 	 * @returns {{ fragmentainerIndex: number, blockOffset: number }}
 	 */
 	get continuation() {
-		const fragments = this.#fragments;
-		if (fragments.length === 0) {
-			return { fragmentainerIndex: this.#startIndex, blockOffset: this.#startOffset };
-		}
+		const size = this.#resolver ? undefined : this.#constraintSpace?.fragmentainerBlockSize;
+		return flowContinuation(this.#fragments, this.#startIndex, this.#startOffset, size);
+	}
 
-		const last = fragments[fragments.length - 1];
-		const lastIndex = this.#startIndex + fragments.length - 1;
-		const lastOffset = last.blockSize + (fragments.length === 1 ? this.#startOffset : 0);
-		// A resolver reports the fragmentainer's own size through the
-		// fragment's constraints. Without one, the per-fragment constraints
-		// are synthesized from the available size, which the start offset
-		// has already reduced — so read the fragmentainer size directly.
-		const fragmentainerBlockSize =
-			(this.#resolver
-				? last.constraints?.contentArea?.blockSize
-				: this.#constraintSpace?.fragmentainerBlockSize) ?? 0;
-
-		const filled = lastOffset >= fragmentainerBlockSize;
-		return {
-			fragmentainerIndex: filled ? lastIndex + 1 : lastIndex,
-			blockOffset: filled ? 0 : lastOffset,
-		};
+	/** @returns {string} UA layer and composite rules for a Compositor. */
+	#buildTransferText() {
+		return buildCompositeText(
+			[this.#measurer.getPseudoSheet(), ...this.#flowContext.styleSheets],
+			this.#flowContext.handlers.getInjectedSheet(),
+			{
+				isPageBased: this.#isPageBased,
+				withUaLayer: true,
+				withFirstLetter: this.#firstLetterStyled || stylesFirstLetter(this.#contentStyles.sheets),
+			},
+		);
 	}
 
 	/**
@@ -1225,9 +1211,8 @@ export class Fragmenter extends Iterator {
 	 * finishes — so this is how a caller reads the layout result (block
 	 * sizes, break tokens, constraints) back afterwards.
 	 *
-	 * A `<fragment-container>`'s `fragmentIndex` is relative to its own
-	 * context, so indexing this array with one is valid only for a context
-	 * covering the whole flow — not for the slice a `reflow` returns.
+	 * `fragmentIndex` is absolute. Subtract the incoming continuation index
+	 * to get the position in this array.
 	 *
 	 * @returns {Fragment[]}
 	 */
@@ -1696,6 +1681,14 @@ export class Fragmenter extends Iterator {
 		return result;
 	}
 
+	get #fragmentainerIndex() {
+		return this.#startIndex + this.#fragments.length;
+	}
+
+	get #prevFragment() {
+		return this.#fragments.at(-1) ?? null;
+	}
+
 	/**
 	 * Lay out the next fragmentainer and return its Fragment.
 	 * Handles blank page insertion, constraint resolution, and counter state.
@@ -1748,8 +1741,6 @@ export class Fragmenter extends Iterator {
 					if (!this.#counterState.isEmpty()) {
 						blankFragment.counterState = this.#counterState.snapshot();
 					}
-					this.#prevFragment = blankFragment;
-					this.#fragmentainerIndex++;
 					this.#fragments.push(blankFragment);
 					return blankFragment;
 				}
@@ -1871,11 +1862,8 @@ export class Fragmenter extends Iterator {
 			result.fragment.counterState = this.#counterState.snapshot();
 		}
 
-		// Advance state
 		result.fragment.resumePoint = this.#measurer.resumePoint;
 		this.#breakToken = result.breakToken;
-		this.#prevFragment = result.fragment;
-		this.#fragmentainerIndex++;
 		this.#fragments.push(result.fragment);
 
 		return result.fragment;
@@ -1890,7 +1878,7 @@ export class Fragmenter extends Iterator {
 	 * current source, without preparing it again for handlers, and discards
 	 * every fragment laid out so far, since their break tokens name nodes of
 	 * the old tree. Layout and iteration start again from the first
-	 * fragmentainer; contexts from earlier calls stop composing.
+	 * fragmentainer. Earlier flow iterators stop composing.
 	 *
 	 * @param {boolean} [forceUpdate=false] - Force re-initialization
 	 * @returns {void}
@@ -2209,7 +2197,7 @@ export class Fragmenter extends Iterator {
 	}
 
 	/**
-	 * Invalidate unfinished contexts and release the resources owned by this flow.
+	 * Invalidate unfinished flow iterators and release the resources owned by this flow.
 	 */
 	destroy() {
 		if (this.#destroyed) return;
@@ -2236,53 +2224,25 @@ export class Fragmenter extends Iterator {
 		}
 		this.#fontDisplayEdits.length = 0;
 
-		if (this.#adoptedSheets.length > 0) {
-			document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
-				(sheet) => !this.#adoptedSheets.includes(sheet),
-			);
-			this.#adoptedSheets.length = 0;
-		}
+		this.#adoptedSheets.release();
 
 		// Release retained layout state so a destroyed flow doesn't pin fragment
 		// trees and the layout node graph in memory.
 		this.#fragments = [];
 		this.#streamed.clear();
+		this.#pushedBreaks = [];
+		this.#initialFlowSnapshots = null;
+		this.#breakToken = null;
+		this.#counterState = null;
 		this.#tree = null;
-		this.#prevFragment = null;
-		this.#context = null;
+		this.#stream = null;
 		this.#completed = false;
 	}
 
 	#invalidateComposition() {
 		this.#composition.abort(new DOMException("Layout was replaced or destroyed", "AbortError"));
 		this.#composition = new AbortController();
-		this.#context = null;
-	}
-
-	/**
-	 * Normalize styles into an array, and adopt any CSSStyleSheet entries that
-	 * aren't already on adopted.
-	 *
-	 * @param {CSSStyleSheet|CSSStyleSheet[]} styles
-	 * @returns {CSSStyleSheet[]}
-	 */
-	#adoptStyles(styles) {
-		const sheets = Array.isArray(styles) ? styles : [styles];
-		for (const sheet of sheets) {
-			if (sheet instanceof CSSStyleSheet) {
-				if (!document.adoptedStyleSheets.includes(sheet)) {
-					document.adoptedStyleSheets.push(sheet);
-					this.#adoptedSheets.push(sheet);
-				}
-			} else if (sheet instanceof CSSRule) {
-				const parent = sheet.parentStyleSheet;
-				if (parent && !document.adoptedStyleSheets.includes(parent)) {
-					document.adoptedStyleSheets.push(parent);
-					this.#adoptedSheets.push(parent);
-				}
-			}
-		}
-		return sheets;
+		this.#stream = null;
 	}
 
 	/** @returns {boolean} Whether a materialized pseudo can hold content only its own pseudo resolves. */
@@ -2324,13 +2284,9 @@ export class Fragmenter extends Iterator {
 		return this.#countersDeclared;
 	}
 
-	/**
-	 * Install the composite sheet if measurement changed it since the last
-	 * composition. Called only at composition points: the composite is
-	 * `@scope (fragment-container)`, so measurement never depends on it,
-	 * while every mutation of a document sheet forces a full layout.
-	 */
 	#registerContainer(el) {
+		// Resolution can add rules. Serializing alone leaves the document's sheets untouched.
+		this.#ensureStyleSheet();
 		this.#composedContainers.push(new WeakRef(el));
 	}
 
@@ -2354,7 +2310,11 @@ export class Fragmenter extends Iterator {
 		const text = buildCompositeText(
 			[...this.#flowContext.styleSheets],
 			this.#flowContext.handlers.getInjectedSheet(),
-			{ isPageBased: this.#isPageBased, withUaLayer, withFirstLetter: this.#firstLetterStyled },
+			{
+				isPageBased: this.#isPageBased,
+				withUaLayer,
+				withFirstLetter: this.#firstLetterStyled || stylesFirstLetter(this.#contentStyles.sheets),
+			},
 		);
 		// A segment that added no normalization rules leaves the text as it
 		// was; reinstalling it would only cost the layout.

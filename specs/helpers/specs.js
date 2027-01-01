@@ -39,9 +39,10 @@ export function createSpecSuite(suiteName, suiteDir, { threshold = 0.1 } = {}) {
 					waitUntil: "load",
 				});
 				await applyVerifyBoxes(page);
-				await page.evaluate((t) => {
+				await page.evaluate(({ t, transfer }) => {
+					if (transfer) document.documentElement.dataset.specTransfer = "";
 					document.documentElement.dataset.specType = t;
-				}, type);
+				}, { t: type, transfer: process.env.FRAG_TRANSFER === "1" });
 				await page.addScriptTag({
 					type: "module",
 					url: "/specs/helpers/process.js",

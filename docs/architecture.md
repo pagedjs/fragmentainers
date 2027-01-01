@@ -1,9 +1,15 @@
 # Architecture
 
-[Fragmenter](../src/fragmentation/fragmenter.js) builds a layout tree from
-the source DOM and reuses it across pages, columns or regions. Layout
-produces a separate fragment tree for each fragmentainer. Composition
-turns each tree into a `<fragment-container>`.
+[Fragmenter](../src/fragmentation/fragmenter.js) manages the fragmentation
+context. It resolves the space available on each page, column or region and
+coordinates the handlers and any parallel flows. It builds the layout tree
+once and resumes at the previous break token for each fragmentainer.
+
+`fragmenter.flow()` returns the [FragmentedFlow](../src/fragmentation/fragmented-flow.js),
+the content laid out across those fragmentainers. `flow.fragmentAt(i)` reads
+one fragment and `flow.locate(element)` finds where an element appears.
+`flow.continuation` gives the starting position for subsequent content.
+Iterating the flow composes the selected fragments as `<fragment-container>` elements.
 
 ```text
 Source DOM → Layout tree
@@ -58,8 +64,8 @@ connected.
 
 The `measurer` option of `Fragmenter` takes another subclass of
 [Measurer](../src/measurement/measurer.js), which builds the layout tree
-and measures it without a browser layout. Such a flow returns fragments
-and composes no pages.
+and measures it without a browser layout. Such a flow returns fragments,
+and composes fragmentainers only if the measurer's `getContentStyles()` returns sheets.
 
 An `ElementLayoutNode` reads computed styles such as `display`, margins
 and writing mode once per style epoch. A reflow starts a new epoch so
@@ -81,7 +87,7 @@ Layout measures boxes on demand. Rearranging the measurement DOM, changing
 the inline size, loading a resource or starting a reflow invalidates the
 cached measurements.
 
-`flow.segment` gives the segment index for the next call to `next()`, or 0
+`fragmenter.segment` gives the segment index for the next call to `next()`, or 0
 for an unsegmented source. To batch DOM writes, append the accumulated pages
 when the index changes and once more when iteration ends. The browser can
 then lay out the inserted pages and the next segment together.
@@ -153,11 +159,18 @@ token to the next.
 
 ## Composition
 
-[FragmentationContext](../src/fragmentation/fragmentation-context.js)
-creates a `<fragment-container>` for each selected page.
-[Fragment.build()](../src/fragmentation/fragment.js) clones the source
-nodes for that page. For the split paragraph, the text offset in the
-break token marks where the first `<p>` ends and the second begins.
+[FragmentedFlow](../src/fragmentation/fragmented-flow.js)
+resolves a [Fragmentainer](../src/fragmentation/fragmentainer.js) for each
+selected index. It reads the previous fragmentainer's counter state and break
+token to determine where this one starts.
+
+[Fragment.forComposition()](../src/fragmentation/fragment.js) resolves the
+boxes in the fragmentainer into a tree of
+[CompositionNode](../src/fragmentation/composition-node.js) instances.
+A whole box can clone its source subtree. A split box records its attributes
+and children. For the split paragraph, each text fragment holds a range in
+the source text node. The fragmentainer can now build its `<fragment-container>`
+without reading the layout tree.
 
 A clone on a page no longer has its source's siblings, so selectors such as
 `li:first-child` or `h2 + p` would match by page position instead.
@@ -176,6 +189,74 @@ content stays on the element's own pseudo: images, quotation marks,
 `counter(page)`, and counter styles that the author defines or that are not
 among the common predefined ones. So does a counter in a parallel flow, which
 is laid out apart from the document's counters.
+
+### Independent composition
+
+During iteration, `fragmenter.next()` resolves one fragmentainer at a time
+and calls `Fragmentainer.compose()` to build its container. Iterating over the result of
+`fragmenter.flow()` uses the same composition step after layout has finished.
+Both paths keep references to the source nodes.
+
+Use `flow.toJSON()` to compose pages later, out of order or in another window.
+It returns a plain object. `JSON.stringify(flow)` calls it automatically.
+Both resolve the entire flow without creating containers or advancing the
+iterator. After `fragmenter.reflow(1)`, iteration starts at the second page,
+but the exported tree still includes the first page.
+
+The tree replaces source references with indices in document order.
+It includes the composite CSS, generated pseudos
+and sibling matches once for the flow. The last two come from the measurer's
+`getPreparedContent()`. An element that its layout tree made for a box without
+a source is included when `isGenerated()` returns true for it.
+
+```js
+const fragmenter = new Fragmenter(content, { styles });
+await fragmenter.preload();
+const flow = fragmenter.flow();
+const tree = flow.toJSON();
+const source = fragmenter.contentRoot;
+fragmenter.destroy();
+
+const compositor = new Compositor(source, tree, { styles });
+const last = compositor.compose(compositor.length - 1);
+document.body.append(last);
+```
+
+A `DocumentFragment` passed to the constructor gives up its children during
+measurement. Use `fragmenter.contentRoot` after `fragmenter.destroy()` or keep a separate
+copy with the same nodes and text. An element passed to the constructor stays
+in place and can be passed directly to the compositor.
+
+[Compositor](../src/fragmentation/compositor.js) owns the tree's
+records (`compositor.length`, `compositor.fragmentainers`), restores the fragment classes
+for any requested index or record from that tree, and maps its clones to the
+local source. Fragmentainers can be composed repeatedly and in any order, or iterated in
+order with `for...of`. Call `compositor.destroy()` when they are no longer
+displayed to release the sheets and source index.
+
+`Compositor` matches each `static transferId` in the tree to a class in
+[`Fragmenter.handlers`](handlers.md#registration). It creates fresh instances
+in layout order, without a flow context or a call to `init()`. Use
+`compositor.handlers.get(Header)` to access an instance. The compositor
+calls `destroy()` on the instances it creates.
+
+For export, handler `data` must be JSON-compatible. The compositor restores
+`placed` as local source elements and calls `renderFragment()`, `afterRender()`
+and `fragmentConnected()`. A parallel flow needs `compose()` on the handler
+or on the flow returned by `getFlow()`.
+
+To replace one handler for a preview, pass
+`handlers: { header: new PreviewHeader() }` for the transfer ID `"header"`.
+Other IDs still use the registered classes. A handler without a transfer ID
+can only be supplied in an array with one entry per handler in layout order.
+Use `null` to skip an entry. The caller owns any instances it passes in.
+
+For detached parallel content, pass the same ordered list of roots to
+`flow.toJSON({ additionalSources })` and the compositor.
+
+If a handler changes the source in `prepareContent()`, the compositor needs
+the same changes. Clone `fragmenter.contentRoot` before `fragmenter.destroy()`
+runs each handler's `restoreContent()`, or apply the changes to the target source.
 
 ### Accessibility
 
