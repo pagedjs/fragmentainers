@@ -6,6 +6,7 @@ import { SourceStamps } from "../fragmentation/source-stamps.js";
 /** @import { Fragment } from "../fragmentation/fragment.js" */
 /** @import { BreakToken } from "../fragmentation/tokens.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
+/** @import { LayoutRequest } from "../layout/layout-request.js" */
 /** @import { PageConstraints } from "../resolvers/page-resolver.js" */
 /** @import { RegionConstraints } from "../resolvers/region-resolver.js" */
 
@@ -53,14 +54,14 @@ import { SourceStamps } from "../fragmentation/source-stamps.js";
 
 /**
  * Lay out the box with the handlers after this one and then the engine, and
- * everything inside it. It can be called once, and what it returns is the
- * handler's to change and return. When the container turns out to break before
- * the box, or the engine starts the fragmentainer again, it does not return.
+ * everything inside it. It can be called once, and what yielding it returns is
+ * the handler's to change and return. When the container turns out to break
+ * before the box, the hook ends at the `yield`.
  *
  * @callback LayoutFunction
  * @param {{ constraintSpace?: ConstraintSpace }} [options] - Defaults to the space the handler received.
- * @returns {{ fragment: Fragment|null, breakToken: BreakToken|null }} `fragment` is
- *   null when a later handler moved or removed the box.
+ * @returns {LayoutRequest} Yield it on its own to receive `{ fragment, breakToken }`.
+ *   `fragment` is null when a later handler moved or removed the box.
  */
 
 /**
@@ -69,17 +70,6 @@ import { SourceStamps } from "../fragmentation/source-stamps.js";
  * @type {Readonly<{ fragment: null, breakToken: null }>}
  */
 export const REMOVED = Object.freeze({ fragment: null, breakToken: null });
-
-/**
- * Lay out one box without placing it. No handler's `layoutNode()` runs for the
- * boxes inside it.
- *
- * @callback LayoutChildFunction
- * @param {LayoutNode} child
- * @param {ConstraintSpace} constraintSpace
- * @param {BreakToken|null} [breakToken] - Token to resume from. Defaults to null.
- * @returns {{ fragment: Fragment, breakToken: BreakToken|null }}
- */
 
 /**
  * @typedef {object} FragmentLayoutResult
@@ -107,6 +97,10 @@ export const REMOVED = Object.freeze({ fragment: null, breakToken: null });
  * The registry constructs each handler with the owning flow's context and
  * calls `init()` once construction is complete, so field initializers can
  * read `this.context`.
+ *
+ * `beforeLayout()`, `layoutNode()` and `afterLayout()` can be generators. One
+ * measures a box by yielding `node.layoutNextFragment()`, and several by
+ * yielding an array of them. One that yields nothing can be a plain method.
  */
 export class LayoutHandler {
 	/** @type {SourceStamps|null} */
@@ -227,27 +221,9 @@ export class LayoutHandler {
 	 * @param {unknown} input.breakData - The `breakData` this handler settled on
 	 *   for the previous fragmentainer. Undefined on the first one, and when the
 	 *   handler returned none there.
-	 * @param {LayoutChildFunction} input.layoutChild
-	 * @returns {FragmentLayoutResult|null}
+	 * @returns {Generator<LayoutRequest|LayoutRequest[], FragmentLayoutResult|null, Fragment|Fragment[]>|FragmentLayoutResult|null}
 	 */
 	beforeLayout() {
-		return null;
-	}
-
-	/**
-	 * Return a child to lay out before a container's own children.
-	 * All non-null results are collected in registration
-	 * order; omitting `constraintSpace` defaults to unfragmented at the
-	 * container's inline size. With `isAtEnd`, room is kept for the child after
-	 * the others instead, and it is not laid out at its own place.
-	 *
-	 * @param {object} input
-	 * @param {LayoutNode} input.node - The container being laid out.
-	 * @param {ConstraintSpace} input.constraintSpace
-	 * @param {BreakToken|null} input.breakToken
-	 * @returns {{ child: LayoutNode, constraintSpace?: ConstraintSpace, isRepeated?: boolean, isAtEnd?: boolean }|null}
-	 */
-	beforeChildren() {
 		return null;
 	}
 
@@ -279,8 +255,7 @@ export class LayoutHandler {
 	 *   attempt: reset what the handler tracks per fragmentainer here. It is passed
 	 *   with a complete `breakToken` once the main content is finished.
 	 * @param {LayoutFunction} input.layout
-	 * @param {LayoutChildFunction} input.layoutChild
-	 * @returns {NodeLayoutResult|null|void}
+	 * @returns {Generator<LayoutRequest|LayoutRequest[], NodeLayoutResult|null|void, any>|NodeLayoutResult|null|void}
 	 */
 	layoutNode() {}
 
@@ -314,8 +289,7 @@ export class LayoutHandler {
 	 * @param {ConstraintSpace} input.constraintSpace
 	 * @param {PageConstraints|RegionConstraints|null} input.constraints - See `beforeLayout()`.
 	 * @param {BreakToken|null} input.breakToken - See `beforeLayout()`.
-	 * @param {LayoutChildFunction} input.layoutChild
-	 * @returns {FragmentLayoutResult|{ relayout: true }|null}
+	 * @returns {Generator<LayoutRequest|LayoutRequest[], FragmentLayoutResult|{ relayout: true }|null, Fragment|Fragment[]>|FragmentLayoutResult|{ relayout: true }|null}
 	 */
 	afterLayout() {
 		return null;

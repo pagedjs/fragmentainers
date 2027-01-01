@@ -391,6 +391,21 @@ test.describe("layoutGridContainer", () => {
 		expect(result.blockSizes).toEqual([215]);
 	});
 
+	test("nested grids keep each item's margins and continuation with its own column", async ({ page }) => {
+		const result = await layoutContainer(page, 100, `
+			<div style="display:grid;grid-template-columns:1fr 1fr;align-items:start">
+				<div style="display:grid;grid-template-columns:1fr 1fr;align-items:start;margin-top:10px">
+					<div style="height:30px;margin-top:15px"></div>
+					<div style="height:140px;margin:5px 0 10px"></div>
+				</div>
+				<div style="height:60px;margin-top:20px"></div>
+			</div>
+		`);
+
+		expect(result.blockSizes).toEqual([100, 65]);
+		expect(result.done).toBe(true);
+	});
+
 	test("a broken item drops the margins adjoining the break", async ({ page }) => {
 		const result = await layoutContainer(page, 100, `
 			<div style="display:grid">

@@ -1,6 +1,9 @@
 import { isAvoidBreakValue } from "../fragmentation/tokens.js";
+import { LayoutRequest } from "./layout-request.js";
 import { collectThroughMarginEnd } from "./margin-collapsing.js";
 
+/** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
+/** @import { BreakToken } from "../fragmentation/tokens.js" */
 /** @import { FlowContext } from "../fragmentation/flow-context.js" */
 /** @import { LayoutEdges } from "../handlers/handler.js" */
 
@@ -44,6 +47,19 @@ export class LayoutNode {
 	 */
 	adoptContextFrom(parent) {
 		this.#context = parent.#context;
+	}
+
+	/**
+	 * Ask for this node's next fragment. A handler hook that yields the request
+	 * receives the `Fragment`, laid out without placing it and without the
+	 * fragmenter's layoutNode() handlers for this subtree.
+	 *
+	 * @param {ConstraintSpace} constraintSpace
+	 * @param {BreakToken|null} [breakToken] - Token from the previous fragment.
+	 * @returns {LayoutRequest}
+	 */
+	layoutNextFragment(constraintSpace, breakToken = null) {
+		return new LayoutRequest(this, constraintSpace, breakToken);
 	}
 
 	/** @returns {LayoutNode[]} */

@@ -5,62 +5,104 @@ import { InlineContentAlgorithm } from "../algorithms/inline-content.js";
 import { MulticolAlgorithm } from "../algorithms/multicol-container.js";
 import { TableRowAlgorithm } from "../algorithms/table-row.js";
 import { ensureFlowContext } from "../fragmentation/flow-context.js";
-import { LayoutOffer } from "./layout-request.js";
+import { LayoutResult } from "./layout-request.js";
 
 /** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
+/** @import { FlowContext } from "../fragmentation/flow-context.js" */
 /** @import { Fragment } from "../fragmentation/fragment.js" */
 /** @import { BreakToken } from "../fragmentation/tokens.js" */
+/** @import { NodeLayout, OfferedBox } from "../handlers/registry.js" */
 /** @import { LayoutNode } from "./layout-node-base.js" */
+/** @import { LayoutRequest } from "./layout-request.js" */
 
 /**
- * Runs a layout algorithm to completion, recursively fulfilling
- * any child LayoutRequests it yields.
+ * Runs a layout algorithm and its child requests in depth-first order. Each
+ * child of an array finishes before handlers see the next one.
  *
- * The root node gets a default FlowContext if its creator set none
- * (direct callers without a Fragmenter). Children normally inherit
- * context at construction; as a fallback for nodes built another way
- * (e.g. duck-typed test nodes), each dispatched child inherits its
- * parent's context here.
+ * A root without a context gets a default FlowContext. Children without
+ * a context inherit it from their parent.
  *
  * @param {InstanceType<ReturnType<typeof getLayoutAlgorithm>>} algorithm - Algorithm instance with a `*layout()` generator method
  * @returns {{fragment: Fragment|null, breakToken: BreakToken|null}} Completed layout result
  */
 export function runLayoutGenerator(algorithm) {
-	ensureFlowContext(algorithm.node);
-	return runGenerator(algorithm);
+	return runQueue(algorithm.layout(), placeChild, ensureFlowContext(algorithm.node));
 }
 
-function runGenerator(algorithm) {
-	const gen = algorithm.layout();
-	let genResult = gen.next();
+/**
+ * Run a `beforeLayout()`, `layoutNode()` or `afterLayout()` hook, answering
+ * each box it yields with its measured fragment.
+ *
+ * @template T
+ * @param {FlowContext} context
+ * @param {Generator<LayoutRequest|LayoutRequest[], T, Fragment|Fragment[]>} hook
+ * @returns {T}
+ */
+export function runHook(context, hook) {
+	return runQueue(hook, measure, context);
+}
 
-	while (!genResult.done) {
-		const request = genResult.value;
+/**
+ * Pass a box to the `layoutNode()` hooks, and lay it out with `run` when none
+ * of them does.
+ *
+ * @param {FlowContext} context
+ * @param {OfferedBox} box
+ * @param {(box: OfferedBox, constraintSpace: ConstraintSpace) => NodeLayout} run - The engine's own layout of the box.
+ * @returns {NodeLayout}
+ */
+export function layoutWithHandlers(context, box, run) {
+	const hook = context.handlers.layoutNode(box, run);
+	return (hook && (typeof hook.next === "function" ? runHook(context, hook) : hook)) ?? run(box, box.constraintSpace);
+}
 
-		if (!request.node.hasContext) request.node.context = algorithm.node.context;
-		const childResult = request instanceof LayoutOffer
-			? algorithm.node.context.handlers.layoutNode(request, runOffer)
-			: runRequest(request, request.constraintSpace, request.breakToken);
-
-		genResult = gen.next(childResult);
+function runQueue(generator, answer, context) {
+	let step = generator.next();
+	while (!step.done) {
+		const work = step.value;
+		let result;
+		try {
+			result = Array.isArray(work) ? work.map((request) => answer(context, request)) : answer(context, work);
+		} catch (error) {
+			step = generator.throw(error);
+			continue;
+		}
+		step = generator.next(result);
 	}
-
-	return genResult.value;
+	return step.value;
 }
 
-function runRequest({ node }, constraintSpace, breakToken) {
+function placeChild(context, request) {
+	const { node } = request;
+	if (!node.hasContext) node.context = context;
+	const layout = request.isOffered
+		? layoutWithHandlers(context, request, layOut)
+		: layOut(request, request.constraintSpace);
+	return new LayoutResult(request, layout);
+}
+
+/** The engine's own layout of a child, unless its container breaks before it. */
+function layOut({ node, inputBreakToken, isPushed }, constraintSpace) {
+	if (isPushed?.(constraintSpace)) return { isPushed: true };
 	// A complete box is empty here, whatever its display.
-	const Algorithm = breakToken?.isComplete ? BlockContainerAlgorithm : getLayoutAlgorithm(node);
-	const result = runGenerator(new Algorithm(node, constraintSpace, breakToken));
+	const Algorithm = inputBreakToken?.isComplete ? BlockContainerAlgorithm : getLayoutAlgorithm(node);
+	const algorithm = new Algorithm(node, constraintSpace, inputBreakToken);
+	const result = runQueue(algorithm.layout(), placeChild, node.context);
 	if (result.fragment) result.fragment.fragmentainerBlockOffset = constraintSpace.blockOffsetInFragmentainer;
 	return result;
 }
 
-/** The engine's own layout of an offered child, once a handler asks for it. */
-function runOffer(offer, constraintSpace) {
-	if (offer.isPushed(constraintSpace)) return { isPushed: true };
-	const { breakToken } = offer;
-	return runRequest(offer, constraintSpace, breakToken?.isBreakBefore ? null : breakToken);
+function measure(context, { node, constraintSpace, breakToken }) {
+	if (!node.hasContext) node.context = context;
+	const { pushedFloats, removedFloats } = node.context;
+	node.context.pushedFloats = new Set();
+	node.context.removedFloats = new Set();
+	try {
+		return node.context.handlers.measure(() => layoutNode(node, constraintSpace, breakToken)).fragment;
+	} finally {
+		node.context.pushedFloats = pushedFloats;
+		node.context.removedFloats = removedFloats;
+	}
 }
 
 /**
@@ -72,7 +114,7 @@ function runOffer(offer, constraintSpace) {
  * @returns {{ fragment: Fragment, breakToken: BreakToken|null }}
  */
 export function layoutNode(node, constraintSpace, breakToken = null) {
-	const Algorithm = getLayoutAlgorithm(node);
+	const Algorithm = breakToken?.isComplete ? BlockContainerAlgorithm : getLayoutAlgorithm(node);
 	return runLayoutGenerator(new Algorithm(node, constraintSpace, breakToken));
 }
 

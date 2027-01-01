@@ -3,8 +3,8 @@ import { BlockBreakToken, isAvoidBreakValue, resumedSpanner } from "../fragmenta
 import { ConstraintSpace } from "../fragmentation/constraint-space.js";
 import { Fragment } from "../fragmentation/fragment.js";
 import { ColumnFlow } from "../layout/column-flow.js";
-import { isClippedAway } from "../layout/layout-helpers.js";
 import { LayoutRequest } from "../layout/layout-request.js";
+import { isClippedAway } from "../layout/layout-helpers.js";
 import { BOX_DECORATION_CLONE } from "../layout/element-layout-node.js";
 import { toPx } from "../styles/css-values.js";
 import { FRAGMENTATION_COLUMN, FRAGMENTATION_NONE } from "../fragmentation/constraint-space.js";
@@ -247,7 +247,7 @@ export class MulticolAlgorithm {
 		let breakToken = this.#contentToken;
 		let breakScore = BreakScore.PERFECT;
 		do {
-			const result = yield new LayoutRequest(this.#columnFlow, space, breakToken);
+			const result = yield new LayoutRequest(this.#columnFlow, space, breakToken, { isOffered: false });
 			fragments.push(result.fragment);
 			breakToken = result.breakToken;
 			breakScore = Math.max(breakScore, result.breakScore);

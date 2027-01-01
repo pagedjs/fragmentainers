@@ -204,8 +204,8 @@ test.describe("changing a box's layout", () => {
 			"<p style=\"block-size: 320px\"></p><figure></figure><p>a</p>",
 			({ LayoutHandler, Fragment }) => [
 				class PassThrough extends LayoutHandler {
-					layoutNode({ layout }) {
-						return layout();
+					*layoutNode({ layout }) {
+						return yield layout();
 					}
 				},
 				class Halve extends LayoutHandler {
@@ -226,9 +226,9 @@ test.describe("changing a box's layout", () => {
 			"<p style=\"block-size: 320px\"></p><b style=\"display: block; block-size: 20px\"></b>",
 			({ LayoutHandler }) => [
 				class Grow extends LayoutHandler {
-					layoutNode({ node, layout }) {
+					*layoutNode({ node, layout }) {
 						if (node.element?.localName !== "b") return;
-						const result = layout();
+						const result = yield layout();
 						result.fragment.blockSize = 100;
 						return result;
 					}
@@ -262,9 +262,9 @@ test.describe("changing a box's layout", () => {
 			"<section><p>a</p><p>b</p></section>",
 			({ LayoutHandler, ConstraintSpace }) => [
 				class Narrow extends LayoutHandler {
-					layoutNode({ node, constraintSpace, layout }) {
+					*layoutNode({ node, constraintSpace, layout }) {
 						if (node.element?.localName !== "section") return;
-						return layout({
+						return yield layout({
 							constraintSpace: new ConstraintSpace({ ...constraintSpace, availableBlockSize: 30 }),
 						});
 					}
@@ -436,13 +436,144 @@ test.describe("changing a box's layout", () => {
 		expect(discarded).toEqual(["grown"]);
 	});
 
+	test("ends a hook whose box moves to the next fragmentainer", async ({ page }) => {
+		const events = await page.evaluate(async () => {
+			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
+			const events = [];
+			class Trace extends LayoutHandler {
+				*layoutNode({ node, layout }) {
+					if (node.element?.id !== "tall") return;
+					events.push("asked");
+					try {
+						const result = yield layout();
+						events.push("laid out");
+						return result;
+					} finally {
+						events.push("ended");
+					}
+				}
+			}
+			const template = document.createElement("template");
+			template.innerHTML = "<div style=\"height: 150px\"></div><div id=\"tall\" style=\"height: 100px; overflow: auto\"></div>";
+			const flow = new Fragmenter(template.content, { width: 200, height: 200, handlers: [Trace] });
+			flow.flow();
+			flow.destroy();
+			return events;
+		});
+
+		expect(events).toEqual(["asked", "ended", "asked", "laid out", "ended"]);
+	});
+
+	test("throws a layout error inside the hook that asked for the layout", async ({ page }) => {
+		const events = await page.evaluate(async () => {
+			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
+			const events = [];
+			class Guard extends LayoutHandler {
+				*layoutNode({ node, layout }) {
+					if (node.element?.id === "inner") throw new Error("broken");
+					if (node.element?.id !== "outer") return;
+					try {
+						yield node.layoutNextFragment(null);
+					} catch {
+						events.push("not measured");
+					}
+					try {
+						return yield layout();
+					} catch (error) {
+						events.push(error.message);
+						throw error;
+					} finally {
+						events.push("ended");
+					}
+				}
+			}
+			const template = document.createElement("template");
+			template.innerHTML = "<div id=\"outer\"><p id=\"inner\">a</p></div>";
+			const flow = new Fragmenter(template.content, { width: 200, height: 200, handlers: [Guard] });
+			try {
+				flow.flow();
+			} catch (error) {
+				events.push(`flow: ${error.message}`);
+			}
+			flow.destroy();
+			return events;
+		});
+
+		expect(events).toEqual(["not measured", "broken", "ended", "flow: broken"]);
+	});
+
 	test("reports a layout() whose result is dropped", async ({ page }) => {
 		await expect(layOutWith(page, "<p>a</p>", ({ LayoutHandler }) => [
 			class Forgetful extends LayoutHandler {
-				layoutNode({ layout }) {
-					layout();
+				*layoutNode({ layout }) {
+					yield layout();
 				}
 			},
-		])).rejects.toThrow("Forgetful.layoutNode() called layout() but returned nothing");
+		])).rejects.toThrow("Forgetful.layoutNode() yielded layout() but returned nothing");
+	});
+
+	test("runs layout hooks that are plain methods", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { Fragmenter, LayoutHandler, REMOVED } = await import("/src/index.js");
+			let rendered;
+			class Plain extends LayoutHandler {
+				beforeLayout() {
+					return { reserved: { blockStart: 30 }, data: ["before"] };
+				}
+
+				layoutNode({ node }) {
+					if (node.element?.id === "gone") return REMOVED;
+				}
+
+				afterLayout({ data }) {
+					return { data: [...data, "after"] };
+				}
+
+				renderFragment({ data }) {
+					rendered = data;
+				}
+			}
+			const template = document.createElement("template");
+			template.innerHTML = "<div id=\"gone\">a</div><div id=\"sized\" style=\"height: 50px\">b</div><div id=\"last\">c</div>";
+			const flow = new Fragmenter(template.content, { width: 200, height: 200, handlers: [Plain] });
+			const [el] = flow;
+			document.body.append(el);
+			const { top } = el.getBoundingClientRect();
+			const boxes = [...el.querySelectorAll("div[id]")].map((box) => [box.id, box.getBoundingClientRect().top - top]);
+			el.remove();
+			flow.destroy();
+			return { boxes, rendered };
+		});
+
+		expect(result).toEqual({ boxes: [["sized", 30], ["last", 80]], rendered: ["before", "after"] });
+	});
+
+	test("rejects re-yielding layout(), batching layout(), and yielding null", async ({ page }) => {
+		await expect(layOutWith(page, "<p>a</p>", ({ LayoutHandler }) => [
+			class ReYield extends LayoutHandler {
+				*layoutNode({ layout }) {
+					const request = layout();
+					yield request;
+					return yield request;
+				}
+			},
+		])).rejects.toThrow("layoutNode() yielded layout() twice");
+
+		await expect(layOutWith(page, "<p>a</p>", ({ LayoutHandler }) => [
+			class Batched extends LayoutHandler {
+				*layoutNode({ layout }) {
+					const [result] = yield [layout()];
+					return result;
+				}
+			},
+		])).rejects.toThrow("layoutNode() must yield layout() on its own");
+
+		await expect(layOutWith(page, "<p>a</p>", ({ LayoutHandler }) => [
+			class NullYield extends LayoutHandler {
+				*layoutNode() {
+					yield null;
+				}
+			},
+		])).rejects.toThrow();
 	});
 });

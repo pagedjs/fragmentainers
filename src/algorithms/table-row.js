@@ -1,9 +1,8 @@
-import { BlockBreakToken } from "../fragmentation/tokens.js";
+import { BlockBreakToken, findChildBreakToken, hasOnlyForcedInFlowBreaks, isContinuation } from "../fragmentation/tokens.js";
 import { ConstraintSpace } from "../fragmentation/constraint-space.js";
 import { Fragment, hasHandlerLayout } from "../fragmentation/fragment.js";
-import { layoutItem } from "../layout/layout-request.js";
-import { findChildBreakToken, hasOnlyForcedInFlowBreaks } from "../fragmentation/tokens.js";
 import { BreakScore, applyBreakInsideAvoid } from "../fragmentation/break-scoring.js";
+import { LayoutRequest } from "../layout/layout-request.js";
 
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 
@@ -12,7 +11,7 @@ export const ALGORITHM_TABLE_ROW = "TableRowData";
 /**
  * Table row layout algorithm — parallel flow.
  *
- * Each cell is yielded independently. All cells get break tokens
+ * Cells share a batch within each row. All cells get break tokens
  * when any cell overflows (completed cells get isAtBlockEnd = true).
  * The tallest cell drives the break point.
  *
@@ -87,10 +86,9 @@ export class TableRowAlgorithm {
 		const resumedStart = isBreakBeforeTaken || this.#breakToken ? { fragmentainerContentStart, isAtFragmentainerStart } : null;
 		// Other rows and repeated headers separate a cell from the start of the page.
 		const cellFloatContext = floatContext && { ...floatContext, delta: null };
-		for (let i = 0; i < cellCount; i++) {
-			const cell = cells[i];
+
+		const results = yield cells.map((cell) => {
 			const cellBreakToken = findChildBreakToken(this.#breakToken, cell);
-			const effectiveCellBreakToken = cellBreakToken?.isBreakBefore ? null : cellBreakToken;
 
 			// Each cell gets the full inline size allocated by the table
 			// (simplified — real implementation uses column widths)
@@ -111,62 +109,68 @@ export class TableRowAlgorithm {
 				floatContext: cellFloatContext,
 			});
 
-			const result = yield* layoutItem(cell, cellConstraint, cellBreakToken);
-			if (!result.fragment) {
-				this.#removedCells.push({ node: cell, constraintSpace: cellConstraint });
-				this.#cellBreakTokens.push(result.breakToken && BlockBreakToken.createDeferred(result.breakToken));
-				if (result.breakToken) this.#anyChildBroke = this.#anyChildBrokeInFlow = true;
+			return new LayoutRequest(cell, cellConstraint, cellBreakToken);
+		});
+
+		for (let i = 0; i < cellCount; i++) {
+			const cell = cells[i];
+			const { fragment, inputBreakToken, constraintSpace } = results[i];
+			let { breakToken, breakScore } = results[i];
+			if (!fragment) {
+				this.#removedCells.push({ node: cell, constraintSpace });
+				this.#cellBreakTokens.push(breakToken && BlockBreakToken.createDeferred(breakToken));
+				if (breakToken) this.#anyChildBroke = this.#anyChildBrokeInFlow = true;
 				continue;
 			}
 
-			this.#cellFragments.push(result.fragment);
+			this.#cellFragments.push(fragment);
 
 			// Raise a cell laid out whole to its specified `height` / `min-height`
 			// (CSS 2.1 §17.5.3); `intrinsicBlockSize` folds those in with the
 			// cell's content minimum. A fragmented or continued cell keeps its
 			// laid-out extent. The browser-reported `blockSize` is never used: it
 			// is already stretched to the row's tallest cell.
-			let cellBlockSize = result.fragment.blockSize;
-			const isResumed = !!effectiveCellBreakToken?.consumedBlockSize || !!effectiveCellBreakToken?.isAtBlockEnd;
+			let cellBlockSize = fragment.blockSize;
+			const isResumed = isContinuation(inputBreakToken);
 			if (
 				!isResumed &&
-				!result.breakToken &&
-				!result.fragment.isBlockSizeSet &&
+				!breakToken &&
+				!fragment.isBlockSizeSet &&
 				cell.intrinsicBlockSize > cellBlockSize
 			) {
-				cellBlockSize = effectiveCellBreakToken || hasHandlerLayout(result.fragment)
+				cellBlockSize = inputBreakToken || hasHandlerLayout(fragment)
 					? Math.max(cellBlockSize, specifiedMinimum(cell), this.#node.computedBlockSize())
 					: cell.intrinsicBlockSize;
-				result.fragment.blockSize = cellBlockSize;
+				fragment.blockSize = cellBlockSize;
 				const { availableBlockSize, blockFragmentationType } = this.#constraintSpace;
 				if (cellBlockSize > availableBlockSize && !this.#node.joiningCells?.has(cell)) {
 					// CSS Fragmentation §5.3: the rest of the height continues.
 					cellBlockSize = availableBlockSize;
-					result.breakToken = new BlockBreakToken(cell);
-					result.breakToken.consumedBlockSize = cellBlockSize;
-					result.breakToken.hasSeenAllChildren = true;
-					result.breakScore = applyBreakInsideAvoid(cell, BreakScore.PERFECT, blockFragmentationType);
-					result.fragment.breakToken = result.breakToken;
-					result.fragment.blockSize = cellBlockSize;
-					result.fragment.hasFixedBlockSize = true;
+					breakToken = new BlockBreakToken(cell);
+					breakToken.consumedBlockSize = cellBlockSize;
+					breakToken.hasSeenAllChildren = true;
+					breakScore = applyBreakInsideAvoid(cell, BreakScore.PERFECT, blockFragmentationType);
+					fragment.breakToken = breakToken;
+					fragment.blockSize = cellBlockSize;
+					fragment.hasFixedBlockSize = true;
 				}
 			}
-			if (this.#constraintSpace.isAtTableBreak && !isResumed && !result.breakToken) {
+			if (this.#constraintSpace.isAtTableBreak && !isResumed && !breakToken) {
 				cellBlockSize -= cell.borderFromRowAbove || 0;
-				result.fragment.blockSize = cellBlockSize;
+				fragment.blockSize = cellBlockSize;
 			}
 			this.#maxCellBlockSize = Math.max(this.#maxCellBlockSize, cellBlockSize);
 
-			if (result.breakToken) {
-				this.#cellBreakTokens.push(result.breakToken);
+			if (breakToken) {
+				this.#cellBreakTokens.push(breakToken);
 				this.#anyChildBroke = true;
-				if (result.breakToken.continuesOwnBox) {
+				if (breakToken.continuesOwnBox) {
 					this.#anyChildBrokeInFlow = true;
 					this.#breakScore = Math.max(
 						this.#breakScore,
-						hasOnlyForcedInFlowBreaks(result.breakToken)
+						hasOnlyForcedInFlowBreaks(breakToken)
 							? BreakScore.PERFECT
-							: result.breakScore ?? BreakScore.PERFECT,
+							: breakScore ?? BreakScore.PERFECT,
 					);
 				}
 			} else {

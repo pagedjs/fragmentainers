@@ -7,9 +7,9 @@ import { Fragment } from "../fragmentation/fragment.js";
 import { applyBreakInsideAvoid, BreakScore } from "../fragmentation/break-scoring.js";
 import { forcedBreakBetween } from "../layout/break-propagation.js";
 import { isClippedAway } from "../layout/layout-helpers.js";
-import { layoutItem } from "../layout/layout-request.js";
 import { containingBlockOffset, layoutAbsoluteChildren } from "./absolute-children.js";
 import { BlockContainerAlgorithm } from "./block-container.js";
+import { LayoutRequest } from "../layout/layout-request.js";
 
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 
@@ -186,8 +186,7 @@ export class FlexAlgorithm {
 		const itemInlineSize = this.#constraintSpace.availableInlineSize / itemCount;
 		const reservedBoxEnd = this.#reservedBoxEnd();
 
-		for (let i = 0; i < itemCount; i++) {
-			const item = lineItems[i];
+		const results = yield lineItems.map((item) => {
 			const itemBreakToken = findChildBreakToken(lineBreakToken, item);
 			const effectiveItemBreakToken = itemBreakToken?.isBreakBefore ? null : itemBreakToken;
 			// Margins adjoining a break are truncated (CSS Fragmentation §5.2):
@@ -213,15 +212,21 @@ export class FlexAlgorithm {
 						: this.#constraintSpace.fragmentainerContentStart,
 			});
 
-			const result = yield* layoutItem(item, itemConstraint, itemBreakToken);
+			return new LayoutRequest(item, itemConstraint, itemBreakToken);
+		});
+
+		for (let i = 0; i < itemCount; i++) {
+			const item = lineItems[i];
+			const result = results[i];
 			if (!result.fragment) {
-				removedItems.push({ node: item, constraintSpace: itemConstraint });
+				removedItems.push({ node: item, constraintSpace: result.constraintSpace });
 				itemBreakTokens.push(result.breakToken && BlockBreakToken.createDeferred(result.breakToken));
 				if (result.breakToken) anyBroke = anyBrokeInFlow = true;
 				continue;
 			}
 
 			itemFragments.push(result.fragment);
+			const marginStart = result.inputBreakToken ? 0 : item.marginBlockStart || 0;
 			const marginEnd = result.breakToken ? 0 : item.marginBlockEnd || 0;
 			maxItemBlockSize = Math.max(
 				maxItemBlockSize,

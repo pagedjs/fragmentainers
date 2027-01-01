@@ -1,56 +1,56 @@
 /** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
+/** @import { Fragment } from "../fragmentation/fragment.js" */
 /** @import { BreakToken } from "../fragmentation/tokens.js" */
+/** @import { NodeLayout } from "../handlers/registry.js" */
 /** @import { LayoutNode } from "./layout-node-base.js" */
 
 /**
- * Yielded from layout generators to the driver.
- * Represents a request to lay out a child node.
- *
- * @returns {LayoutRequest} Child layout request
+ * A box to lay out, yielded to the layout driver. Several yielded in an array
+ * are answered in order, with an array of their answers.
  */
 export class LayoutRequest {
 	/**
-	 * @param {LayoutNode} node - Child to lay out
-	 * @param {ConstraintSpace} constraintSpace - Child constraint space
-	 * @param {BreakToken|null} [breakToken] - Child continuation
+	 * @param {LayoutNode} node
+	 * @param {ConstraintSpace} constraintSpace
+	 * @param {BreakToken|null} [breakToken] - Where the node resumes. For a request
+	 *   a layout algorithm yields, one with `isBreakBefore` starts the node.
+	 * @param {object} [options] - Used for a request a layout algorithm yields.
+	 * @param {((constraintSpace: ConstraintSpace) => boolean)|null} [options.isPushed] -
+	 *   Whether the container breaks before the node in a space. Asked before the
+	 *   engine lays the node out, with the space a handler chose if one did.
+	 * @param {boolean} [options.isOffered] - Whether handlers are passed the node in `layoutNode()`.
 	 */
-	constructor(node, constraintSpace, breakToken = null) {
+	constructor(node, constraintSpace, breakToken = null, { isPushed = null, isOffered = true } = {}) {
 		this.node = node;
 		this.constraintSpace = constraintSpace;
 		this.breakToken = breakToken;
-	}
-}
-
-/**
- * Yielded before the request for a child that handlers can lay out. The driver
- * answers with a `NodeLayout`, or null when every handler left the child alone.
- *
- * @returns {LayoutOffer} Child layout offer
- */
-export class LayoutOffer extends LayoutRequest {
-	/**
-	 * @param {LayoutNode} node - Child to lay out
-	 * @param {ConstraintSpace} constraintSpace - Child constraint space
-	 * @param {BreakToken|null} breakToken - Child continuation
-	 * @param {(constraintSpace: ConstraintSpace) => boolean} [isPushed] - Whether the container breaks before the child.
-	 */
-	constructor(node, constraintSpace, breakToken, isPushed = () => false) {
-		super(node, constraintSpace, breakToken);
+		/** @type {BreakToken|null} The token the node resumes from: null for one that starts here. */
+		this.inputBreakToken = breakToken?.isBreakBefore ? null : breakToken;
 		this.isPushed = isPushed;
+		this.isOffered = isOffered;
 	}
 }
 
 /**
- * Lay out an item of a flex line, grid row or table row.
- *
- * @param {LayoutNode} item
- * @param {ConstraintSpace} constraintSpace
- * @param {BreakToken|null} breakToken - The item's token from the line or row
- * @returns {Generator<LayoutRequest, import("../handlers/registry.js").NodeLayout>}
+ * What a layout algorithm receives for a child it yielded.
  */
-export function* layoutItem(item, constraintSpace, breakToken) {
-	const started = breakToken?.isBreakBefore ? null : breakToken;
-	const offered = breakToken?.isDeferred ? breakToken : started;
-	return (yield new LayoutOffer(item, constraintSpace, offered)) ??
-		(yield new LayoutRequest(item, constraintSpace, started));
+export class LayoutResult {
+	/**
+	 * @param {LayoutRequest} request
+	 * @param {NodeLayout} layout - How the engine or a handler laid the child out.
+	 */
+	constructor(request, { fragment = null, breakToken = null, breakScore, isPushed = false }) {
+		/** @type {Fragment|null} Null for a child a handler removed or moved on, and for one the container breaks before. */
+		this.fragment = fragment;
+		/** @type {BreakToken|null} */
+		this.breakToken = breakToken;
+		/** @type {number|undefined} */
+		this.breakScore = breakScore;
+		/** @type {boolean} Whether the container breaks before the child. */
+		this.isPushed = isPushed;
+		/** @type {ConstraintSpace} The space of the request, whichever space a handler laid the child out in. */
+		this.constraintSpace = request.constraintSpace;
+		/** @type {BreakToken|null} */
+		this.inputBreakToken = request.inputBreakToken;
+	}
 }

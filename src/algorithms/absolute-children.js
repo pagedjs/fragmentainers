@@ -1,9 +1,8 @@
 import { ConstraintSpace } from "../fragmentation/constraint-space.js";
 import { BlockBreakToken, findChildBreakToken } from "../fragmentation/tokens.js";
-import { layoutItem } from "../layout/layout-request.js";
+import { LayoutRequest } from "../layout/layout-request.js";
 
 /** @import { Fragment } from "../fragmentation/fragment.js" */
-/** @import { LayoutRequest } from "../layout/layout-request.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
 
 /**
@@ -69,7 +68,7 @@ export function* layoutAbsoluteChildren(fragment, constraintSpace, breakToken, c
 				? start
 				: constraintSpace.fragmentainerContentStart,
 		});
-		const result = yield* layoutItem(child, childSpace, token);
+		const result = yield new LayoutRequest(child, childSpace, token);
 		if (result.fragment) {
 			// Boxes of the same z-index paint in source order (CSS2 Appendix E).
 			const next = childFragments.findIndex(

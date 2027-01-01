@@ -49,6 +49,53 @@ test.describe("Phase 6: Parallel flows (table row)", () => {
 		expect(result.breakToken).toBe(null);
 	});
 
+	test("a last-resort retry shares fresh float state across its cells", async ({ page }) => {
+		const result = await page.evaluate(async () => {
+			const { runLayoutGenerator } = await import("/src/layout/layout-driver.js");
+			const { TableRowAlgorithm } = await import("/src/algorithms/table-row.js");
+			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
+			const { FlowContext } = await import("/src/fragmentation/flow-context.js");
+			const { BlockBreakToken } = await import("/src/fragmentation/tokens.js");
+			const { LayoutHandler } = await import("/src/handlers/handler.js");
+			const { blockNode } = await import("/test/fixtures/nodes.js");
+
+			const log = [];
+			class Move extends LayoutHandler {
+				layoutNode({ node, constraintSpace }) {
+					const { floatContext, isLastResort } = constraintSpace;
+					log.push([node.debugName, isLastResort, floatContext.delta]);
+					floatContext.delta = node.blockSize;
+					if (!isLastResort) return { fragment: null, breakToken: BlockBreakToken.createBreakBefore(node) };
+				}
+				discardLayout({ node }) {
+					log.push(["discard", node.debugName]);
+				}
+			}
+			const row = blockNode({
+				context: new FlowContext({ handlerClasses: [Move] }),
+				children: [blockNode({ debugName: "a", blockSize: 20 }), blockNode({ debugName: "b", blockSize: 30 })],
+			});
+			const space = new ConstraintSpace({
+				availableInlineSize: 200,
+				fragmentainerBlockSize: 100,
+				blockFragmentationType: "page",
+				isBreakBeforeTaken: true,
+				floatContext: { delta: 5, ends: [], pushedSides: new Set() },
+			});
+			const { fragment, breakToken } = runLayoutGenerator(new TableRowAlgorithm(row, space, null));
+			return { log, sizes: fragment.childFragments.map((cell) => cell.blockSize), breakToken };
+		});
+		expect(result).toEqual({
+			log: [
+				["a", false, null], ["b", false, 20],
+				["discard", "a"], ["discard", "b"],
+				["a", true, null], ["b", true, 20],
+			],
+			sizes: [20, 30],
+			breakToken: null,
+		});
+	});
+
 	test("all cells get break tokens when any cell overflows", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { runLayoutGenerator } = await import("/src/layout/layout-driver.js");

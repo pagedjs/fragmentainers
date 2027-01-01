@@ -4,6 +4,7 @@
  * expected by the layout algorithms.
  */
 import { INLINE_TEXT, INLINE_CONTROL } from "../../src/measurement/collect-inlines.js";
+import { LayoutRequest } from "../../src/layout/layout-request.js";
 
 const DEFAULTS = {
 	children: [],
@@ -65,6 +66,9 @@ const DEFAULTS = {
 	borderBlockEnd: 0,
 	borderSpacingBlock: 0,
 	edges: { inlineStart: 0, inlineEnd: 0, blockStart: 0, blockEnd: 0, inline: 0, block: 0 },
+	layoutNextFragment(constraintSpace, breakToken = null) {
+		return new LayoutRequest(this, constraintSpace, breakToken);
+	},
 };
 
 /**

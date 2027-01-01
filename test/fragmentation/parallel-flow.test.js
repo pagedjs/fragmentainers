@@ -252,6 +252,32 @@ test.describe("ParallelFlow", () => {
 		expect(result.p2Children).toBe(2);
 	});
 
+	test("a body enqueued after ones that wait for their floats stays behind them", async ({ page }) => {
+		const pages = await page.evaluate(async () => {
+			const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
+			const container = document.createElement("div");
+			container.style.cssText = "position:absolute;left:-9999px;width:400px;font:16px/20px monospace";
+			container.innerHTML = `
+				<div id="a" style="height:60px"><div style="float:left;width:50px;height:195px"></div>A</div>
+				<div id="b" style="height:100px"><div style="float:right;width:50px;height:195px"></div>B</div>
+				<div id="c" style="height:120px;break-before:avoid;break-inside:avoid">C</div>`;
+			document.body.appendChild(container);
+			const [a, b, c] = Array.from(container.children, (element) => new ElementLayoutNode(element));
+			const flow = new ParallelFlow();
+			const layoutPage = () => flow
+				.layoutFragmentainer({ availableInlineSize: 400, availableBlockSize: 150 })
+				.fragment.childFragments.map(({ node }) => node.element.id);
+			flow.enqueue([a, b]);
+			const pages = [layoutPage()];
+			flow.enqueue([c]);
+			pages.push(layoutPage(), layoutPage());
+			container.remove();
+			return pages;
+		});
+		expect(pages).toEqual([["a", "b"], ["a", "b", "c"], ["c"]]);
+	});
+
 	test("an avoided item retries before queue consumption and retains rejection on replay", async ({ page }) => {
 		const result = await runBoundedFlow(page, {
 			html: `<div id="intro" style="height:100px">INTRO</div>

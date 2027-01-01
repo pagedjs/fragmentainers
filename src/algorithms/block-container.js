@@ -14,7 +14,6 @@ import {
 	FRAGMENTATION_PAGE,
 } from "../fragmentation/constraint-space.js";
 import { Fragment, hasHandlerLayout } from "../fragmentation/fragment.js";
-import { LayoutOffer, LayoutRequest } from "../layout/layout-request.js";
 import { getMonolithicBlockSize, isClippedAway, isMonolithic } from "../layout/layout-helpers.js";
 import {
 	EarlyBreak,
@@ -24,6 +23,7 @@ import {
 	applyBreakInsideAvoid,
 } from "../fragmentation/break-scoring.js";
 import { BOX_DECORATION_CLONE } from "../layout/element-layout-node.js";
+import { LayoutRequest } from "../layout/layout-request.js";
 import { MarginState, firstThroughCollapseChild, isSelfCollapsing } from "../layout/margin-collapsing.js";
 import { hasFloat } from "../measurement/used-content.js";
 
@@ -148,7 +148,7 @@ export class BlockContainerAlgorithm {
 		}
 		this.#setup();
 		if (breakToken?.continuesAsOverflow) this.#setupPastBlockEnd();
-		yield* this.runBeforeChildren();
+		yield* this.#layoutRepeatedGroups();
 		const stoppedAt = yield* this.layoutChildren();
 		if (stoppedAt) return yield* this.#layoutToEarlyBreak(stoppedAt);
 		this.#blockOffset += this.#openLine;
@@ -806,19 +806,18 @@ export class BlockContainerAlgorithm {
 			fragmentainerContentStart: isFirst ? start + marginStart : this.#constraintSpace.fragmentainerContentStart,
 			isAtFragmentainerStart: isFirst,
 		});
-		const offered = yield new LayoutOffer(child, space, token, () => isMoved);
-		if (offered && !offered.fragment && !offered.isPushed) {
+		const result = yield new LayoutRequest(child, space, token, { isPushed: () => isMoved });
+		if (!result.fragment && !result.isPushed) {
 			removedFloats.add(child);
-			this.#leaveOut(child, space, offered.breakToken);
+			this.#leaveOut(child, space, result.breakToken);
 			return;
 		}
 		if (isMoved) {
-			if (offered?.fragment) handlers.discardLayout(child);
+			if (result.fragment) handlers.discardLayout(child);
 			// The text after it was measured beside it.
 			if (room > FLOAT_FIT_TOLERANCE) pushedFloats.add(child);
 			return push();
 		}
-		const result = offered?.fragment ? offered : yield new LayoutRequest(child, space, resumed);
 		const isPoorBreak = result.fragment.blockSize === 0 || result.breakScore >= BreakScore.VIOLATING_BREAK_AVOID;
 		if (!resumed && !isFirst && result.breakToken && isPoorBreak) {
 			handlers.discardLayout(child);
@@ -973,30 +972,23 @@ export class BlockContainerAlgorithm {
 		return groups;
 	}
 
-	*runBeforeChildren() {
-		const descriptors = this.#node.context.handlers.beforeChildren({
-			node: this.#node,
-			constraintSpace: this.#constraintSpace,
-			breakToken: this.#breakToken,
-		});
-
-		for (const descriptor of [...this.#repeatedGroups(), ...descriptors]) {
-			if (descriptor.isAtEnd) {
-				this.#trailing = descriptor;
+	*#layoutRepeatedGroups() {
+		for (const group of this.#repeatedGroups()) {
+			if (group.isAtEnd) {
+				this.#trailing = group;
 			} else {
-				yield* this.#layoutDescribed(descriptor);
+				yield* this.#layoutRepeated(group);
 				this.#blockOffset += this.#tableSpacing;
 			}
 		}
 	}
 
-	*#layoutDescribed(descriptor) {
-		const cs =
-			descriptor.constraintSpace ?? unfragmentedSpace(this.#constraintSpace.availableInlineSize);
-		const result = yield new LayoutRequest(descriptor.child, cs, null);
-		if (descriptor.isRepeated) result.fragment.isRepeated = true;
-		if (descriptor.child.blockSize > result.fragment.blockSize) {
-			result.fragment.blockSize = descriptor.child.blockSize;
+	*#layoutRepeated(group) {
+		const cs = unfragmentedSpace(this.#constraintSpace.availableInlineSize);
+		const result = yield new LayoutRequest(group.child, cs, null, { isOffered: false });
+		if (group.isRepeated) result.fragment.isRepeated = true;
+		if (group.child.blockSize > result.fragment.blockSize) {
+			result.fragment.blockSize = group.child.blockSize;
 		}
 		this.#childFragments.push(result.fragment);
 		this.#blockOffset += result.fragment.blockSize;
@@ -1008,7 +1000,7 @@ export class BlockContainerAlgorithm {
 		const last = this.#childFragments.at(-1);
 		const isPushed = [last, last.childFragments.at(-1)].some((fragment) => fragment?.blockSize === 0 && fragment.breakToken);
 		this.#blockOffset = last.blockOffset + last.blockSize + (isPushed ? 0 : this.#tableSpacing);
-		const fragment = yield* this.#layoutDescribed(this.#trailing);
+		const fragment = yield* this.#layoutRepeated(this.#trailing);
 		fragment.blockOffset = this.#blockOffset - fragment.blockSize;
 	}
 
@@ -1306,7 +1298,7 @@ export class BlockContainerAlgorithm {
 	 * @param {LayoutNode} child
 	 * @param {BlockBreakToken|null} breakToken - Its token, once it has started
 	 * @param {number} remainingSpace
-	 * @param {NodeLayout|null} [placed] - A handler's layout of the child
+	 * @param {NodeLayout|null} [placed] - The child's layout, which is too tall only at a size a handler set
 	 * @returns {boolean}
 	 */
 	#isTooTallToPlace(child, breakToken, remainingSpace, placed = null) {
@@ -1364,19 +1356,18 @@ export class BlockContainerAlgorithm {
 			return room <= 0 || (isMonolithic(child) && getMonolithicBlockSize(child, space) > room);
 		};
 
-		const offered = yield new LayoutOffer(child, constraintSpace, started, isPushed);
-		if (offered && !offered.fragment && !offered.isPushed) {
-			this.#leaveOut(child, constraintSpace, offered.breakToken);
+		const result = yield new LayoutRequest(child, constraintSpace, started, { isPushed });
+		const { fragment, breakToken } = result;
+		if (!fragment && !result.isPushed) {
+			this.#leaveOut(child, constraintSpace, breakToken);
 			return;
 		}
-		if (offered?.isPushed || isPushed(constraintSpace)) {
-			if (offered?.fragment) handlers.discardLayout(child);
+		if (result.isPushed || isPushed(constraintSpace)) {
+			if (fragment) handlers.discardLayout(child);
 			this.#childBreakTokens.push(started ?? BlockBreakToken.createBreakBefore(child));
 			return;
 		}
 
-		const result = offered ?? (yield new LayoutRequest(child, constraintSpace, started));
-		const { fragment, breakToken } = result;
 		if (canPush && breakToken?.continuesOwnBox) {
 			const score = applyBreakInsideAvoid(child, result.breakScore ?? BreakScore.PERFECT, blockFragmentationType);
 			if (fragment.blockSize === 0 || score > BreakScore.PERFECT) {
@@ -1508,22 +1499,17 @@ export class BlockContainerAlgorithm {
 			if (effectiveChildBreakToken?.isAtBlockEnd) {
 				const constraintSpace = this.#buildChildConstraint(this.#remainingSpace(child), 0);
 				const isPushed = lastFitting !== null || this.#constraintSpace.isFullyReserved;
-				const offered = yield new LayoutOffer(
-					child,
-					constraintSpace,
-					effectiveChildBreakToken,
-					() => isPushed,
-				);
-				if (offered && !offered.isPushed && !offered.fragment) {
-					this.#leaveOut(child, constraintSpace, offered.breakToken);
+				const result = yield new LayoutRequest(child, constraintSpace, effectiveChildBreakToken, {
+					isPushed: () => isPushed,
+				});
+				if (!result.isPushed && !result.fragment) {
+					this.#leaveOut(child, constraintSpace, result.breakToken);
 				} else if (isPushed) {
-					if (offered?.fragment) handlers.discardLayout(child);
+					if (result.fragment) handlers.discardLayout(child);
 					this.#childBreakTokens.push(effectiveChildBreakToken);
 				} else {
 					// Only its overflow continues, in a flow parallel to the content
 					// after it (§2.1): having no extent, it advances nothing.
-					const result = offered ??
-						(yield new LayoutRequest(child, constraintSpace, effectiveChildBreakToken));
 					result.fragment.blockOffset = this.#blockOffset;
 					this.#childFragments.push(result.fragment);
 					if (result.breakToken) this.#childBreakTokens.push(result.breakToken);
@@ -1581,21 +1567,19 @@ export class BlockContainerAlgorithm {
 				blockOffsetBeforeMargin,
 				prevInFlow,
 			};
-			// Lines of text belong to the box around them, which handlers have seen.
-			const offered = child.isInlineNode ? null : yield new LayoutOffer(
-				child,
-				childConstraint,
-				isWaiting ? childBreakToken : effectiveChildBreakToken,
-				lastFitting ? () => true : (space) => {
+			const result = yield new LayoutRequest(child, childConstraint, childBreakToken, {
+				// Lines of text belong to the box around them, which handlers have seen.
+				isOffered: !child.isInlineNode,
+				isPushed: lastFitting ? () => true : (space) => {
 					const room = space === childConstraint ? remainingSpace : space.availableBlockSize;
 					const isTooTall = this.#isTooTallToPlace(child, effectiveChildBreakToken, room);
 					return this.#breakBefore(child, position, isTooTall) !== null;
 				},
-			);
-			const placed = offered?.fragment ? offered : null;
-			const isForced = !placed && !!offered?.breakToken && this.#forcedBreakBefore(child, position) !== null;
-			const isLeftOut = offered !== null && !placed && !offered.isPushed && !isForced;
-			const isTooTall = !!offered?.isPushed ||
+			});
+			const placed = result.fragment ? result : null;
+			const isForced = !placed && !!result.breakToken && this.#forcedBreakBefore(child, position) !== null;
+			const isLeftOut = !placed && !result.isPushed && !isForced;
+			const isTooTall = !!result.isPushed ||
 				this.#isTooTallToPlace(child, effectiveChildBreakToken, remainingSpace, placed);
 			const isStillWaiting =
 				isWaiting && (lastFitting || marginOverflowed || isFullyReserved || isTooTall);
@@ -1603,7 +1587,7 @@ export class BlockContainerAlgorithm {
 				this.#blockOffset = blockOffsetBeforeMargin;
 				this.#margins.restoreMarginBefore(consumedPrevMarginEnd, bodyMarginOffset);
 				if (placed) handlers.discardLayout(child);
-				if (isLeftOut) this.#leaveOut(child, childConstraint, offered.breakToken);
+				if (isLeftOut) this.#leaveOut(child, childConstraint, result.breakToken);
 				else this.#childBreakTokens.push(childBreakToken);
 				continue;
 			}
@@ -1627,10 +1611,8 @@ export class BlockContainerAlgorithm {
 
 			// Breaking before a deferred child would drop the place of the
 			// siblings that carried on past it.
-			if (i >= resumedThrough && !continuesText) this.#updateBestEarlyBreak(prevInFlow, child);
+			if (i >= resumedThrough && !isWaiting && !continuesText) this.#updateBestEarlyBreak(prevInFlow, child);
 
-			const result = placed ??
-				(yield new LayoutRequest(child, childConstraint, effectiveChildBreakToken));
 			// CSS Fragmentation §2.1/§4.3: forced breaks override avoidance only
 			// when no independent in-flow branch still has an unforced break.
 			const isForcedInside = hasOnlyForcedInFlowBreaks(result.breakToken);
