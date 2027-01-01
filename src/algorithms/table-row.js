@@ -105,7 +105,7 @@ export class TableRowAlgorithm {
 				containingBlockOffset: this.#node.establishesAbsoluteContainingBlock
 					? this.#constraintSpace.blockOffsetInFragmentainer
 					: this.#constraintSpace.containingBlockOffset,
-				fragmentationType: this.#constraintSpace.fragmentationType,
+				blockFragmentationType: this.#constraintSpace.blockFragmentationType,
 				...resumedStart,
 				isLastResort: this.#isLastResort,
 				floatContext: cellFloatContext,
@@ -138,14 +138,14 @@ export class TableRowAlgorithm {
 					? Math.max(cellBlockSize, specifiedMinimum(cell), this.#node.computedBlockSize())
 					: cell.intrinsicBlockSize;
 				result.fragment.blockSize = cellBlockSize;
-				const { availableBlockSize, fragmentationType } = this.#constraintSpace;
+				const { availableBlockSize, blockFragmentationType } = this.#constraintSpace;
 				if (cellBlockSize > availableBlockSize && !this.#node.joiningCells?.has(cell)) {
 					// CSS Fragmentation §5.3: the rest of the height continues.
 					cellBlockSize = availableBlockSize;
 					result.breakToken = new BlockBreakToken(cell);
 					result.breakToken.consumedBlockSize = cellBlockSize;
 					result.breakToken.hasSeenAllChildren = true;
-					result.breakScore = applyBreakInsideAvoid(cell, BreakScore.PERFECT, fragmentationType);
+					result.breakScore = applyBreakInsideAvoid(cell, BreakScore.PERFECT, blockFragmentationType);
 					result.fragment.breakToken = result.breakToken;
 					result.fragment.blockSize = cellBlockSize;
 					result.fragment.hasFixedBlockSize = true;
@@ -232,7 +232,7 @@ export class TableRowAlgorithm {
 			? applyBreakInsideAvoid(
 					this.#node,
 					this.#breakScore,
-					this.#constraintSpace.fragmentationType,
+					this.#constraintSpace.blockFragmentationType,
 				)
 			: BreakScore.PERFECT;
 		return { fragment, breakToken: fragment.breakToken || null, breakScore };

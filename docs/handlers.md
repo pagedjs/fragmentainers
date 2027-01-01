@@ -161,8 +161,9 @@ The fragment layout hooks separate pure layout data from DOM composition.
 These hooks run again on each attempt, for example when a reservation changes.
 `beforeLayout()` runs again only when the fragmentainer starts over.
 
-`node.edges` is a node's border and padding,
-`{ inlineStart, inlineEnd, blockStart, blockEnd }` in CSS pixels.
+`node.edges` gives the border and padding on each side in CSS pixels.
+`inline` is `inlineStart + inlineEnd` and `block` is `blockStart + blockEnd`.
+
 `node.styleMap.get(name)` reads a computed value, or `null` when there is none.
 
 `constraints` is what the resolver returned for the fragmentainer. For a page it
@@ -426,11 +427,13 @@ so a handler can measure it or draw into it. Changes made here do not affect lay
 
 ## Parallel flows
 
-A [FragmentFlow](../src/fragmentation/fragment-flow.js) lays out a separate
-queue of content in each fragmentainer. Return it from `getFlow()` on your
-`LayoutHandler`. Provide its hooks either as a delegate object passed
-to `new FragmentFlow(this.context, hooks)` (keeping private state in the
-handler) or by subclassing `FragmentFlow`.
+A [ParallelFlow](../src/fragmentation/parallel-flow.js) lays out content
+such as footnotes alongside the main flow. Each fragmentainer takes as much
+of the queue as fits. The rest carries over to the next fragmentainer.
+
+Return the flow from your handler's `getFlow()` method. To keep the state
+in the handler, pass its hooks to `new ParallelFlow(this.context, hooks)`.
+You can also define the hooks on a subclass of `ParallelFlow`.
 
 `prepareFragmentainer()` runs before each fragmentainer is laid out. After each
 main-flow attempt, `getMaxBlockSize()` limits the flow, `extractChildren()`
@@ -464,5 +467,5 @@ that ends before the line (`"line"`) or block (`"block"`) holding an inline
 anchor. It measures the live measurement DOM, so call it during layout.
 
 [LayoutHandler](../src/handlers/handler.js) defines every hook and its input,
-and [FragmentFlow](../src/fragmentation/fragment-flow.js) defines the
+and [ParallelFlow](../src/fragmentation/parallel-flow.js) defines the
 parallel-flow contract.

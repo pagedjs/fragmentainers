@@ -7,7 +7,7 @@ import { BlockBreakToken, InlineBreakToken } from "../../src/fragmentation/token
  * fragment, and the element's block break token carries the inline break
  * token — the shape BlockContainerAlgorithm + InlineContentAlgorithm produce.
  *
- * @param {import("../../src/layout/layout-node.js").DOMLayoutNode} node
+ * @param {import("../../src/layout/element-layout-node.js").ElementLayoutNode} node
  * @param {number} blockSize
  * @param {number} [textOffset] - where the inline content breaks
  */

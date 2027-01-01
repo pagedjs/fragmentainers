@@ -2,7 +2,7 @@ import { SourceStamps } from "../fragmentation/source-stamps.js";
 
 /** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
 /** @import { FlowContext } from "../fragmentation/flow-context.js" */
-/** @import { FragmentFlow } from "../fragmentation/fragment-flow.js" */
+/** @import { ParallelFlow } from "../fragmentation/parallel-flow.js" */
 /** @import { Fragment } from "../fragmentation/fragment.js" */
 /** @import { BreakToken } from "../fragmentation/tokens.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
@@ -32,6 +32,8 @@ import { SourceStamps } from "../fragmentation/source-stamps.js";
  * @property {number} inlineEnd
  * @property {number} blockStart
  * @property {number} blockEnd
+ * @property {number} inline - Sum of inlineStart and inlineEnd.
+ * @property {number} block - Sum of blockStart and blockEnd.
  */
 
 /**
@@ -322,7 +324,7 @@ export class LayoutHandler {
 	/**
 	 * Return the parallel flow this handler runs, or null.
 	 *
-	 * @returns {FragmentFlow|null}
+	 * @returns {ParallelFlow|null}
 	 */
 	getFlow() {
 		return null;
@@ -364,7 +366,7 @@ export class LayoutHandler {
 
 	/**
 	 * Add handler-owned content to a non-blank `<fragment-container>`,
-	 * before `FragmentFlow.compose()` and `afterRender()`.
+	 * before `ParallelFlow.compose()` and `afterRender()`.
 	 *
 	 * @param {object} input
 	 * @param {Element} input.element - The `<fragment-container>` being built.

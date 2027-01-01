@@ -64,10 +64,11 @@ const DEFAULTS = {
 	borderBlockStart: 0,
 	borderBlockEnd: 0,
 	borderSpacingBlock: 0,
+	edges: { inlineStart: 0, inlineEnd: 0, blockStart: 0, blockEnd: 0, inline: 0, block: 0 },
 };
 
 /**
- * Create a block-level layout node.
+ * Create a block-level box.
  *
  * The box is auto-height unless `specifiedBlockSize` is given: `blockSize`
  * is the measured (content-derived) size, while `computedBlockSize()` and

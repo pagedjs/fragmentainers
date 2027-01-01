@@ -29,7 +29,7 @@ export class RegionConstraints {
 			availableBlockSize: this.contentArea.blockSize,
 			fragmentainerBlockSize: this.contentArea.blockSize,
 			blockOffsetInFragmentainer: 0,
-			fragmentationType: FRAGMENTATION_REGION,
+			blockFragmentationType: FRAGMENTATION_REGION,
 		});
 	}
 }

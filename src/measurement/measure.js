@@ -1,7 +1,7 @@
 import { hasFloat, removeNode, resumedCounters, usedContent } from "./used-content.js";
 import { StyleCache } from "../styles/style-cache.js";
-import { AnonymousBlockNode } from "../layout/anonymous-block-node.js";
-import { BLOCK_DISPLAYS, DOMLayoutNode, INLINE_DISPLAYS, isInlineContent } from "../layout/layout-node.js";
+import { AnonymousBlockBox } from "../layout/anonymous-block-box.js";
+import { BLOCK_DISPLAYS, ElementLayoutNode, INLINE_DISPLAYS, isInlineContent } from "../layout/element-layout-node.js";
 import { flowAxes } from "../layout/flow-axes.js";
 import { isForcedBreakValue, splitValue } from "../fragmentation/tokens.js";
 import { isPersistent } from "../markers.js";
@@ -227,10 +227,10 @@ function findSegmentBoundaries(props, elements, displays) {
 	return boundaries;
 }
 
-// The content of a multicol root is in the token of its flow thread.
+// The content of a multicol root is in the token of its column flow.
 function topLevelTokens({ childBreakTokens }) {
 	const [first] = childBreakTokens;
-	return first?.node?.isFlowThread ? first.childBreakTokens : childBreakTokens;
+	return first?.node?.isColumnFlow ? first.childBreakTokens : childBreakTokens;
 }
 
 /**
@@ -277,7 +277,7 @@ export class DOMMeasurer extends Measurer {
 	#currentSegment = 0;
 	#allElements = null;
 	#nodeMap = new Map();
-	/** @type {Map<Node, AnonymousBlockNode>} Keyed by the first inline node */
+	/** @type {Map<Node, AnonymousBlockBox>} Keyed by the first inline node */
 	#inlineNodes = new Map();
 	#allNodes = null;
 	#flowElements = null;
@@ -348,7 +348,7 @@ export class DOMMeasurer extends Measurer {
 	}
 
 	#createNode(el) {
-		const node = new DOMLayoutNode(el);
+		const node = new ElementLayoutNode(el);
 		node.context = this.context;
 		return node;
 	}
@@ -631,7 +631,7 @@ export class DOMMeasurer extends Measurer {
 	 * only style may be read.
 	 *
 	 * @param {import('../fragmentation/tokens.js').BlockBreakToken|null} breakToken
-	 * @param {DOMLayoutNode} tree — root layout node
+	 * @param {ElementLayoutNode} tree — root layout node
 	 * @returns {boolean} whether the arrangement changed
 	 */
 	arrange(breakToken, tree) {
@@ -653,7 +653,7 @@ export class DOMMeasurer extends Measurer {
 	 *   fragment laid out in the current arrangement
 	 * @param {import('../fragmentation/tokens.js').BlockBreakToken|null} breakToken
 	 *   Token the fragment resumed from
-	 * @param {DOMLayoutNode} tree - Root layout node
+	 * @param {ElementLayoutNode} tree - Root layout node
 	 * @returns {boolean} Whether the arrangement changed
 	 */
 	extendPastLookahead(fragment, breakToken, tree) {
@@ -701,7 +701,7 @@ export class DOMMeasurer extends Measurer {
 	#inlineNodeFor(childNodes) {
 		let node = this.#inlineNodes.get(childNodes[0]);
 		if (node?.childNodes.length !== childNodes.length) {
-			node = new AnonymousBlockNode(this.#measureElement.contentRoot, childNodes);
+			node = new AnonymousBlockBox(this.#measureElement.contentRoot, childNodes);
 			node.context = this.context;
 			this.#inlineNodes.set(childNodes[0], node);
 		}
@@ -766,7 +766,7 @@ export class DOMMeasurer extends Measurer {
 	/**
 	 * Get the initial children array for the root node after setup.
 	 * Only meaningful when segmented.
-	 * @returns {DOMLayoutNode[]|null}
+	 * @returns {ElementLayoutNode[]|null}
 	 */
 	get initialChildren() {
 		if (!this.#segments) return null;
@@ -816,7 +816,7 @@ export class DOMMeasurer extends Measurer {
 	/**
 	 * Recreate the measurement container from released content and move
 	 * the content back in. Node identity is preserved — existing
-	 * DOMLayoutNode wrappers and break tokens remain valid. Segmented
+	 * ElementLayoutNode wrappers and break tokens remain valid. Segmented
 	 * flows restart at the first segment.
 	 *
 	 * @param {import('../fragmentation/constraint-space.js').ConstraintSpace|null} [constraintSpace]

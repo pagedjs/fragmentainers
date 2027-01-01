@@ -662,7 +662,7 @@ test.describe("Resolvers without page sides", () => {
 								availableInlineSize: 600,
 								availableBlockSize: 1000,
 								fragmentainerBlockSize: 1000,
-								fragmentationType: "region",
+								blockFragmentationType: "region",
 							}),
 					};
 				},

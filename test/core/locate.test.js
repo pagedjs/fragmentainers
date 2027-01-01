@@ -123,7 +123,7 @@ test.describe("locate", () => {
 			const { locate } = await import("/src/fragmentation/locate.js");
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const host = document.createElement("div");
 			host.style.cssText = "position:absolute;left:-9999px;top:0";
@@ -133,12 +133,12 @@ test.describe("locate", () => {
 			const paragraph = host.firstElementChild;
 			const target = paragraph.firstElementChild;
 			const fragments = createFragments(
-				new DOMLayoutNode(paragraph),
+				new ElementLayoutNode(paragraph),
 				new ConstraintSpace({
 					availableInlineSize: 160,
 					availableBlockSize: 60,
 					fragmentainerBlockSize: 60,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 			const locations = locate(fragments, target).map(({ index, isContinuation }) => ({

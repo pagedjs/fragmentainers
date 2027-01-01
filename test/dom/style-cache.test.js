@@ -6,7 +6,7 @@ async function measure(page, html, css, { select = "p", shadows = {} } = {}) {
 	return page.evaluate(async ({ html, css, select, shadows }) => {
 		const { DOMMeasurer } = await import("/src/measurement/measure.js");
 		const { FlowContext } = await import("/src/fragmentation/flow-context.js");
-		const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+		const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 		const sheet = new CSSStyleSheet();
 		sheet.replaceSync(css);
 		const template = document.createElement("template");
@@ -27,7 +27,7 @@ async function measure(page, html, css, { select = "p", shadows = {} } = {}) {
 		};
 		try {
 			const nodes = Array.from(root.querySelectorAll(select), (element) => {
-				const node = new DOMLayoutNode(element);
+				const node = new ElementLayoutNode(element);
 				node.context = context;
 				return node;
 			});

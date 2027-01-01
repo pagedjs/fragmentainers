@@ -901,12 +901,12 @@ test.describe("collectThroughMarginEnd (LAY-5)", () => {
 
 	test("end-side recursion through real DOM: last child's bottom margin hoists", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:200px";
 			container.innerHTML = "<div id=\"outer\" style=\"margin:0;padding:0\"><div id=\"mid\" style=\"margin:0;padding:0\"><div id=\"inner\" style=\"height:20px;margin:0 0 25px 0;padding:0\"></div></div></div>";
 			document.body.appendChild(container);
-			const outer = new DOMLayoutNode(container.firstElementChild);
+			const outer = new ElementLayoutNode(container.firstElementChild);
 			const r = outer.collapsedMarginBlockEnd;
 			container.remove();
 			return r;
@@ -916,12 +916,12 @@ test.describe("collectThroughMarginEnd (LAY-5)", () => {
 
 	test("end-side recursion through real DOM: fixed-height parent does not collapse", async ({ page }) => {
 		const result = await page.evaluate(async () => {
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:200px";
 			container.innerHTML = "<div id=\"outer\" style=\"height:200px;margin:0;padding:0\"><div id=\"last\" style=\"height:20px;margin:0 0 40px 0;padding:0\"></div></div>";
 			document.body.appendChild(container);
-			const outer = new DOMLayoutNode(container.firstElementChild);
+			const outer = new ElementLayoutNode(container.firstElementChild);
 			const r = outer.collapsedMarginBlockEnd;
 			container.remove();
 			return r;
@@ -983,7 +983,7 @@ test.describe("MarginState — self-collapsing boxes (LAY-4)", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:200px";
@@ -994,14 +994,14 @@ test.describe("MarginState — self-collapsing boxes (LAY-4)", () => {
 			</div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({
 					availableInlineSize: 200,
 					availableBlockSize: 1000,
 					fragmentainerBlockSize: 1000,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 			const kids = pages[0].childFragments;

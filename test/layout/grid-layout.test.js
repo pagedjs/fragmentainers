@@ -6,14 +6,14 @@ test.describe("layoutGridContainer", () => {
 		const result = await page.evaluate(async () => {
 			const { getLayoutAlgorithm } = await import("/src/layout/layout-driver.js");
 			const { GridAlgorithm } = await import("/src/algorithms/grid-container.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
 			container.innerHTML = '<div style="display:grid;margin:0;padding:0"></div>';
 			document.body.appendChild(container);
 
-			const node = new DOMLayoutNode(container.firstElementChild);
+			const node = new ElementLayoutNode(container.firstElementChild);
 			const algoName = getLayoutAlgorithm(node).name;
 
 			container.remove();
@@ -28,7 +28,7 @@ test.describe("layoutGridContainer", () => {
 			const { runLayoutGenerator, getLayoutAlgorithm } =
 				await import("/src/layout/layout-driver.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -38,13 +38,13 @@ test.describe("layoutGridContainer", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const cs = new ConstraintSpace({
 				availableInlineSize: 600,
 				availableBlockSize: 400,
 				fragmentainerBlockSize: 400,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -69,7 +69,7 @@ test.describe("layoutGridContainer", () => {
 			const { runLayoutGenerator, getLayoutAlgorithm } =
 				await import("/src/layout/layout-driver.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -79,13 +79,13 @@ test.describe("layoutGridContainer", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const cs = new ConstraintSpace({
 				availableInlineSize: 600,
 				availableBlockSize: 400,
 				fragmentainerBlockSize: 400,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -108,7 +108,7 @@ test.describe("layoutGridContainer", () => {
 			const { runLayoutGenerator, getLayoutAlgorithm } =
 				await import("/src/layout/layout-driver.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -118,13 +118,13 @@ test.describe("layoutGridContainer", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const cs = new ConstraintSpace({
 				availableInlineSize: 600,
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -141,7 +141,7 @@ test.describe("layoutGridContainer", () => {
 			const { runLayoutGenerator, getLayoutAlgorithm } =
 				await import("/src/layout/layout-driver.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -151,13 +151,13 @@ test.describe("layoutGridContainer", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const cs = new ConstraintSpace({
 				availableInlineSize: 600,
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -174,7 +174,7 @@ test.describe("layoutGridContainer", () => {
 			const { runLayoutGenerator, getLayoutAlgorithm } =
 				await import("/src/layout/layout-driver.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -183,13 +183,13 @@ test.describe("layoutGridContainer", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const cs = new ConstraintSpace({
 				availableInlineSize: 600,
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -214,20 +214,20 @@ test.describe("layoutGridContainer", () => {
 			const { runLayoutGenerator, getLayoutAlgorithm } =
 				await import("/src/layout/layout-driver.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
 			container.innerHTML = '<div style="display:grid;margin:0;padding:0"></div>';
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const cs = new ConstraintSpace({
 				availableInlineSize: 600,
 				availableBlockSize: 400,
 				fragmentainerBlockSize: 400,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -318,7 +318,7 @@ test.describe("layoutGridContainer", () => {
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const r = runLayoutGenerator(new GridAlgorithm(root, cs, null));
 			const rowToken = r.breakToken?.childBreakTokens[0];
@@ -352,7 +352,7 @@ test.describe("layoutGridContainer", () => {
 					availableBlockSize: 100,
 					fragmentainerBlockSize: 100,
 					blockOffsetInFragmentainer: 0,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 			return {

@@ -46,7 +46,7 @@ test("repeats a header in page spaces from a custom resolver", async ({ page }) 
 			<tbody>${[1, 2].map((n) => `<tr><td><div style="height: 60px">${n}</div></td></tr>`).join("")}</tbody>
 		</table>`;
 		const constraintSpace = new ConstraintSpace({
-			availableInlineSize: 200, availableBlockSize: 100, fragmentainerBlockSize: 100, fragmentationType: "page",
+			availableInlineSize: 200, availableBlockSize: 100, fragmentainerBlockSize: 100, blockFragmentationType: "page",
 		});
 		const contentArea = { inlineSize: 200, blockSize: 100 };
 		const resolver = { resolve: () => ({ contentArea, toConstraintSpace: () => constraintSpace }) };
@@ -62,13 +62,13 @@ test("repeats a header in page spaces from a custom resolver", async ({ page }) 
 
 test("groups made with display repeat only with break-inside: avoid", async ({ page }) => {
 	const roles = await page.evaluate(async () => {
-		const { DOMLayoutNode } = await import("/src/layout.js");
+		const { ElementLayoutNode } = await import("/src/layout.js");
 		const roles = (style) => {
 			const table = document.createElement("table");
 			table.innerHTML = `<tbody style="display: table-header-group; ${style}"></tbody>
 				<tbody style="display: table-footer-group; ${style}"></tbody>`;
 			document.body.append(table);
-			return new DOMLayoutNode(table).children.map((child) => child.repeatOnBreak);
+			return new ElementLayoutNode(table).children.map((child) => child.repeatOnBreak);
 		};
 		return [roles(""), roles("break-inside: avoid")];
 	});
@@ -85,7 +85,7 @@ test("resumes a split header without adding another copy", async ({ page }) => {
 		const token = new BlockBreakToken(table);
 		token.childBreakTokens = [new BlockBreakToken(header)];
 		const space = new ConstraintSpace({
-			fragmentationType: "page", fragmentainerBlockSize: 200, availableInlineSize: 300,
+			blockFragmentationType: "page", fragmentainerBlockSize: 200, availableInlineSize: 300,
 		});
 		const { fragment } = layoutNode(table, space, token);
 		return fragment.childFragments.filter((child) => child.node === header).map((child) => child.isRepeated);

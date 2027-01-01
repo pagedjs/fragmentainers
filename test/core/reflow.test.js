@@ -270,9 +270,9 @@ test.describe("Fragmenter.reflow()", () => {
 	test("reflow restores a seeded parallel flow at every restart index", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
-			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
+			const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			class SeededFlow extends LayoutHandler {
 				#flow;
@@ -280,7 +280,7 @@ test.describe("Fragmenter.reflow()", () => {
 
 				init() {
 					const context = this.context;
-					this.#flow = new FragmentFlow(context, {
+					this.#flow = new ParallelFlow(context, {
 						getMaxBlockSize() {
 							return 50;
 						},
@@ -300,7 +300,7 @@ test.describe("Fragmenter.reflow()", () => {
 						)
 						.join("")}</div>`;
 					document.body.appendChild(this.#host);
-					const node = new DOMLayoutNode(this.#host.firstElementChild);
+					const node = new ElementLayoutNode(this.#host.firstElementChild);
 					node.context = context;
 					this.#flow.enqueue([node]);
 				}
@@ -372,7 +372,7 @@ test.describe("Fragmenter.reflow()", () => {
 	test("reflow restores the pushed-break prefix at every restart index", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
-			const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
+			const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
 
 			class PushForward extends LayoutHandler {
@@ -380,7 +380,7 @@ test.describe("Fragmenter.reflow()", () => {
 
 				init() {
 					const context = this.context;
-					this.#flow = new FragmentFlow(context, {
+					this.#flow = new ParallelFlow(context, {
 						getMaxBlockSize() {
 							return 0;
 						},

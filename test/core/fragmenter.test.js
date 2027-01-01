@@ -784,7 +784,7 @@ test.describe("Continuation", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 1000,
 					fragmentainerBlockSize: 1000,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				});
 			const tree = (count) =>
 				blockNode({
@@ -828,7 +828,7 @@ test.describe("Continuation", () => {
 						availableInlineSize: 600,
 						availableBlockSize: 1000,
 						fragmentainerBlockSize: 1000,
-						fragmentationType: "page",
+						blockFragmentationType: "page",
 					}),
 					continuation: { fragmentainerIndex: 5, blockOffset: 400 },
 				},
@@ -873,7 +873,7 @@ test.describe("Continuation", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 1000,
 					fragmentainerBlockSize: 1000,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 			return { isArray: Array.isArray(fragments), sizes: fragments.map((f) => f.blockSize) };

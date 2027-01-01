@@ -333,7 +333,7 @@ function fixedConstraintSpace({ width, height, inlineSize, blockSize, type }, ax
 		availableInlineSize: inline,
 		availableBlockSize: block,
 		fragmentainerBlockSize: block,
-		fragmentationType: type || FRAGMENTATION_COLUMN,
+		blockFragmentationType: type || FRAGMENTATION_COLUMN,
 	});
 }
 
@@ -441,7 +441,7 @@ async function loadObject(object, signal) {
 }
 
 /**
- * Walk the layout tree for the deepest DOMLayoutNode whose element
+ * Walk the layout tree for the deepest ElementLayoutNode whose element
  * contains `target`. Sets `breakBefore = "page"` on it so the next
  * main-flow iteration pushes that block to the next page. Returns
  * true when a push was actually applied.
@@ -1441,7 +1441,7 @@ export class Fragmenter extends Iterator {
 					fragmentainerBlockSize: constraintSpace.fragmentainerBlockSize - totalReservedEnd,
 					blockOffsetInFragmentainer:
 						constraintSpace.blockOffsetInFragmentainer + totalReservedStart,
-					fragmentationType: constraintSpace.fragmentationType,
+					blockFragmentationType: constraintSpace.blockFragmentationType,
 					reservedBlockStart: totalReservedStart,
 					reservedBlockEnd: totalReservedEnd,
 				});
@@ -1776,7 +1776,7 @@ export class Fragmenter extends Iterator {
 				availableBlockSize: constraintSpace.fragmentainerBlockSize - this.#startOffset,
 				fragmentainerBlockSize: constraintSpace.fragmentainerBlockSize,
 				blockOffsetInFragmentainer: this.#startOffset,
-				fragmentationType: constraintSpace.fragmentationType,
+				blockFragmentationType: constraintSpace.blockFragmentationType,
 				isNewFormattingContext: constraintSpace.isNewFormattingContext,
 			});
 		}
@@ -1830,7 +1830,7 @@ export class Fragmenter extends Iterator {
 				fixedBoxes: this.#prevFragment?.fixedBoxes ?? null,
 			});
 		}
-		if (constraintSpace.fragmentationType === FRAGMENTATION_PAGE) {
+		if (constraintSpace.blockFragmentationType === FRAGMENTATION_PAGE) {
 			result.fragment.fixedBoxes = placeFixedBoxes(result.fragment, {
 				constraintSpace,
 				measurer: this.#measurer,
@@ -1997,7 +1997,7 @@ export class Fragmenter extends Iterator {
 
 		if (this.#tree && !this.#measureElement) {
 			// Measurer was released — reattach it without rebuilding the tree.
-			// The tree's DOMLayoutNode wrappers still reference the same
+			// The tree's ElementLayoutNode wrappers still reference the same
 			// element objects; moving them back into the measurer restores
 			// live measurement capability.
 			this.#measurer.reattach(this.#seedConstraintSpace());

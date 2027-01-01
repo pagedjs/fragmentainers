@@ -3,7 +3,7 @@ import { walkSheets, insertWrappedRule } from "../styles/walk-rules.js";
 
 /** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
 /** @import { FlowContext } from "../fragmentation/flow-context.js" */
-/** @import { FragmentFlow } from "../fragmentation/fragment-flow.js" */
+/** @import { ParallelFlow } from "../fragmentation/parallel-flow.js" */
 /** @import { Fragment } from "../fragmentation/fragment.js" */
 /** @import { BreakToken } from "../fragmentation/tokens.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
@@ -204,8 +204,7 @@ function recordHandlerSize(fragment, laidOut) {
 	const before = fragment === laidOut?.fragment ? laidOut : null;
 	if (blockSize !== before?.blockSize) fragment.isBlockSizeSet = true;
 	if (inlineSize !== (before?.inlineSize ?? 0)) {
-		const { inlineStart, inlineEnd } = node.edges;
-		const insets = node.boxSizing === "border-box" ? 0 : inlineStart + inlineEnd;
+		const insets = node.boxSizing === "border-box" ? 0 : node.edges.inline;
 		fragment.cssInlineSize = Math.max(0, inlineSize - insets);
 	}
 }
@@ -711,7 +710,7 @@ export class HandlerRegistry {
 	/**
 	 * Return active parallel flows in handler registration order.
 	 *
-	 * @returns {FragmentFlow[]}
+	 * @returns {ParallelFlow[]}
 	 */
 	getFlows() {
 		this.#ensureReady();

@@ -26,7 +26,7 @@ test.describe("Repeating table headers", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 250,
 					fragmentainerBlockSize: 250,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -65,7 +65,7 @@ test.describe("Repeating table headers", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 300,
 					fragmentainerBlockSize: 300,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -100,7 +100,7 @@ test.describe("Repeating table headers", () => {
 				availableInlineSize: 600,
 				availableBlockSize: 250,
 				fragmentainerBlockSize: 250,
-				fragmentationType: "column",
+				blockFragmentationType: "column",
 			});
 			const pages = createFragments(root, space);
 
@@ -140,7 +140,7 @@ test.describe("Repeating table headers", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 250,
 					fragmentainerBlockSize: 250,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -195,7 +195,7 @@ test.describe("Repeating table headers", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 150,
 					fragmentainerBlockSize: 150,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -236,7 +236,7 @@ test.describe("Repeating table headers", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 160,
 					fragmentainerBlockSize: 160,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -278,7 +278,7 @@ test.describe("Repeating table headers", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -321,7 +321,7 @@ test.describe("break-inside: avoid push for tables", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 300,
 					fragmentainerBlockSize: 300,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -360,7 +360,7 @@ test.describe("break-inside: avoid push for tables", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 300,
 					fragmentainerBlockSize: 300,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -399,7 +399,7 @@ test.describe("break-inside: avoid push for tables", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 300,
 					fragmentainerBlockSize: 300,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 			return pages.length;
@@ -431,7 +431,7 @@ test.describe("Repeating table headers (browser)", () => {
 					availableInlineSize: 400,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			});
 			const flow = layout.flow();
@@ -471,7 +471,7 @@ test.describe("Repeating table headers (browser)", () => {
 					availableInlineSize: 400,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			});
 			const flow = layout.flow();
@@ -510,7 +510,7 @@ test.describe("Repeating table headers (browser)", () => {
 					availableInlineSize: 400,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			});
 			const flow = layout.flow();
@@ -551,7 +551,7 @@ test.describe("Repeating table headers (browser)", () => {
 					availableInlineSize: 400,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			});
 			const flow = layout.flow();
@@ -594,7 +594,7 @@ test.describe("Repeating table headers (browser)", () => {
 					availableInlineSize: 400,
 					availableBlockSize: 100,
 					fragmentainerBlockSize: 100,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			});
 			const flow = layout.flow();
@@ -640,7 +640,7 @@ test.describe("break-inside: avoid push for tables (browser)", () => {
 					availableInlineSize: 400,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			});
 			const flow = layout.flow();
@@ -680,7 +680,7 @@ test.describe("break-inside: avoid push for tables (browser)", () => {
 					availableInlineSize: 400,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			});
 			const flow = layout.flow();
@@ -713,7 +713,7 @@ function drawnTables(page, table) {
 			availableInlineSize: 300,
 			availableBlockSize: 100,
 			fragmentainerBlockSize: 100,
-			fragmentationType: "page",
+			blockFragmentationType: "page",
 		});
 		const flow = new Fragmenter(template.content, { constraintSpace, styles: [sheet] });
 		const pages = [...flow].filter((el) => el.querySelector("table")).map((el) => {

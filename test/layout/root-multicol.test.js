@@ -68,24 +68,24 @@ test("steps through forced breaks beside a box that overflows them", async ({ pa
 	expect(pages).toEqual(["1", "2 A", "3 B"]);
 });
 
-test("keeps multicol flow threads transparent during composition", async ({ page }) => {
+test("keeps multicol column flows transparent during composition", async ({ page }) => {
 	const result = await page.evaluate(async () => {
 		const { Fragment } = await import("/src/fragmentation/fragment.js");
-		const { FlowThreadNode } = await import("/src/layout/flow-thread-node.js");
-		const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+		const { ColumnFlow } = await import("/src/layout/column-flow.js");
+		const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 		const source = document.createElement("div");
-		source.innerHTML = "<p data-flow-thread-child>Child content</p>";
+		source.innerHTML = "<p data-column-flow-child>Child content</p>";
 		document.body.append(source);
 
-		const child = new Fragment(new DOMLayoutNode(source.firstElementChild), 20);
-		const flowThread = new Fragment(
-			new FlowThreadNode(new DOMLayoutNode(source)),
+		const child = new Fragment(new ElementLayoutNode(source.firstElementChild), 20);
+		const columnFlow = new Fragment(
+			new ColumnFlow(new ElementLayoutNode(source)),
 			20,
 			[child],
 		);
-		const root = new Fragment(null, 20, [flowThread]);
+		const root = new Fragment(null, 20, [columnFlow]);
 		const content = root.build(null);
-		const composed = content.querySelector("[data-flow-thread-child]");
+		const composed = content.querySelector("[data-column-flow-child]");
 		source.remove();
 		return composed?.textContent;
 	});

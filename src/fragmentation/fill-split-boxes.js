@@ -1,4 +1,4 @@
-import { BOX_DECORATION_CLONE } from "../layout/layout-node.js";
+import { BOX_DECORATION_CLONE } from "../layout/element-layout-node.js";
 
 /** @import { Fragment } from "./fragment.js" */
 /** @import { LayoutNode } from "../layout/layout-node-base.js" */
@@ -86,7 +86,7 @@ function fillBox(fragment, blockEnd) {
  * Whether the box has a block size of its own. The extent added to its pieces
  * then counts towards that size, and not only towards its content.
  *
- * @param {LayoutNode} node - Box to test
+ * @param {LayoutNode} node
  * @returns {boolean} Whether it has a `height`, or a `min-height` beyond its insets
  */
 export function hasOwnSize(node) {

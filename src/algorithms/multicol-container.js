@@ -2,10 +2,10 @@ import { applyBreakInsideAvoid, BreakScore } from "../fragmentation/break-scorin
 import { BlockBreakToken, isAvoidBreakValue, resumedSpanner } from "../fragmentation/tokens.js";
 import { ConstraintSpace } from "../fragmentation/constraint-space.js";
 import { Fragment } from "../fragmentation/fragment.js";
-import { FlowThreadNode } from "../layout/flow-thread-node.js";
+import { ColumnFlow } from "../layout/column-flow.js";
 import { isClippedAway } from "../layout/layout-helpers.js";
 import { LayoutRequest } from "../layout/layout-request.js";
-import { BOX_DECORATION_CLONE } from "../layout/layout-node.js";
+import { BOX_DECORATION_CLONE } from "../layout/element-layout-node.js";
 import { toPx } from "../styles/css-values.js";
 import { FRAGMENTATION_COLUMN, FRAGMENTATION_NONE } from "../fragmentation/constraint-space.js";
 
@@ -51,7 +51,7 @@ export function resolveColumnDimensions(U, specifiedWidth, specifiedCount, gap) 
 /**
  * Multicol container layout algorithm.
  *
- * Resolves column dimensions, creates an anonymous flow thread,
+ * Resolves column dimensions, creates an anonymous column flow,
  * and runs a column loop where each iteration is a column fragmentainer.
  * Mirrors Chromium's NGColumnLayoutAlgorithm.
  *
@@ -76,7 +76,7 @@ export class MulticolAlgorithm {
 	#remainingExtent;
 	#columnHeight;
 	#columnCS;
-	#flowThread;
+	#columnFlow;
 
 	// Cross-iteration state (collected during the column loop, consumed in output)
 	#columnFragments = [];
@@ -107,8 +107,8 @@ export class MulticolAlgorithm {
 
 	#setup() {
 		this.#node.measureAsOneColumn();
-		const { inlineStart, inlineEnd, blockStart, blockEnd } = this.#node.edges;
-		const containerInlineSize = this.#node.inlineSize - inlineStart - inlineEnd;
+		const { inline, blockStart, blockEnd } = this.#node.edges;
+		const containerInlineSize = this.#node.inlineSize - inline;
 		this.#node.measureSpanners(containerInlineSize);
 		this.#contentInlineSize = containerInlineSize;
 		const { styleMap } = this.#node;
@@ -133,12 +133,12 @@ export class MulticolAlgorithm {
 		const consumed = this.#breakToken?.consumedBlockSize ?? 0;
 		this.#boxStart = !this.#isOverflow && (this.#isClone || !consumed) ? blockStart : 0;
 		this.#boxEnd = this.#isOverflow ? 0 : blockEnd;
-		const { availableBlockSize, blockOffsetInFragmentainer, isAtFragmentainerStart, fragmentationType } =
+		const { availableBlockSize, blockOffsetInFragmentainer, isAtFragmentainerStart, blockFragmentationType } =
 			this.#constraintSpace;
 		const { specified, min, max } = this.#node.blockSizeLimits();
 		const limit = Math.max(min, Math.min(specified ?? Infinity, max)) - consumed;
 		this.#remainingExtent = specified === null ? min - consumed : limit;
-		this.#endsHere = !this.#isOverflow && fragmentationType !== FRAGMENTATION_NONE && limit <= availableBlockSize;
+		this.#endsHere = !this.#isOverflow && blockFragmentationType !== FRAGMENTATION_NONE && limit <= availableBlockSize;
 		this.#contentHeight = Math.max(0, (this.#endsHere ? limit : availableBlockSize) - this.#boxStart - this.#boxEnd);
 
 		// Build column constraint space
@@ -148,14 +148,13 @@ export class MulticolAlgorithm {
 			availableBlockSize: this.#contentHeight,
 			fragmentainerBlockSize: columnOffset + this.#contentHeight,
 			blockOffsetInFragmentainer: columnOffset,
-			fragmentationType: FRAGMENTATION_COLUMN,
+			blockFragmentationType: FRAGMENTATION_COLUMN,
 			// Where the box ends, the next page has more room, as it has below content.
 			fragmentainerContentStart: columnOffset === 0 && (this.#endsHere || !isAtFragmentainerStart) ? -0.01 : 0,
 			isNewFormattingContext: true,
 		});
 
-		// Create anonymous flow thread (Chromium pattern — avoids recursion)
-		this.#flowThread = new FlowThreadNode(this.#node);
+		this.#columnFlow = new ColumnFlow(this.#node);
 
 		// Resume content token from previous outer fragmentainer
 		this.#contentToken = this.#breakToken?.childBreakTokens?.[0] ?? null;
@@ -175,7 +174,7 @@ export class MulticolAlgorithm {
 			const rowBreak = this.#rowsHeight > 0 ? this.#contentToken.childBreakTokens.at(-1) : null;
 			if (rowBreak) rowBreak.isForcedBreak = true;
 			const row = spanner ? yield* this.#layoutSpanner() : yield* this.#layoutColumns();
-			const isWhole = isAvoidBreakValue(spanner?.breakInside, this.#constraintSpace.fragmentationType);
+			const isWhole = isAvoidBreakValue(spanner?.breakInside, this.#constraintSpace.blockFragmentationType);
 			if (rowBreak && (row.tallest === 0 || isWhole) && !this.#isRowDone(row, spanner)) {
 				if (isWhole) this.#node.context.handlers.discardLayout(spanner);
 				rowBreak.isForcedBreak = false;
@@ -204,7 +203,7 @@ export class MulticolAlgorithm {
 	/** The spanner that content resumes at, or null when it resumes in columns. */
 	#spannerAt(breakToken) {
 		if (breakToken) return resumedSpanner(breakToken);
-		const node = this.#flowThread.children.find((child) => child.isFloating || !child.isOutOfFlow);
+		const node = this.#columnFlow.children.find((child) => child.isFloating || !child.isOutOfFlow);
 		return node?.isColumnSpanner ? node : null;
 	}
 
@@ -248,7 +247,7 @@ export class MulticolAlgorithm {
 		let breakToken = this.#contentToken;
 		let breakScore = BreakScore.PERFECT;
 		do {
-			const result = yield new LayoutRequest(this.#flowThread, space, breakToken);
+			const result = yield new LayoutRequest(this.#columnFlow, space, breakToken);
 			fragments.push(result.fragment);
 			breakToken = result.breakToken;
 			breakScore = Math.max(breakScore, result.breakScore);
@@ -299,7 +298,7 @@ export class MulticolAlgorithm {
 	}
 
 	#discardRow() {
-		const { children } = this.#flowThread;
+		const { children } = this.#columnFlow;
 		const first = this.#contentToken ? children.indexOf(this.#contentToken.childBreakTokens[0]?.node) : 0;
 		for (const child of children.slice(first)) this.#node.context.handlers.discardLayout(child);
 	}
@@ -350,13 +349,13 @@ export class MulticolAlgorithm {
 		// Break token if content remains and we're in an outer fragmentation context
 		// (stub: emitted but nested column-in-page re-resolution not yet handled)
 		const isSplit = !isDone || this.#remainingExtent > availableBlockSize;
-		if (isSplit && this.#constraintSpace.fragmentationType !== FRAGMENTATION_NONE) {
+		if (isSplit && this.#constraintSpace.blockFragmentationType !== FRAGMENTATION_NONE) {
 			const token = this.#buildMulticolBreakToken(multicolBlockSize);
 			if (!isClippedAway(token)) fragment.breakToken = token;
 		}
 
 		const breakScore = fragment.breakToken
-			? applyBreakInsideAvoid(this.#node, BreakScore.PERFECT, this.#constraintSpace.fragmentationType)
+			? applyBreakInsideAvoid(this.#node, BreakScore.PERFECT, this.#constraintSpace.blockFragmentationType)
 			: BreakScore.PERFECT;
 		return { fragment, breakToken: fragment.breakToken || null, breakScore };
 	}

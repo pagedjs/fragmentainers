@@ -13,16 +13,16 @@ import { test, expect } from "../browser-fixture.js";
 async function layOut(page, options) {
 	return page.evaluate(async ({ html, bodies, reflowFrom }) => {
 		const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
-		const { FragmentFlow } = await import("/src/fragmentation/fragment-flow.js");
+		const { ParallelFlow } = await import("/src/fragmentation/parallel-flow.js");
 		const { LayoutHandler } = await import("/src/handlers/handler.js");
-		const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+		const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 		class ParallelBodies extends LayoutHandler {
 			#flow;
 			#host;
 
 			init() {
-				this.#flow = new FragmentFlow(this.context, {
+				this.#flow = new ParallelFlow(this.context, {
 					getMaxBlockSize: () => 100,
 					compose({ element, fragment, breakToken }) {
 						const area = document.createElement("aside");
@@ -38,7 +38,7 @@ async function layOut(page, options) {
 				document.body.appendChild(this.#host);
 				this.#flow.enqueue(
 					Array.from(this.#host.children, (element) => {
-						const node = new DOMLayoutNode(element);
+						const node = new ElementLayoutNode(element);
 						node.context = this.context;
 						return node;
 					}),

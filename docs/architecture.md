@@ -13,17 +13,24 @@ Source DOM → Layout tree
                  └──→ Fragment tree → Composition → <fragment-container>
 ```
 
-A paragraph split across two pages has one layout node, two paragraph
-fragments and a `<p>` element on each page.
+When a paragraph spans two fragmentainers, its box splits into two fragments.
+Composition creates a `<p>` in each fragmentainer.
 
 ## Layout tree
 
-A [DOMLayoutNode](../src/layout/layout-node.js) wraps a source element
-and exposes its computed styles and children. The paragraph node groups
-its text and inline elements into one [anonymous child](../src/layout/anonymous-block-node.js).
+[LayoutNode](../src/layout/layout-node-base.js) is the base class for nodes
+in the layout tree. An [ElementLayoutNode](../src/layout/element-layout-node.js)
+wraps a source element and exposes its computed styles and children.
+
+For a paragraph, the node groups the text and inline elements in an
+[anonymous block box](../src/layout/anonymous-block-box.js).
 The [block algorithm](../src/algorithms/block-container.js) handles the
 paragraph's margins, borders and padding. The
 [inline algorithm](../src/algorithms/inline-content.js) lays out the lines.
+
+[ColumnFlow](../src/layout/column-flow.js) has no box of its own. It groups
+the children of a multicolumn container so the block algorithm can lay them
+out in each column.
 
 ## Measurement
 
@@ -54,10 +61,9 @@ The `measurer` option of `Fragmenter` takes another subclass of
 and measures it without a browser layout. Such a flow returns fragments
 and composes no pages.
 
-A layout node reads its box snapshot (display, margins, padding, borders,
-writing mode and the other values layout branches on) once per style epoch.
-A reflow starts a new epoch, so it sees style edits made since the last
-layout.
+An `ElementLayoutNode` reads computed styles such as `display`, margins
+and writing mode once per style epoch. A reflow starts a new epoch so
+layout picks up style changes.
 
 [StyleCache](../src/styles/style-cache.js) cuts the computed-style reads.
 A selected non-inherited property that no measurement sheet declares takes
@@ -71,9 +77,9 @@ or one that hosts a shadow tree or is slotted into one, reads its own
 values. A source that contains a `<style>` or `<link>` gets no cache. Every
 restart of layout rebuilds the cache from the sheets as they stand.
 
-The box tree consists of measurements cached on the layout nodes. Layout
-reads each box on demand. A new arrangement, a change in inline size,
-a resource load or a reflow invalidates the measurements.
+Layout measures boxes on demand. Rearranging the measurement DOM, changing
+the inline size, loading a resource or starting a reflow invalidates the
+cached measurements.
 
 `flow.segment` gives the segment index for the next call to `next()`, or 0
 for an unsegmented source. To batch DOM writes, append the accumulated pages

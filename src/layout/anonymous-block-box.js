@@ -10,7 +10,7 @@ import { boxValue } from "../measurement/box-tree.js";
 import { HORIZONTAL_AXES } from "./flow-axes.js";
 import { INLINE_OPEN_TAG, INLINE_TEXT } from "../measurement/collect-inlines.js";
 
-/** @import { DOMLayoutNode } from "./layout-node.js" */
+/** @import { ElementLayoutNode } from "./element-layout-node.js" */
 
 /**
  * Anonymous block box wrapping consecutive inline content in a mixed-content
@@ -18,9 +18,9 @@ import { INLINE_OPEN_TAG, INLINE_TEXT } from "../measurement/collect-inlines.js"
  * non-default getters (debugName, inline-FC plumbing, measurer/contentRect)
  * are overridden here; everything else inherits neutral defaults.
  *
- * @returns {AnonymousBlockNode} Anonymous inline-content wrapper
+ * @returns {AnonymousBlockBox} Anonymous inline-content wrapper
  */
-export class AnonymousBlockNode extends LayoutNode {
+export class AnonymousBlockBox extends LayoutNode {
 	#parentElement;
 	#childNodes;
 	#inlineItemsData = null;
@@ -34,7 +34,7 @@ export class AnonymousBlockNode extends LayoutNode {
 	/**
 	 * @param {Element} parentElement - the block container establishing the IFC
 	 * @param {Node[]} childNodes - the inline-level content
-	 * @param {DOMLayoutNode|null} [parentNode] - the
+	 * @param {ElementLayoutNode|null} [parentNode] - the
 	 *   container's layout node; its cached style snapshot supplies the
 	 *   line-breaking properties after the element leaves the document
 	 */

@@ -31,7 +31,7 @@ async function paginate(page, html, { firstHeight = 200, height = firstHeight, t
 				availableInlineSize: 400,
 				availableBlockSize: height,
 				fragmentainerBlockSize: height,
-				fragmentationType: type,
+				blockFragmentationType: type,
 			}),
 		} : {
 			resolver: new PageResolver([
@@ -133,7 +133,7 @@ test.describe("Table row break scores", () => {
 				const row = tableRowNode({ cells, breakInside: rowAvoid });
 				const generator = new TableRowAlgorithm(row, new ConstraintSpace({
 					availableInlineSize: 400, availableBlockSize: 100,
-					fragmentainerBlockSize: 100, fragmentationType: type,
+					fragmentainerBlockSize: 100, blockFragmentationType: type,
 				}), null).layout();
 				let step = generator.next();
 				for (let index = 0; index < responses.length; index++) {
@@ -153,7 +153,7 @@ test.describe("Table row break scores", () => {
 				ensureFlowContext(parent);
 				const parentGenerator = new BlockContainerAlgorithm(parent, new ConstraintSpace({
 					availableInlineSize: 400, availableBlockSize: 100,
-					fragmentainerBlockSize: 100, fragmentationType: type,
+					fragmentainerBlockSize: 100, blockFragmentationType: type,
 				}), null).layout();
 				parentGenerator.next();
 				const parentResult = parentGenerator.next(step.value);
@@ -179,7 +179,7 @@ test.describe("Table row break scores", () => {
 				const Algorithm = getLayoutAlgorithm(node);
 				const result = runLayoutGenerator(new Algorithm(node, new ConstraintSpace({
 					availableInlineSize: 400, availableBlockSize: 150,
-					fragmentainerBlockSize: 150, fragmentationType: "page",
+					fragmentainerBlockSize: 150, blockFragmentationType: "page",
 				}), null));
 				return { score: result.breakScore, continues: result.breakToken?.continuesInFlow };
 			});
@@ -207,7 +207,7 @@ test.describe("Table row break scores", () => {
 					const Algorithm = getLayoutAlgorithm(node);
 					const output = runLayoutGenerator(new Algorithm(node, new ConstraintSpace({
 						availableInlineSize: 400, availableBlockSize: 150,
-						fragmentainerBlockSize: 150, fragmentationType: type,
+						fragmentainerBlockSize: 150, blockFragmentationType: type,
 					}), null));
 					return { score: output.breakScore, continues: output.breakToken?.continuesInFlow };
 				});

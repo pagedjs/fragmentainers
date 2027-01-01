@@ -199,7 +199,7 @@ export class PageConstraints {
 			availableBlockSize: this.contentArea.blockSize,
 			fragmentainerBlockSize: this.contentArea.blockSize,
 			blockOffsetInFragmentainer: 0,
-			fragmentationType: FRAGMENTATION_PAGE,
+			blockFragmentationType: FRAGMENTATION_PAGE,
 		});
 	}
 }

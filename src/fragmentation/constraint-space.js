@@ -19,7 +19,7 @@ export class ConstraintSpace {
 	 * @param {number} [options.containingBlockOffset] - Block offset in the fragmentainer where the
 	 *   nearest containing block for absolutely positioned descendants begins.
 	 * @param {number} [options.collapsedMarginStart] - Child margin above the box, collapsed through its block-start.
-	 * @param {"none"|"page"|"column"|"region"} [options.fragmentationType]
+	 * @param {"none"|"page"|"column"|"region"} [options.blockFragmentationType]
 	 * @param {boolean} [options.isNewFormattingContext]
 	 * @param {number} [options.reservedBlockStart] - Space reserved by handlers at the block start.
 	 * @param {number} [options.reservedBlockEnd] - Space reserved by handlers at the block end.
@@ -51,14 +51,14 @@ export class ConstraintSpace {
 		collapsedMarginStart = 0,
 		// Zero can mean ancestor insets consumed the remaining space.
 		availableBlockSize = Math.max(0, fragmentainerBlockSize - blockOffsetInFragmentainer),
-		fragmentationType = FRAGMENTATION_NONE,
+		blockFragmentationType = FRAGMENTATION_NONE,
 		isNewFormattingContext = false,
 		reservedBlockStart = 0,
 		reservedBlockEnd = 0,
 		cssInlineSize = null,
 		cssBlockSize = null,
 		fragmentainerContentStart = 0,
-		isAtFragmentainerStart = fragmentationType === FRAGMENTATION_NONE ||
+		isAtFragmentainerStart = blockFragmentationType === FRAGMENTATION_NONE ||
 			blockOffsetInFragmentainer <= fragmentainerContentStart,
 		isBreakBeforeTaken = false,
 		isAtTableBreak = false,
@@ -77,7 +77,7 @@ export class ConstraintSpace {
 		this.blockOffsetInFragmentainer = blockOffsetInFragmentainer;
 		this.containingBlockOffset = containingBlockOffset;
 		this.collapsedMarginStart = collapsedMarginStart;
-		this.fragmentationType = fragmentationType; // "none" | "page" | "column"
+		this.blockFragmentationType = blockFragmentationType; // "none" | "page" | "column"
 		this.isNewFormattingContext = isNewFormattingContext;
 		this.reservedBlockStart = reservedBlockStart;
 		this.reservedBlockEnd = reservedBlockEnd;

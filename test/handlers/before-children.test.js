@@ -5,14 +5,14 @@ test.describe("beforeChildren", () => {
 		const result = await page.evaluate(async () => {
 			const { Fragmenter } = await import("/src/fragmentation/fragmenter.js");
 			const { LayoutHandler } = await import("/src/handlers/handler.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const host = document.createElement("div");
 			host.style.cssText = "position:absolute;left:-9999px;width:300px";
 			host.innerHTML = "<div id=\"a\" style=\"height:20px\">A</div><div id=\"b\" style=\"height:25px\">B</div>";
 			document.body.appendChild(host);
-			const nodeA = new DOMLayoutNode(host.querySelector("#a"));
-			const nodeB = new DOMLayoutNode(host.querySelector("#b"));
+			const nodeA = new ElementLayoutNode(host.querySelector("#a"));
+			const nodeB = new ElementLayoutNode(host.querySelector("#b"));
 
 			const makeHandler = (child) =>
 				class extends LayoutHandler {

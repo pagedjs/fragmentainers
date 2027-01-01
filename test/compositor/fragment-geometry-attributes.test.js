@@ -61,7 +61,7 @@ test.describe("Fragment geometry attributes", () => {
 					availableInlineSize: 300,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: FRAGMENTATION_PAGE,
+					blockFragmentationType: FRAGMENTATION_PAGE,
 				}),
 			});
 			const pages = [...flow];

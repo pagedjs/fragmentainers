@@ -6,7 +6,7 @@ test.describe("Phase 6: Parallel flows (table row)", () => {
 			const { runLayoutGenerator } = await import("/src/layout/layout-driver.js");
 			const { TableRowAlgorithm } = await import("/src/algorithms/table-row.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -21,7 +21,7 @@ test.describe("Phase 6: Parallel flows (table row)", () => {
       </table>`;
 			document.body.appendChild(container);
 
-			const tableNode = new DOMLayoutNode(container.firstElementChild);
+			const tableNode = new ElementLayoutNode(container.firstElementChild);
 			// table -> tbody -> tr
 			const tbodyNode = tableNode.children[0];
 			const rowNode = tbodyNode.children[0];
@@ -30,7 +30,7 @@ test.describe("Phase 6: Parallel flows (table row)", () => {
 				availableInlineSize: 600,
 				availableBlockSize: 800,
 				fragmentainerBlockSize: 800,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const result = runLayoutGenerator(new TableRowAlgorithm(rowNode, space, null));
 
@@ -54,7 +54,7 @@ test.describe("Phase 6: Parallel flows (table row)", () => {
 			const { runLayoutGenerator } = await import("/src/layout/layout-driver.js");
 			const { TableRowAlgorithm } = await import("/src/algorithms/table-row.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -69,7 +69,7 @@ test.describe("Phase 6: Parallel flows (table row)", () => {
       </table>`;
 			document.body.appendChild(container);
 
-			const tableNode = new DOMLayoutNode(container.firstElementChild);
+			const tableNode = new ElementLayoutNode(container.firstElementChild);
 			const tbodyNode = tableNode.children[0];
 			const rowNode = tbodyNode.children[0];
 
@@ -77,7 +77,7 @@ test.describe("Phase 6: Parallel flows (table row)", () => {
 				availableInlineSize: 600,
 				availableBlockSize: 200,
 				fragmentainerBlockSize: 200,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const result = runLayoutGenerator(new TableRowAlgorithm(rowNode, space, null));
 
@@ -116,7 +116,7 @@ test.describe("Phase 6: Parallel flows (table row)", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -133,14 +133,14 @@ test.describe("Phase 6: Parallel flows (table row)", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -166,7 +166,7 @@ test.describe("Phase 6: Parallel flows (table row)", () => {
 			const { runLayoutGenerator } = await import("/src/layout/layout-driver.js");
 			const { TableRowAlgorithm } = await import("/src/algorithms/table-row.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -180,7 +180,7 @@ test.describe("Phase 6: Parallel flows (table row)", () => {
       </table>`;
 			document.body.appendChild(container);
 
-			const tableNode = new DOMLayoutNode(container.firstElementChild);
+			const tableNode = new ElementLayoutNode(container.firstElementChild);
 			const tbodyNode = tableNode.children[0];
 			const rowNode = tbodyNode.children[0];
 
@@ -188,7 +188,7 @@ test.describe("Phase 6: Parallel flows (table row)", () => {
 				availableInlineSize: 600,
 				availableBlockSize: 800,
 				fragmentainerBlockSize: 800,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const result = runLayoutGenerator(new TableRowAlgorithm(rowNode, space, null));
 
@@ -224,7 +224,7 @@ test.describe("Completed cell rendering across pages", () => {
 					availableInlineSize: 400,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: FRAGMENTATION_PAGE,
+					blockFragmentationType: FRAGMENTATION_PAGE,
 				}),
 			});
 
@@ -267,7 +267,7 @@ function collapsedPages(page, content) {
 			availableInlineSize: 200,
 			availableBlockSize: pageSize,
 			fragmentainerBlockSize: pageSize,
-			fragmentationType: "page",
+			blockFragmentationType: "page",
 		});
 		const flow = new Fragmenter(template.content, { constraintSpace, styles: [sheet] });
 		const pages = [...flow].map((el) => {

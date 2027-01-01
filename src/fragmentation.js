@@ -12,7 +12,7 @@ export {
 	readCounterStyles,
 	walkFragmentTree,
 } from "./fragmentation/counter-state.js";
-export { FragmentFlow } from "./fragmentation/fragment-flow.js";
+export { ParallelFlow } from "./fragmentation/parallel-flow.js";
 export { SourceOrder } from "./fragmentation/source-order.js";
 export { FlowContext } from "./fragmentation/flow-context.js";
 export { CloneMap } from "./fragmentation/clone-map.js";

@@ -109,7 +109,7 @@ export class StyleCache {
 	}
 
 	/**
-	 * The record `DOMLayoutNode` keeps `element`'s computed values on.
+	 * The record `ElementLayoutNode` keeps `element`'s computed values on.
 	 * Equivalent siblings receive the same object within one epoch, so a
 	 * value one node stores on it is seen by the others. The key `snapshot`
 	 * is reserved for the node's box snapshot. For any other property, `null`

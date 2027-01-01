@@ -5,14 +5,14 @@ test.describe("layoutMulticolContainer", () => {
 		const result = await page.evaluate(async () => {
 			const { getLayoutAlgorithm } = await import("/src/layout/layout-driver.js");
 			const { MulticolAlgorithm } = await import("/src/algorithms/multicol-container.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
 			container.innerHTML = '<div style="column-count:2;column-gap:0;margin:0;padding:0"></div>';
 			document.body.appendChild(container);
 
-			const node = new DOMLayoutNode(container.firstElementChild);
+			const node = new ElementLayoutNode(container.firstElementChild);
 			const algoName = getLayoutAlgorithm(node).name;
 
 			container.remove();
@@ -26,14 +26,14 @@ test.describe("layoutMulticolContainer", () => {
 		const result = await page.evaluate(async () => {
 			const { getLayoutAlgorithm } = await import("/src/layout/layout-driver.js");
 			const { MulticolAlgorithm } = await import("/src/algorithms/multicol-container.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
 			container.innerHTML = '<div style="margin:0;padding:0"></div>';
 			document.body.appendChild(container);
 
-			const node = new DOMLayoutNode(container.firstElementChild);
+			const node = new ElementLayoutNode(container.firstElementChild);
 			const algoName = getLayoutAlgorithm(node).name;
 
 			container.remove();
@@ -48,7 +48,7 @@ test.describe("layoutMulticolContainer", () => {
 			const { runLayoutGenerator, getLayoutAlgorithm } =
 				await import("/src/layout/layout-driver.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -58,13 +58,13 @@ test.describe("layoutMulticolContainer", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const cs = new ConstraintSpace({
 				availableInlineSize: 600,
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -89,7 +89,7 @@ test.describe("layoutMulticolContainer", () => {
 			const { runLayoutGenerator, getLayoutAlgorithm } =
 				await import("/src/layout/layout-driver.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -99,13 +99,13 @@ test.describe("layoutMulticolContainer", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const cs = new ConstraintSpace({
 				availableInlineSize: 600,
 				availableBlockSize: 200,
 				fragmentainerBlockSize: 200,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -122,7 +122,7 @@ test.describe("layoutMulticolContainer", () => {
 			const { runLayoutGenerator, getLayoutAlgorithm } =
 				await import("/src/layout/layout-driver.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -133,13 +133,13 @@ test.describe("layoutMulticolContainer", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const cs = new ConstraintSpace({
 				availableInlineSize: 600,
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -156,7 +156,7 @@ test.describe("layoutMulticolContainer", () => {
 			const { runLayoutGenerator, getLayoutAlgorithm } =
 				await import("/src/layout/layout-driver.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -167,13 +167,13 @@ test.describe("layoutMulticolContainer", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const cs = new ConstraintSpace({
 				availableInlineSize: 600,
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -196,7 +196,7 @@ test.describe("layoutMulticolContainer", () => {
 			const { runLayoutGenerator, getLayoutAlgorithm } =
 				await import("/src/layout/layout-driver.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -209,13 +209,13 @@ test.describe("layoutMulticolContainer", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const cs = new ConstraintSpace({
 				availableInlineSize: 600,
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -238,7 +238,7 @@ test.describe("layoutMulticolContainer", () => {
 		const result = await page.evaluate(async () => {
 			const { createFragments } = await import("/src/fragmentation/create-fragments.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const cell = '<div style="height:100px;margin:0;padding:0"></div>';
 			const container = document.createElement("div");
@@ -248,7 +248,7 @@ test.describe("layoutMulticolContainer", () => {
 			container.innerHTML = `<div style="column-count:2;column-gap:0;margin:0;padding:0">${cell.repeat(6)}</div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const pages = createFragments(
 				root,
 				new ConstraintSpace({
@@ -256,7 +256,7 @@ test.describe("layoutMulticolContainer", () => {
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
 					blockOffsetInFragmentainer: 0,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 
@@ -278,7 +278,7 @@ test.describe("layoutMulticolContainer", () => {
 			const { runLayoutGenerator, getLayoutAlgorithm } =
 				await import("/src/layout/layout-driver.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -290,13 +290,13 @@ test.describe("layoutMulticolContainer", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const cs = new ConstraintSpace({
 				availableInlineSize: 600,
 				availableBlockSize: 200,
 				fragmentainerBlockSize: 200,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -314,7 +314,7 @@ test.describe("layoutMulticolContainer", () => {
 			const { runLayoutGenerator, getLayoutAlgorithm } =
 				await import("/src/layout/layout-driver.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:620px";
@@ -323,13 +323,13 @@ test.describe("layoutMulticolContainer", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const cs = new ConstraintSpace({
 				availableInlineSize: 620,
 				availableBlockSize: 200,
 				fragmentainerBlockSize: 200,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -352,7 +352,7 @@ test.describe("layoutMulticolContainer", () => {
 			const { runLayoutGenerator, getLayoutAlgorithm } =
 				await import("/src/layout/layout-driver.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:640px";
@@ -361,13 +361,13 @@ test.describe("layoutMulticolContainer", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const cs = new ConstraintSpace({
 				availableInlineSize: 640,
 				availableBlockSize: 200,
 				fragmentainerBlockSize: 200,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -392,7 +392,7 @@ test.describe("layoutMulticolContainer", () => {
 			const { runLayoutGenerator, getLayoutAlgorithm } =
 				await import("/src/layout/layout-driver.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -402,13 +402,13 @@ test.describe("layoutMulticolContainer", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const cs = new ConstraintSpace({
 				availableInlineSize: 600,
 				availableBlockSize: 200,
 				fragmentainerBlockSize: 200,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -425,7 +425,7 @@ test.describe("layoutMulticolContainer", () => {
 			const { runLayoutGenerator } = await import("/src/layout/layout-driver.js");
 			const { MulticolAlgorithm } = await import("/src/algorithms/multicol-container.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -436,13 +436,13 @@ test.describe("layoutMulticolContainer", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const cs = new ConstraintSpace({
 				availableInlineSize: 600,
 				availableBlockSize: 100,
 				fragmentainerBlockSize: 100,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "page",
+				blockFragmentationType: "page",
 			});
 			const result = runLayoutGenerator(new MulticolAlgorithm(root, cs, null));
 
@@ -463,12 +463,12 @@ test.describe("layoutMulticolContainer", () => {
 		expect(result.columnWidth).toBe(300);
 	});
 
-	test("does not infinitely recurse (flow thread pattern)", async ({ page }) => {
+	test("does not infinitely recurse (column flow pattern)", async ({ page }) => {
 		const result = await page.evaluate(async () => {
 			const { runLayoutGenerator, getLayoutAlgorithm } =
 				await import("/src/layout/layout-driver.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:600px";
@@ -477,13 +477,13 @@ test.describe("layoutMulticolContainer", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const cs = new ConstraintSpace({
 				availableInlineSize: 600,
 				availableBlockSize: 200,
 				fragmentainerBlockSize: 200,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));
@@ -506,7 +506,7 @@ test.describe("layoutMulticolContainer", () => {
 			const { runLayoutGenerator, getLayoutAlgorithm } =
 				await import("/src/layout/layout-driver.js");
 			const { ConstraintSpace } = await import("/src/fragmentation/constraint-space.js");
-			const { DOMLayoutNode } = await import("/src/layout/layout-node.js");
+			const { ElementLayoutNode } = await import("/src/layout/element-layout-node.js");
 
 			const container = document.createElement("div");
 			container.style.cssText = "position:absolute;left:-9999px;width:800px";
@@ -515,13 +515,13 @@ test.describe("layoutMulticolContainer", () => {
       </div>`;
 			document.body.appendChild(container);
 
-			const root = new DOMLayoutNode(container.firstElementChild);
+			const root = new ElementLayoutNode(container.firstElementChild);
 			const cs = new ConstraintSpace({
 				availableInlineSize: 800,
 				availableBlockSize: 200,
 				fragmentainerBlockSize: 200,
 				blockOffsetInFragmentainer: 0,
-				fragmentationType: "none",
+				blockFragmentationType: "none",
 			});
 			const AlgoClass = getLayoutAlgorithm(root);
 			const result = runLayoutGenerator(new AlgoClass(root, cs, null));

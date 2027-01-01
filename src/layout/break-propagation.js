@@ -16,7 +16,7 @@ function inFlow(child) {
 export function edgeChild(node, end = false) {
 	// Segment lookahead boxes have no computed child styles until mounted.
 	if (node.element?.isConnected === false || node.isInlineFormattingContext ||
-		node.isFlexContainer || node.isGridContainer || node.isTable || node.isMulticolContainer || node.isFlowThread) {
+		node.isFlexContainer || node.isGridContainer || node.isTable || node.isMulticolContainer || node.isColumnFlow) {
 		return null;
 	}
 	return end ? node.children?.findLast(inFlow) : node.children?.find(inFlow);

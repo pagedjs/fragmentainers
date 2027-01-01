@@ -776,14 +776,14 @@ test.describe("PageResolver", () => {
 				availableBlockSize: cs.availableBlockSize,
 				fragmentainerBlockSize: cs.fragmentainerBlockSize,
 				blockOffsetInFragmentainer: cs.blockOffsetInFragmentainer,
-				fragmentationType: cs.fragmentationType,
+				blockFragmentationType: cs.blockFragmentationType,
 			};
 		});
 		expect(result.availableInlineSize).toBe(560);
 		expect(result.availableBlockSize).toBe(760);
 		expect(result.fragmentainerBlockSize).toBe(760);
 		expect(result.blockOffsetInFragmentainer).toBe(0);
-		expect(result.fragmentationType).toBe("page");
+		expect(result.blockFragmentationType).toBe("page");
 	});
 
 	test("isFirst, isVerso, isRecto flags", async ({ page }) => {
@@ -1438,7 +1438,7 @@ test.describe("Named page forced breaks", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 1000,
 					fragmentainerBlockSize: 1000,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 			return {
@@ -1471,7 +1471,7 @@ test.describe("Named page forced breaks", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 1000,
 					fragmentainerBlockSize: 1000,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 			return pages.length;
@@ -1498,7 +1498,7 @@ test.describe("Named page forced breaks", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 1000,
 					fragmentainerBlockSize: 1000,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 			return pages.length;
@@ -1525,7 +1525,7 @@ test.describe("Named page forced breaks", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 1000,
 					fragmentainerBlockSize: 1000,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 			return pages.length;
@@ -1552,7 +1552,7 @@ test.describe("Named page forced breaks", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 1000,
 					fragmentainerBlockSize: 1000,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 			return pages.length;
@@ -1579,7 +1579,7 @@ test.describe("Named page forced breaks", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 1000,
 					fragmentainerBlockSize: 1000,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 			return pages[0].breakToken.childBreakTokens[0].isForcedBreak;
@@ -1664,7 +1664,7 @@ test.describe("createFragments with PageResolver", () => {
 					availableInlineSize: 600,
 					availableBlockSize: 200,
 					fragmentainerBlockSize: 200,
-					fragmentationType: "page",
+					blockFragmentationType: "page",
 				}),
 			);
 			return {

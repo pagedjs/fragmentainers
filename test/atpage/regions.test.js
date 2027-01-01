@@ -49,7 +49,7 @@ test.describe("RegionResolver", () => {
 
 			const cs = resolver.resolve(0).toConstraintSpace();
 			const out = {
-				fragmentationType: cs.fragmentationType,
+				blockFragmentationType: cs.blockFragmentationType,
 				availableInlineSize: cs.availableInlineSize,
 				availableBlockSize: cs.availableBlockSize,
 			};
@@ -58,7 +58,7 @@ test.describe("RegionResolver", () => {
 			return out;
 		});
 
-		expect(result.fragmentationType).toBe("region");
+		expect(result.blockFragmentationType).toBe("region");
 		expect(result.availableInlineSize).toBe(300);
 		expect(result.availableBlockSize).toBe(200);
 	});
