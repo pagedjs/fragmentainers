@@ -38,6 +38,7 @@ export default [
         CSSUnitValue: "readonly",
         CSSNumericValue: "readonly",
         CSSFontFaceRule: "readonly",
+        CSSImportRule: "readonly",
         Element: "readonly",
         FontFace: "readonly",
         Image: "readonly",

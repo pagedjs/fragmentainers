@@ -36,6 +36,7 @@ import { LayoutHandler } from "../handlers/handler.js";
 import { TABLE_DEFAULTS, UA_DEFAULTS } from "../styles/ua-defaults.js";
 import { AdoptedStyleSheets } from "../styles/adopted-style-sheets.js";
 import { buildCompositeText, buildUaLayerText, stylesFirstLetter } from "../styles/composite-sheet.js";
+import { copySheets } from "../styles/copy-sheets.js";
 
 // Content that can declare counters without a processed rule.
 const INLINE_COUNTERS = "[style*=counter i], style, link";
@@ -673,7 +674,7 @@ export class Fragmenter extends Iterator {
 		} else if (document.adoptedStyleSheets.length > 0) {
 			this.#styles = [...document.adoptedStyleSheets];
 		} else {
-			this.#styles = [...document.styleSheets];
+			this.#styles = copySheets(document.styleSheets);
 		}
 		this.#adoptedSheets.adopt(this.#styles);
 
