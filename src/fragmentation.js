@@ -1,5 +1,6 @@
 export { BreakToken, BlockBreakToken, InlineBreakToken, findChildBreakToken } from "./fragmentation/tokens.js";
 export { Fragment } from "./fragmentation/fragment.js";
+export { FragmentResult } from "./fragmentation/fragment-result.js";
 export { ConstraintSpace } from "./fragmentation/constraint-space.js";
 export { EarlyBreak, BreakScore } from "./fragmentation/break-scoring.js";
 export { Fragmenter, LayoutPassLimitError } from "./fragmentation/fragmenter.js";

@@ -1,4 +1,5 @@
-/** @import { ConstraintSpace } from "../fragmentation/constraint-space.js" */
+import { ConstraintSpace } from "../fragmentation/constraint-space.js";
+
 /** @import { Fragment } from "../fragmentation/fragment.js" */
 /** @import { BreakToken } from "../fragmentation/tokens.js" */
 /** @import { NodeLayout } from "../handlers/registry.js" */
@@ -11,7 +12,7 @@
 export class LayoutRequest {
 	/**
 	 * @param {LayoutNode} node
-	 * @param {ConstraintSpace} constraintSpace
+	 * @param {ConstraintSpace|ConstructorParameters<typeof ConstraintSpace>[0]} constraintSpace
 	 * @param {BreakToken|null} [breakToken] - Where the node resumes. For a request
 	 *   a layout algorithm yields, one with `isBreakBefore` starts the node.
 	 * @param {object} [options] - Used for a request a layout algorithm yields.
@@ -22,12 +23,24 @@ export class LayoutRequest {
 	 */
 	constructor(node, constraintSpace, breakToken = null, { isPushed = null, isOffered = true } = {}) {
 		this.node = node;
-		this.constraintSpace = constraintSpace;
+		this.constraintSpace = constraintSpace instanceof ConstraintSpace
+			? constraintSpace
+			: new ConstraintSpace(constraintSpace);
 		this.breakToken = breakToken;
 		/** @type {BreakToken|null} The token the node resumes from: null for one that starts here. */
 		this.inputBreakToken = breakToken?.isBreakBefore ? null : breakToken;
 		this.isPushed = isPushed;
 		this.isOffered = isOffered;
+		/**
+		 * For a request from a hook, what the handlers are passed: the node and
+		 * everything in it, only what is in it, or nothing.
+		 * @type {"node"|"content"|null}
+		 */
+		this.handlerScope = null;
+		/** Whether a hook asks for the intrinsic sizes of the node in place of a fragment. */
+		this.isIntrinsic = false;
+		/** @type {LayoutNode|null} The node whose `layoutNode()` asked for this child. */
+		this.container = null;
 	}
 }
 

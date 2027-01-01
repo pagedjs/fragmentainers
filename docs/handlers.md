@@ -146,7 +146,7 @@ The fragment layout hooks separate pure layout data from DOM composition.
 - **`beforeLayout({ node, constraintSpace, constraints, breakToken, breakData })`**
   runs before the main flow on every non-blank fragmentainer. Return
   `{ reserved?, data?, breakData?, hasPending?, placed? }`, or `null`.
-- **`layoutNode({ node, constraintSpace, breakToken, isRoot, layout })`**
+- **`layoutNode({ node, children, constraintSpace, breakToken, isRoot, layout })`**
   runs for the root and every node laid out on its own. Return nothing to leave
   the node alone, or `{ fragment, breakToken }` to change its layout. See
   [Laying out a node](#laying-out-a-node).
@@ -173,7 +173,7 @@ These hooks run again on each attempt, for example when a reservation changes.
 is a `PageConstraints`, with `pageIndex`, `namedPage`, `isLeft`, `isRight`,
 `margins` and more; for a region it is a `RegionConstraints`, with `regionIndex`
 and `element`. It is `null` when the flow has no resolver, as with a fixed
-`width` and `height`. Composition hooks read it from `fragment.constraints`,
+`width` and `height`. Composition hooks read it from `fragmentainer.constraints`,
 which has only a `contentArea` when there is no resolver.
 
 `breakToken` is where the fragmentainer resumes. In `beforeLayout()` and
@@ -184,9 +184,38 @@ a parallel flow or pending handler content.
 `beforeLayout()`, `layoutNode()` and `afterLayout()` can be generators. One that
 yields nothing can be a plain method. In a generator,
 `yield node.layoutNextFragment(constraintSpace, breakToken = null)` returns a
-`Fragment` without placing it. The driver skips `layoutNode()`
-for this node and its descendants. Yield an array of them to receive an array
-of fragments.
+`Fragment` without placing it. Yield an array of them to receive an array
+of fragments. `constraintSpace` can be a plain object, and a node measured with
+one is not split unless you pass `blockFragmentationType`.
+
+In `layoutNode()`, a child with an automatic width shrinks to fit
+`availableInlineSize`, and its percentage widths resolve against it.
+`fixedInlineSize` and `fixedBlockSize` set its border-box size instead.
+Percentage heights resolve against `availableBlockSize`. Set `percentageInlineSize`
+or `percentageBlockSize` to resolve percentages against another size. `data` is
+passed to the handler that lays the child out, which can set `data` on the
+fragment it returns.
+
+`constraintSpace.fixedInlineSize` and `constraintSpace.fixedBlockSize` are the
+border-box size of the node that `layoutNode()` received (`fixedInlineSize` is
+`null` on the root, and `fixedBlockSize` is `null` when the height depends on
+the content).
+
+`constraintSpace.forChild({ fixedInlineSize: 150 })` gives a child a width of
+150px and keeps the remaining space on the page. It clears both fixed sizes
+before applying the child's overrides. Spreading the space received by
+`layoutNode()` or passing it to `new ConstraintSpace()` also omits both sizes.
+
+`yield node.intrinsicSizes()` returns `{ minContentSize, maxContentSize }` for
+an element node, and throws a `TypeError` for an anonymous text box.
+
+When `layoutNode()` measures a child of its node, handlers are called for the
+child and everything in it, as when the engine lays it out. The fragment is `null`
+for a child that a handler removed. `children` leaves out absolutely positioned
+and fixed boxes, which the engine places itself. A child that a handler moves is
+laid out anyway. When it measures the node itself, they are called only for what is
+in it. Handlers are not called for nodes measured in `beforeLayout()` or
+`afterLayout()`, or after `yield layout()`.
 
 To resume layout, yield the method again on the same node with the new constraint
 space and `fragment.breakToken`. A `null` token means the node is complete.
@@ -194,16 +223,24 @@ See [`LayoutChild.layoutNextFragment()` in the CSS Layout API](https://drafts.cs
 
 ### Laying out a node
 
-`layoutNode()` is called for each node before it is laid out. What it returns
-decides what happens to the node:
+In `layoutNode()`, use `yield layout()` to inspect the node's normal layout.
+Return the result as is or with your changes. To arrange children yourself,
+measure each child with `yield child.layoutNextFragment(space)`. This leaves
+the fragment unplaced. Set the offsets on the fragments and return
+`{ childFragments, autoBlockSize }` to place them and size the parent.
 
 | Return | Result |
 | --- | --- |
-| nothing | The node is laid out as usual |
-| `{ fragment }` | The node is placed with this fragment |
-| `{ fragment, breakToken }` | This part is placed here, and the rest on the next page |
+| nothing | The next handler or the engine lays out the node. Only valid before `yield layout()` |
+| `{ autoBlockSize, childFragments, data }` | The node is placed at this size with these children |
+| the same with a `breakToken` | This part is placed here, and the rest on the next page |
+| `{ fragment }` | The node keeps the fragment and its break token from `yield layout()` or `yield node.layoutNextFragment()` |
+| `{ fragment, breakToken }` | The supplied token overrides the fragment's token. Pass `null` to end the box here |
 | `{ fragment: null, breakToken }` | The node moves to the next page, and the content after it fills the space |
 | `REMOVED` | The node is taken out of the flow, and the handler places it |
+
+`breakToken` can be a plain `{ childBreakTokens, data }`. The hook receives both
+again in the `breakToken` for the next fragmentainer.
 
 Handlers run in registration order, and the first to return a result decides.
 
@@ -242,7 +279,8 @@ const { fragment, breakToken } = yield layout({ constraintSpace });
 ```
 
 - `constraintSpace`: the space to lay the node out in. Leave it out to use the
-  space it already has.
+  space it already has. Its `fixedInlineSize` sets the border-box width of an
+  element, and the content wraps to it.
 - `fragment` and `breakToken`: the result, to return from `layoutNode()`.
 
 `layout()` can be called once, must be yielded on its own (not in an array), and
@@ -259,20 +297,44 @@ page:
 }
 ```
 
+This handler halves the width of a `.half-width` container. The engine wraps
+its contents at that width and handles page breaks.
+
+```js
+*layoutNode({ node, constraintSpace, layout }) {
+	if (!node.element?.matches(".half-width")) return;
+	const fixedInlineSize = constraintSpace.fixedInlineSize / 2;
+	return yield layout({ constraintSpace: new ConstraintSpace({ ...constraintSpace, fixedInlineSize }) });
+}
+```
+
 ### Setting the size of a node
 
 ```js
-const fragment = new Fragment(node, blockSize);
-fragment.inlineSize = inlineSize;
-return { fragment };
+return { autoBlockSize, childFragments, data, breakToken };
 ```
 
-- `blockSize`: the size of the node in the block direction, which is its height in
-  horizontal text.
-- `inlineSize`: its size in the inline direction, which is its width. Leave it out
-  to keep the measured size.
+- `autoBlockSize`: the size of the content in the block direction, with the border
+  and padding. It defaults to 0. The CSS `height`, `min-height` and `max-height` of the node apply to it.
+- `blockSize`: an exact size to use instead of `autoBlockSize`.
+- `inlineSize`: the size in the inline direction, which is the width in horizontal
+  text. Leave it out to keep the measured size. To wrap content at a new width,
+  pass `fixedInlineSize` when requesting layout.
 
-Both are border-box sizes in CSS pixels.
+All are border-box sizes in CSS pixels. To read the final size before you return,
+make the [`FragmentResult`](https://drafts.css-houdini.org/css-layout-api-1/#fragmentresult)
+yourself. It takes the node first, and the `breakToken` the hook received last:
+
+```js
+const result = new FragmentResult(node, { autoBlockSize, childFragments }, breakToken);
+console.log(result.blockSize);
+return result;
+```
+
+To place children, pass their fragments from `layoutNextFragment()` as
+`childFragments`, and set `inlineOffset` and `blockOffset` on each. Offsets start at the
+border edges of the node and are 0 by default. Each child must be an element, so
+anonymous text boxes cannot be placed.
 
 This handler scales down an image to fit the page:
 
@@ -280,9 +342,7 @@ This handler scales down an image to fit the page:
 layoutNode({ node, constraintSpace }) {
 	const scale = constraintSpace.availableBlockSize / node.blockSize;
 	if (node.element?.localName !== "img" || scale >= 1 || scale < 0.5) return;
-	const fragment = new Fragment(node, node.blockSize * scale);
-	fragment.inlineSize = node.inlineSize * scale;
-	return { fragment };
+	return { blockSize: node.blockSize * scale, inlineSize: node.inlineSize * scale };
 }
 ```
 

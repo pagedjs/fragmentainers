@@ -45,6 +45,30 @@ const MEASURE_HOST_STYLES = resolveTypedAttrs(`
     min-inline-size: 0 !important;
     max-inline-size: none !important;
   }
+${["min-content", "max-content"].map((size) => `  [data-fixed-inline-size="${size}"] { inline-size: ${size} !important; flex: none !important; }`).join("\n")}
+  [data-fixed-inline-size="fit-content"] { inline-size: fit-content !important; }
+  [data-fixed-inline-size]:where(:not([data-fixed-inline-size$="content"])) {
+    inline-size: attr(data-fixed-inline-size px) !important;
+    min-inline-size: attr(data-fixed-inline-size px) !important;
+    max-inline-size: attr(data-fixed-inline-size px) !important;
+  }
+  [data-child-inline-space] {
+    inline-size: attr(data-child-inline-space px) !important;
+    min-inline-size: 0 !important;
+    max-inline-size: none !important;
+    /* Each child has the whole space, also in a flex or grid container. */
+    grid-template: 100% / 100% !important;
+  }
+  [data-child-block-space] {
+    block-size: attr(data-child-block-space px) !important;
+    min-block-size: 0 !important;
+    max-block-size: none !important;
+  }
+  [data-child-inline-space] > * {
+    flex: none !important;
+    grid-area: 1 / 1 !important;
+    align-self: start !important;
+  }
   [data-measure-margin] {
     margin-block-start: attr(data-measure-margin px) !important;
   }

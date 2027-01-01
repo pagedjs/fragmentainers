@@ -113,7 +113,23 @@ export class Fragment {
 		this.fixedBoxes = null;
 		this.flowFragments = null;
 		this.isFirst = false;
+		/**
+		 * Offsets of the box from the block-start and inline-start border edges of
+		 * its container, in CSS pixels. `inlineOffset` is only used for a child that
+		 * a handler places.
+		 */
 		this.blockOffset = 0;
+		this.inlineOffset = 0;
+		/** What the handler that laid the box out passes to the one around it. */
+		this.data = null;
+		/** Whether a handler asked for this fragment with `layoutNextFragment()`. */
+		this.isMeasured = false;
+		/**
+		 * Child a handler placed: the margins that move it from the content edges
+		 * of its container, by physical side. With them it takes no space.
+		 * @type {Record<"top"|"right"|"bottom"|"left", number>|null}
+		 */
+		this.margins = null;
 		/**
 		 * Offset of the box in its page or column, in CSS pixels. Null for one a
 		 * handler laid out itself.
@@ -189,11 +205,7 @@ export class Fragment {
 		if (this.multicolData) {
 			this.#resolveMulticol(inputBreakToken, root);
 		} else {
-			for (const child of this.childFragments) {
-				if (!child.node) continue;
-				const token = findChildBreakToken(inputBreakToken, child.node);
-				child.#resolveInto(token, root, fragmentNumber(inputBreakToken));
-			}
+			this.#resolveChildren(root, inputBreakToken);
 		}
 		return root;
 	}
@@ -229,6 +241,7 @@ export class Fragment {
 		if (inputBreakToken?.type === BREAK_TOKEN_BLOCK && inputBreakToken.isAtBlockEnd && !this.multicolData) {
 			const emptied = new CompositionNode(this.node.element);
 			this.#applySplitAttributes(emptied, inputBreakToken);
+			this.#applyHandlerSize(emptied, inputBreakToken);
 			if (this.node.hasOrthogonalFlow) emptied.setAttribute("data-orthogonal", "");
 			this.#applyListStart(emptied, inputBreakToken);
 			if (this.childFragments.length > 0) {
@@ -306,6 +319,7 @@ export class Fragment {
 			// showing only this fragment's slice of the decorations.
 			const box = new CompositionNode(node.element);
 			this.#applySplitAttributes(box, inputBreakToken);
+			this.#applyHandlerSize(box, inputBreakToken);
 			// The wrapper of a slice would become a cell of its own in the row.
 			if (node.boxDecorationBreak === "clone" || node.isTableCell) {
 				this.#appendSizedFragment(box, parent, inputBreakToken);
@@ -366,6 +380,11 @@ export class Fragment {
 			}
 			const start = box.childFragments.length;
 			child.#resolveInto(childInputBT, box, number);
+			if (child.margins) {
+				box.setAttribute("data-places-children", /^table-|list-item/.test(this.node.display) ? "flow" : "grid");
+				const built = box.childFragments[start];
+				if (built) placeBox(built, child);
+			}
 			if (child.gridRowStart !== null) {
 				// The item's box here is its clone or the wrapper standing in for it.
 				const built = box.childFragments[start];
@@ -496,7 +515,7 @@ export class Fragment {
 		if (this.cssInlineSize !== null) box.setTyped("data-inline-size", this.cssInlineSize);
 		// A slice is sized by its wrapper.
 		if (this.isBlockSizeSet && !this.needsBlockClip) {
-			box.setTyped("data-block-size", this.#cssBlockSize(inputBreakToken));
+			box.setTyped("data-block-size", Math.max(0, this.#cssBlockSize(inputBreakToken) - this.collapsedMarginStart));
 		}
 	}
 
@@ -526,6 +545,7 @@ export class Fragment {
 
 		const box = new CompositionNode(node.element);
 		this.#applySplitAttributes(box, inputBreakToken);
+		if (this.cssInlineSize !== null) box.setTyped("data-inline-size", this.cssInlineSize);
 		if (this.truncateMarginBlockStart) box.setAttribute("data-truncate-margin", "");
 		if (this.truncateMarginBlockEnd) box.setAttribute("data-truncate-margin-end", "");
 		this.#applyListStart(box, inputBreakToken);
@@ -828,6 +848,20 @@ function* visibleInlineItems(items, textContent, startOffset, endOffset, pseudoC
 function applyGridRows(box, item) {
 	box.setTyped("data-grid-row-start", String(item.gridRowStart));
 	if (item.gridRowEnd !== null) box.setTyped("data-grid-row-end", String(item.gridRowEnd));
+}
+
+/**
+ * Stamp the margins of a child that a handler placed.
+ *
+ * @param {CompositionNode} box - The child's clone, or the wrapper standing in for it
+ * @param {Fragment} child
+ */
+function placeBox(box, { margins, node }) {
+	box.setAttribute("data-placed", "");
+	const sliceOffset = box.typed?.["data-slice-offset"] ?? 0;
+	for (const [side, margin] of Object.entries(margins)) {
+		box.setTyped(`data-margin-${side}`, side === node.axes.blockStartSide ? margin - sliceOffset : margin);
+	}
 }
 
 /**

@@ -236,6 +236,8 @@ export class Fragmentainer {
 			el.setAttribute("data-blank-page", "");
 			if (this.beforeBody) el.setAttribute("data-before-body", "");
 		} else {
+			const places = this.content.attributes?.["data-places-children"];
+			if (places) el.setAttribute("data-places-children", places);
 			el.appendChild(this.content.build(cloneMap));
 			el.reservedBlockStart = this.reservedBlockStart;
 			if (this.fixedBoxes) composeFixedBoxes(el, this, cloneMap);

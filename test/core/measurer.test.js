@@ -89,6 +89,64 @@ test.describe("Measurer option", () => {
 		expect(result.isSource).toBe(true);
 		expect(result.isExposed).toBe(true);
 	});
+
+	test("handlers measure and place the boxes of another measurer", async ({ page }) => {
+		const margins = await page.evaluate(async () => {
+			const { Fragmenter, LayoutHandler } = await import("/src/index.js");
+			const { LayoutNode, Measurer } = await import("/src/layout.js");
+
+			class Box extends LayoutNode {
+				constructor(element, context) {
+					super();
+					this.context = context;
+					this.source = element;
+					this.boxes = [...element.children].map((child) => new Box(child, context));
+				}
+				get element() {
+					return this.source;
+				}
+				get children() {
+					return this.boxes;
+				}
+				get inlineSize() {
+					return 30;
+				}
+				get blockSize() {
+					return 20;
+				}
+			}
+
+			class BoxMeasurer extends Measurer {
+				createRoot() {
+					return new Box(this.content, this.context);
+				}
+			}
+
+			class Row extends LayoutHandler {
+				*layoutNode({ children, isRoot }) {
+					if (!isRoot) return;
+					const fragments = yield [
+						children[0].layoutNextFragment({ availableInlineSize: 60 }),
+						children[1].layoutNextFragment({ fixedInlineSize: 50 }),
+					];
+					fragments[1].inlineOffset = 30;
+					return { autoBlockSize: 20, childFragments: fragments };
+				}
+			}
+
+			const content = document.createElement("div");
+			content.innerHTML = "<p></p><p></p>";
+			const flow = new Fragmenter(content, { width: 100, height: 100, handlers: [Row], measurer: BoxMeasurer });
+			const [{ childFragments }] = flow.flow().fragments;
+			flow.destroy();
+			return childFragments.map((child) => child.margins);
+		});
+
+		expect(margins).toEqual([
+			{ top: 0, bottom: -20, left: 0, right: -30 },
+			{ top: 0, bottom: -20, left: 30, right: -80 },
+		]);
+	});
 });
 
 test.describe("preload()", () => {

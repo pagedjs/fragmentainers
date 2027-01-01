@@ -6,6 +6,7 @@ import { collectThroughMarginEnd } from "./margin-collapsing.js";
 /** @import { BreakToken } from "../fragmentation/tokens.js" */
 /** @import { FlowContext } from "../fragmentation/flow-context.js" */
 /** @import { LayoutEdges } from "../handlers/handler.js" */
+/** @import { FlowAxes } from "./flow-axes.js" */
 
 const EMPTY_STYLE_MAP = Object.freeze({ get: () => null });
 
@@ -51,15 +52,32 @@ export class LayoutNode {
 
 	/**
 	 * Ask for this node's next fragment. A handler hook that yields the request
-	 * receives the `Fragment`, laid out without placing it and without the
-	 * fragmenter's layoutNode() handlers for this subtree.
+	 * receives the `Fragment`, laid out without placing it. In `layoutNode()`,
+	 * handlers are passed a child of the node and everything in it, and the
+	 * fragment is null for a child that one of them removed or that is absolutely
+	 * positioned, which the engine lays out in the result. Any other request is
+	 * laid out without handlers.
 	 *
-	 * @param {ConstraintSpace} constraintSpace
+	 * @param {ConstraintSpace|ConstructorParameters<typeof ConstraintSpace>[0]} constraintSpace -
+	 *   A space, or the options for one. A node is not fragmented unless they say so.
 	 * @param {BreakToken|null} [breakToken] - Token from the previous fragment.
 	 * @returns {LayoutRequest}
 	 */
 	layoutNextFragment(constraintSpace, breakToken = null) {
 		return new LayoutRequest(this, constraintSpace, breakToken);
+	}
+
+	/**
+	 * Ask for the inline sizes this box takes when its content wraps wherever it
+	 * can, and nowhere. A handler hook that yields the request receives
+	 * `{ minContentSize, maxContentSize }`, as border-box sizes in CSS pixels.
+	 *
+	 * @returns {LayoutRequest}
+	 */
+	intrinsicSizes() {
+		const request = new LayoutRequest(this, {});
+		request.isIntrinsic = true;
+		return request;
 	}
 
 	/** @returns {LayoutNode[]} */
@@ -107,6 +125,16 @@ export class LayoutNode {
 	}
 
 	/**
+	 * `blockSizeLimits()` with percentages resolved too. They count as unset when the
+	 * containing block has an automatic height (CSS2 §10.5, §10.7).
+	 *
+	 * @returns {{ specified: number|null, min: number, max: number }}
+	 */
+	resolvedBlockSizeLimits() {
+		return this.blockSizeLimits();
+	}
+
+	/**
 	 * @overload
 	 * @param {string} name - Property name without the leading `--`
 	 * @returns {string|null}
@@ -133,6 +161,40 @@ export class LayoutNode {
 	get edges() {
 		return { inlineStart: 0, inlineEnd: 0, blockStart: 0, blockEnd: 0, inline: 0, block: 0 };
 	}
+
+	/**
+	 * The axes a handler's child offsets follow: those of the flow, with the
+	 * direction of this box if a subclass knows it.
+	 *
+	 * @returns {FlowAxes}
+	 */
+	get axes() {
+		return this.context.axes;
+	}
+
+	/**
+	 * Set the CSS inline size this box is measured at, or null for its own. A
+	 * node that is not measured in the document keeps its size unless its class
+	 * overrides this.
+	 *
+	 * @overload
+	 * @param {string|number|null} size - In CSS pixels, or a sizing keyword
+	 * @returns {string|number|null} The size that was set before
+	 */
+	setMeasuredInlineSize() {
+		return null;
+	}
+
+	/**
+	 * Set the space this box gives each of its children while a handler measures
+	 * them, or null for its own. Without an override, the children keep the space
+	 * they were measured in.
+	 *
+	 * @overload
+	 * @param {{ inline: number, block: number|null }|null} space - Content-box sizes in CSS pixels
+	 * @returns {void}
+	 */
+	setChildSpace() {}
 
 	get isInlineFormattingContext() {
 		return false;

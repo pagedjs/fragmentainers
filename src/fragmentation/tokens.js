@@ -100,11 +100,12 @@ export class BreakToken {
 	}
 }
 
-// Both null, or the same own keys with identical values. Non-primitives
+// The same value, or the same own keys with identical values. Non-primitives
 // compare by reference: a rebuilt object is a difference even if it holds
 // the same data.
-function algorithmDataEqual(left, right) {
-	if (left === null || right === null) return left === right;
+function dataEqual(left, right) {
+	if (Object.is(left, right)) return true;
+	if (!left || !right || typeof left !== "object" || typeof right !== "object") return false;
 	const leftKeys = Object.keys(left);
 	if (leftKeys.length !== Object.keys(right).length) return false;
 	for (const key of leftKeys) {
@@ -143,6 +144,10 @@ export class BlockBreakToken extends BreakToken {
 		 * @type {object|null}
 		 */
 		this.algorithmData = null;
+		/** What a handler returned with the token, for the fragmentainer it resumes on. */
+		this.data = null;
+		/** Whether a handler laid the box out without its absolutely positioned children so far. */
+		this.awaitsAbsoluteChildren = false;
 	}
 
 	/**
@@ -167,8 +172,8 @@ export class BlockBreakToken extends BreakToken {
 	 * Whether `other` resumes block layout at the same place with the same
 	 * state, comparing the child token tree pairwise.
 	 *
-	 * `algorithmData` is compared shallowly: same own keys, each value
-	 * identical under `Object.is`. An algorithm that nests state inside an
+	 * `data` and `algorithmData` are compared shallowly: same own keys, each value
+	 * identical under `Object.is`. Whoever nests state inside an
 	 * object, Map or Set there gets no comparison of the nested contents —
 	 * two runs that rebuild it are unequal, and two runs that share it are
 	 * equal whatever it now holds.
@@ -180,11 +185,12 @@ export class BlockBreakToken extends BreakToken {
 		if (!super.equals(other)) return false;
 		if (this.consumedBlockSize !== other.consumedBlockSize) return false;
 		if (this.sequenceNumber !== other.sequenceNumber) return false;
+		if (this.awaitsAbsoluteChildren !== other.awaitsAbsoluteChildren) return false;
 		if (this.childBreakTokens.length !== other.childBreakTokens.length) return false;
 		for (let i = 0; i < this.childBreakTokens.length; i++) {
 			if (!this.childBreakTokens[i].equals(other.childBreakTokens[i])) return false;
 		}
-		return algorithmDataEqual(this.algorithmData, other.algorithmData);
+		return dataEqual(this.data, other.data) && dataEqual(this.algorithmData, other.algorithmData);
 	}
 
 	/**
